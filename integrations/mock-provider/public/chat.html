@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mock Chat (Demo)</title><link rel="stylesheet" href="/mock.css"></head>
+<body>
+  <main class="shell" id="app">
+    <header class="top"><strong>Mock Provider · Chat</strong> <span class="demo">Demo</span></header>
+    <section id="messages" aria-live="polite"></section>
+    <p id="generating-indicator" data-nexus-ignore hidden>Generating…</p>
+    <div id="banners"></div>
+    <form id="composer-form">
+      <textarea id="composer" rows="3" placeholder="Message the mock provider" aria-label="Message"></textarea>
+      <div class="actions">
+        <button id="stop" type="button" hidden>Stop</button>
+        <button id="send" type="submit">Send</button>
+      </div>
+    </form>
+    <details id="mock-controls" data-nexus-ignore>
+      <summary>Mock controls</summary>
+      <label>Failure mode
+        <select id="mock-mode">
+          <option value="none">None</option>
+          <option value="layout_change">Layout change</option>
+          <option value="timeout">Timeout</option>
+          <option value="error_message">Error message</option>
+          <option value="session_expired">Session expired</option>
+          <option value="rate_limited">Rate limited</option>
+          <option value="verification">Manual verification</option>
+          <option value="tool_call_limit">Tool-call limit</option>
+          <option value="slow">Slow streaming</option>
+        </select>
+      </label>
+    </details>
+  </main>
+  <script src="/mock.js"></script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mock Agent (Demo)</title><link rel="stylesheet" href="/mock.css"></head>
+<body>
+  <main class="shell" id="app" data-agent-mode="true">
+    <header class="top"><strong>Mock Provider · Agent</strong> <span class="demo">Demo</span></header>
+      <div class="agent-bar" data-nexus-ignore>
+        <label>Repository
+          <select id="repo">
+            <option value="">Choose…</option>
+            <option value="acme/web">acme/web</option>
+            <option value="acme/api">acme/api</option>
+            <option value="acme/docs">acme/docs</option>
+          </select>
+        </label>
+        <button id="new-session" type="button">New session</button>
+      </div>
+    <section id="messages" aria-live="polite"></section>
+    <p id="generating-indicator" data-nexus-ignore hidden>Generating…</p>
+    <div id="banners"></div>
+      <div id="agent-actions">
+        <p id="tool-limit" data-tool-limit hidden>Tool call limit reached for this turn.</p>
+        <button id="keep-working" type="button" hidden>Keep working</button>
+        <button id="create-pr" type="button" hidden>Create PR</button>
+        <a id="pr-link" hidden></a>
+        <div id="feedback" hidden><span>Was this helpful?</span> <button id="feedback-close" type="button">Close</button></div>
+      </div>
+    <form id="composer-form">
+      <textarea id="composer" rows="3" placeholder="Message the mock provider" aria-label="Message"></textarea>
+      <div class="actions">
+        <button id="stop" type="button" hidden>Stop</button>
+        <button id="send" type="submit">Send</button>
+      </div>
+    </form>
+    <details id="mock-controls" data-nexus-ignore>
+      <summary>Mock controls</summary>
+      <label>Failure mode
+        <select id="mock-mode">
+          <option value="none">None</option>
+          <option value="layout_change">Layout change</option>
+          <option value="timeout">Timeout</option>
+          <option value="error_message">Error message</option>
+          <option value="session_expired">Session expired</option>
+          <option value="rate_limited">Rate limited</option>
+          <option value="verification">Manual verification</option>
+          <option value="tool_call_limit">Tool-call limit</option>
+          <option value="slow">Slow streaming</option>
+        </select>
+      </label>
+    </details>
+  </main>
+  <script src="/mock.js"></script>
+</body>
+</html>

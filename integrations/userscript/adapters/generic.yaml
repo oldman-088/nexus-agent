@@ -1,0 +1,55 @@
+# Generic adapter: common chat-page selectors. It has no origins by default.
+# Adding a third-party origin makes it a real-provider use: the owner must first confirm that the provider's
+# terms permit this automation (Connection Manager → terms notice). Capabilities stay not_verified.
+id: generic
+name: Generic chat page
+schema_version: 1
+description: Best-effort selectors for a simple chat page. Edit the selectors for your page and run the selector test.
+enabled: true
+real_provider: true
+origins: []
+selectors:
+  input: "textarea, [contenteditable='true'], [role='textbox']"
+  send: "button[type='submit'], button[aria-label*='send' i]"
+  stop: "button[aria-label*='stop' i]"
+  reply_container: "[data-role='assistant'], [data-message-author-role='assistant']"
+  reply_exclude: "button, [aria-hidden='true']"
+  generating: "[aria-busy='true'], [data-generating='true']"
+stop_rules:
+  selectors:
+    - "iframe[src*='captcha']"
+    - "iframe[src*='challenges.cloudflare.com']"
+    - "iframe[title*='challenge' i]"
+    - "iframe[src*='turnstile']"
+    - "iframe[src*='hcaptcha']"
+    - "iframe[src*='recaptcha']"
+    - "[class*='captcha']"
+    - "#challenge-form"
+  phrases:
+    - verify you are human
+    - are you a robot
+    - unusual traffic
+    - complete the captcha
+    - prove you are human
+    - accept the terms
+    - sign in to continue
+    - log in to continue
+error_rules:
+  session_expired:
+    phrases: [session expired, your session has expired]
+  rate_limited:
+    phrases: [too many requests, rate limit]
+completion:
+  stable_ms: 1500
+  timeout_ms: 600000
+  start_timeout_ms: 15000
+  idle_ms: 5000
+capabilities:
+  streaming: not_verified
+  native_tool_calling: unsupported
+  structured_output: unsupported
+  multimodal_input: not_verified
+  usage_reporting: unsupported
+  agent_mode: unsupported
+  max_concurrency: 1
+  max_prompt_chars: 120000

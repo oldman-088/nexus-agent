@@ -1,0 +1,102 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nexus.local/schemas/adapter.schema.json",
+  "title": "NEXUS browser-session provider adapter",
+  "description": "Declarative description of a provider web UI. Interaction happens only through the visible UI.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "schema_version", "enabled", "real_provider", "origins", "selectors", "stop_rules", "completion", "capabilities"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "schema_version": { "const": 1 },
+    "description": { "type": "string", "maxLength": 500 },
+    "enabled": { "type": "boolean" },
+    "real_provider": {
+      "type": "boolean",
+      "description": "True for third-party sites. Such adapters need a per-provider terms confirmation before use."
+    },
+    "terms_url": { "type": "string", "maxLength": 500 },
+    "origins": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$" }
+    },
+    "selectors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "send", "reply_container"],
+      "properties": {
+        "input": { "$ref": "#/definitions/selector" },
+        "send": { "$ref": "#/definitions/selector" },
+        "stop": { "$ref": "#/definitions/selector" },
+        "reply_container": { "$ref": "#/definitions/selector" },
+        "reply_exclude": { "$ref": "#/definitions/selector" },
+        "user_message": { "$ref": "#/definitions/selector" },
+        "generating": { "$ref": "#/definitions/selector" },
+        "keep_working": { "$ref": "#/definitions/selector" },
+        "create_pr": { "$ref": "#/definitions/selector" },
+        "pr_ready": { "$ref": "#/definitions/selector" },
+        "pr_link": { "$ref": "#/definitions/selector" },
+        "repo_selector": { "$ref": "#/definitions/selector" },
+        "new_session": { "$ref": "#/definitions/selector" },
+        "tool_call_limit": { "$ref": "#/definitions/selector" },
+        "feedback_close": { "$ref": "#/definitions/selector" },
+        "agent_marker": { "$ref": "#/definitions/selector" }
+      }
+    },
+    "stop_rules": {
+      "description": "Anything that requires a human (CAPTCHA, challenge, login wall, terms prompt). Never solved or bypassed.",
+      "$ref": "#/definitions/rule"
+    },
+    "error_rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "session_expired": { "$ref": "#/definitions/rule" },
+        "rate_limited": { "$ref": "#/definitions/rule" },
+        "provider_error": { "$ref": "#/definitions/rule" }
+      }
+    },
+    "completion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stable_ms", "timeout_ms"],
+      "properties": {
+        "stable_ms": { "type": "integer", "minimum": 100, "maximum": 60000 },
+        "timeout_ms": { "type": "integer", "minimum": 1000, "maximum": 3600000 },
+        "start_timeout_ms": { "type": "integer", "minimum": 500, "maximum": 120000 },
+        "idle_ms": { "type": "integer", "minimum": 100, "maximum": 120000 },
+        "tool_limit_settle_ms": { "type": "integer", "minimum": 0, "maximum": 120000 }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["streaming", "native_tool_calling", "structured_output", "multimodal_input", "usage_reporting", "agent_mode", "max_concurrency", "max_prompt_chars"],
+      "properties": {
+        "streaming": { "$ref": "#/definitions/support" },
+        "native_tool_calling": { "$ref": "#/definitions/support" },
+        "structured_output": { "$ref": "#/definitions/support" },
+        "multimodal_input": { "$ref": "#/definitions/support" },
+        "usage_reporting": { "$ref": "#/definitions/support" },
+        "agent_mode": { "$ref": "#/definitions/support" },
+        "max_concurrency": { "type": "integer", "const": 1 },
+        "max_prompt_chars": { "type": "integer", "minimum": 1, "maximum": 120000 }
+      }
+    }
+  },
+  "definitions": {
+    "selector": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "support": { "enum": ["supported", "partial", "unsupported", "not_verified"] },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "selectors": { "type": "array", "maxItems": 50, "items": { "$ref": "#/definitions/selector" } },
+        "phrases": { "type": "array", "maxItems": 50, "items": { "type": "string", "minLength": 2, "maxLength": 200 } }
+      }
+    }
+  }
+}

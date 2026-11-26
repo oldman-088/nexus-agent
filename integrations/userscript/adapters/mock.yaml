@@ -1,0 +1,65 @@
+# Adapter for the local NEXUS mock provider (integrations/mock-provider). Always available; used by every test.
+id: mock
+name: NEXUS Mock Provider
+schema_version: 1
+description: Local test site that imitates a chat UI and an agent-mode UI. Demo only.
+enabled: true
+real_provider: false
+origins:
+  - http://127.0.0.1:4500
+  - http://localhost:4500
+selectors:
+  input: "#composer"
+  send: "#send"
+  stop: "#stop"
+  reply_container: "[data-role='assistant']"
+  reply_exclude: "[data-nexus-ignore], button"
+  user_message: "[data-role='user']"
+  generating: "[data-generating='true']"
+  keep_working: "#keep-working"
+  create_pr: "#create-pr"
+  pr_ready: "#create-pr"
+  pr_link: "#pr-link"
+  repo_selector: "#repo"
+  new_session: "#new-session"
+  tool_call_limit: "[data-tool-limit]"
+  feedback_close: "#feedback-close"
+  agent_marker: "[data-agent-mode]"
+stop_rules:
+  selectors:
+    - "#human-check"
+    - "iframe[src*='captcha']"
+    - "iframe[src*='challenges.cloudflare.com']"
+    - "iframe[src*='turnstile']"
+    - "iframe[src*='hcaptcha']"
+    - "iframe[src*='recaptcha']"
+  phrases:
+    - verify you are human
+    - are you a robot
+    - complete the captcha
+    - accept the terms
+    - sign in to continue
+error_rules:
+  session_expired:
+    selectors: ["#session-expired"]
+    phrases: [your session has expired]
+  rate_limited:
+    selectors: [".rate-limit"]
+    phrases: [too many requests]
+  provider_error:
+    selectors: [".error-banner"]
+completion:
+  stable_ms: 800
+  timeout_ms: 30000
+  start_timeout_ms: 5000
+  idle_ms: 1500
+  tool_limit_settle_ms: 500
+capabilities:
+  streaming: supported
+  native_tool_calling: unsupported
+  structured_output: unsupported
+  multimodal_input: unsupported
+  usage_reporting: unsupported
+  agent_mode: supported
+  max_concurrency: 1
+  max_prompt_chars: 120000

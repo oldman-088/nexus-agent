@@ -1,0 +1,55 @@
+import type { z } from "zod";
+import { useBridgeAuth } from "../store/bridgeAuth";
+
+export class BridgeError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = "BridgeError";
+  }
+}
+
+/** Calls the local bridge API with the API token and validates the response shape. */
+export async function bridgeFetch<S extends z.ZodTypeAny>(
+  path: string,
+  schema: S,
+  init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+): Promise<z.infer<S>> {
+  const { url, token } = useBridgeAuth.getState();
+  if (!token) throw new BridgeError(401, "no_token", "No bridge token");
+  let resp: Response;
+  try {
+    resp = await fetch(url + path, {
+      method: init.method ?? "GET",
+      headers: { Authorization: `Bearer ${token}`, ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      signal: init.signal,
+    });
+  } catch {
+    throw new BridgeError(0, "offline", "The bridge is not reachable");
+  }
+  const data: unknown = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    const detail = (data as { detail?: { code?: string; message?: string; errors?: unknown } } | null)?.detail;
+    throw new BridgeError(resp.status, detail?.code ?? "http_error", detail?.message ?? `HTTP ${resp.status}`, detail?.errors);
+  }
+  return schema.parse(data) as z.infer<S>;
+}
+
+/** Unauthenticated health probe (used by the wizard before a token exists). */
+export async function bridgeHealth(url = useBridgeAuth.getState().url): Promise<boolean> {
+  try {
+    const resp = await fetch(`${url}/health`);
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+export function wsUrl(path: string): string {
+  return useBridgeAuth.getState().url.replace(/^http/, "ws") + path;
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@nexus/userscript",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "NEXUS Tampermonkey userscript: connects a provider tab to the local bridge through the visible UI only.",
+  "scripts": {
+    "gen:validators": "node scripts/gen-validators.mjs",
+    "build": "npm run gen:validators && node scripts/build.mjs",
+    "typecheck": "npm run gen:validators && tsc --noEmit",
+    "test": "npm run gen:validators && vitest run"
+  }
+}

@@ -46,14 +46,14 @@ Format: context → options → decision → consequences. Decisions fixed by SP
   (retry up to N, then replan once, then escalate to the owner), with a pending-task cap similar to CAMEL's `MAX_PENDING_TASKS_LIMIT`.
   Plan validation reproduces the AATM semantics (unknown, self or cyclic dependencies; shared-contract warning; ambiguity question) in fresh code, because AATM has no license.
 
-## TD-009 Live view technique (to be confirmed in Phase 1)
-- **Options:** (a) a companion Chrome extension using `chrome.tabCapture`/`chrome.debugger`; (b) Playwright-controlled persistent profiles launched by Electron (CDP screencast + `Input.dispatch*`); (c) a "Focus this tab" fallback only.
-- **Leaning:** (b) for Electron users, because it gives a screencast and input over CDP without a second extension, and the human signs in manually inside that profile. (c) is always offered.
-  The final choice and limitations are recorded at the start of Phase 1, after a spike.
+## TD-009 Live view technique (decided in Phase 1)
+- **Decision:** a managed Chrome profile started by the bridge with `--remote-debugging-port` on 127.0.0.1. The bridge streams `Page.startScreencast` frames and relays the **owner's** input with `Input.dispatch*`. The tab is found by a `data-nexus-tab` attribute the userscript sets. Fallback when the tab is not in the managed browser: the app says so and `POST /tabs/{id}/focus` flashes the tab title ("attention").
+- **Why not a companion extension:** a second extension to install, review and keep in step with the userscript, for the same result.
+- **Verified:** e2e `takeover.spec.ts` (frames, owner click through the picture, Resume) with real Chromium.
+- **Limitations:** needs Chrome/Chromium; the debugging port is reachable by local processes (documented in `security/SECURITY.md`); screencast is JPEG at about the page's viewport size; IME and drag-and-drop are not relayed.
 
-## TD-010 TypeScript version
-- **Context:** npm's latest is TypeScript 7.0.2 (native compiler). Lint tooling may lag.
-- **Decision:** checked in Phase 1. Use the newest version that typescript-eslint officially supports, and record the result here.
+## TD-010 TypeScript version (result)
+- npm latest is TypeScript 7.x, but `typescript-eslint` 8.74 supports TypeScript below 6.1 only. **Pinned `typescript@6.0.3`** across the workspace. Revisit when typescript-eslint adds support.
 
 ## TD-011 Graph layout
 - **Decision:** `@dagrejs/dagre` (MIT). `elkjs` is EPL-2.0/GPL-3.0+, so it is not adopted unless a strong need appears.
@@ -61,3 +61,33 @@ Format: context → options → decision → consequences. Decisions fixed by SP
 ## TD-012 AATM code reuse
 - **Context:** `oldman-088/AATM` has no LICENSE file.
 - **Decision:** no AATM code is copied (SPEC §3.4). NEXUS re-implements its ideas. If the owner adds a permissive license to AATM, record it and reconsider.
+
+## TD-013 Bridge API types in the web app
+- **Decision:** the web app validates every bridge response and event with Zod at runtime (`features/bridge/api/schemas.ts`); no OpenAPI client generation for the bridge. Client generation applies to the Phase 2 backend.
+- **Why:** the bridge API is small and local; runtime validation also protects against a mismatched bridge version.
+
+## TD-014 Wizard order
+- **Decision:** choose provider and open its tab → pair → select tab. The pairing code is typed into a panel inside the provider tab, so the tab must exist before pairing.
+
+## TD-015 Bridge token in the web app
+- **Decision:** Electron's preload passes the token (read from `~/.nexus/bridge/api-token` by the main process). In a normal browser the owner pastes it once (`npm run bridge:token`); it is kept in `sessionStorage` only.
+
+## TD-016 Extra error codes
+- `PROVIDER_ERROR`, `COMMAND_FAILED`, `CANCELLED`, `TAB_DISCONNECTED` extend the specification's list (documented in `PROTOCOL.md`).
+
+## TD-017 Userscript validators and storage
+- Validators are generated with Ajv standalone (no `eval`, works under strict CSP; the generated `require` is replaced by an inline function and the build fails if any remains).
+- Credentials live in `GM_*` storage (unreadable by the page); the tab key and in-flight request id live in `sessionStorage` (not secret). Without `GM_*` the credential is memory-only.
+
+## TD-018 Served userscript
+- The bridge serves `/userscript/nexus.user.js`; `@match` lines are generated from usable adapters and the bridge URL is substituted at serve time.
+
+## TD-019 Time and interruption semantics
+- The request timeout clock pauses while a tab is blocked on a human. A disconnect or reload during a request marks it `uncertain` and it is never resent.
+
+## TD-020 Self-hosted Monaco with a curated feature set
+- **Decision:** the YAML editor loads Monaco from the app bundle (no CDN), lazily, with only the YAML language and the find/replace, clipboard, comment, bracket, folding, multi-cursor and line-operation features (not every language). Escape inside the editor does not close the dialog.
+
+## TD-021 Bounded shutdown
+- uvicorn runs with `timeout_graceful_shutdown=2` so open sockets cannot delay a stop. Found by an e2e teardown timeout.
+

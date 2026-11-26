@@ -1,0 +1,318 @@
+{
+  "app": {
+    "name": "NEXUS AGENT OS"
+  },
+  "a11y": {
+    "skipToContent": "Skip to content"
+  },
+  "nav": {
+    "main": "Main navigation",
+    "connections": "Connections",
+    "settings": "Settings"
+  },
+  "common": {
+    "back": "Back",
+    "next": "Next",
+    "close": "Close",
+    "copy": "Copy",
+    "loading": "Loading…",
+    "retry": "Try again",
+    "save": "Save",
+    "saved": "Saved",
+    "yes": "Yes",
+    "no": "No",
+    "notAvailableYet": "Not available yet"
+  },
+  "errors": {
+    "generic": "Something went wrong. Try again.",
+    "bridgeUnreachable": "The local bridge is not reachable. Start it, then try again.",
+    "crashTitle": "This screen stopped working",
+    "crashBody": "Your connections and the bridge are not affected. Reload to continue.",
+    "reload": "Reload"
+  },
+  "bridge": {
+    "label": "Bridge",
+    "status": {
+      "idle": "Idle",
+      "connecting": "Connecting…",
+      "open": "Connected",
+      "closed": "Disconnected",
+      "unauthorized": "Token rejected",
+      "noToken": "Not set up"
+    }
+  },
+  "palette": {
+    "open": "Commands",
+    "title": "Command palette",
+    "description": "Search for a command and press Enter.",
+    "placeholder": "Type a command…",
+    "empty": "No matching command.",
+    "goConnections": "Go to Connections",
+    "goSettings": "Go to Settings",
+    "startWizard": "Connect through your browser",
+    "toggleTheme": "Switch light/dark theme",
+    "language": "Language: {{language}}",
+    "liveView": "Live view: {{title}}"
+  },
+  "connections": {
+    "title": "Connections",
+    "subtitle": "How NEXUS reaches AI providers. Everything runs on this computer.",
+    "browserTitle": "Connect through your browser",
+    "recommended": "Recommended",
+    "browserBody": "Use an AI site you are already signed in to. A small userscript connects that tab to the local bridge. You stay in control and can take over at any time.",
+    "connectBrowser": "Connect through your browser",
+    "localTitle": "Local model",
+    "localBody": "Run a model on this computer (for example through Ollama). This arrives in a later phase.",
+    "localAction": "Set up"
+  },
+  "gate": {
+    "title": "Connect this page to the local bridge",
+    "description": "The bridge protects its API with a token. The desktop app passes it automatically; in a normal browser paste it once.",
+    "where": "The token is stored in",
+    "command": "Or print it with",
+    "tokenLabel": "Bridge token",
+    "save": "Use this token"
+  },
+  "tabs": {
+    "title": "Connected tabs",
+    "description": "Each tab runs one request at a time. The rest wait in its queue.",
+    "emptyTitle": "No tab is connected",
+    "emptyDescription": "Open the provider site in a browser with the userscript installed, then pair it.",
+    "colTab": "Tab",
+    "colProvider": "Adapter",
+    "colState": "State",
+    "colQueue": "Queue",
+    "colScript": "Script",
+    "colActions": "Actions",
+    "untitled": "Untitled tab",
+    "liveView": "Live view",
+    "details": "Queue and events",
+    "queue": "Queue",
+    "queueEmpty": "Nothing is waiting.",
+    "running": "Running",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "cancelRequest": "Cancel request",
+    "events": "Recent events"
+  },
+  "tabState": {
+    "DISCONNECTED": "Disconnected",
+    "PAIRING_REQUIRED": "Needs pairing",
+    "CONNECTING": "Connecting",
+    "CONNECTED": "Connected",
+    "AUTHENTICATED": "Authenticated",
+    "READY": "Ready",
+    "BUSY": "Working",
+    "WAITING_FOR_USER": "Waiting for you",
+    "RATE_LIMITED": "Rate limited",
+    "SESSION_EXPIRED": "Session expired",
+    "PROVIDER_UNAVAILABLE": "Provider unavailable",
+    "ERROR": "Error"
+  },
+  "agentState": {
+    "ready": "Agent ready",
+    "generating": "Agent generating",
+    "idle": "Agent idle",
+    "keep_working_visible": "“Keep working” is shown",
+    "tool_call_limit": "Tool-call limit reached",
+    "pr_ready": "Pull request can be created",
+    "needs_human": "Needs a person",
+    "offline": "Offline"
+  },
+  "requestStatus": {
+    "queued": "Queued",
+    "running": "Running",
+    "completed": "Completed",
+    "failed": "Failed",
+    "cancelled": "Cancelled",
+    "uncertain": "Outcome unknown"
+  },
+  "devices": {
+    "title": "Paired browsers",
+    "description": "Browsers that hold a NEXUS credential. Revoking one disconnects all its tabs at once.",
+    "empty": "No browser is paired yet.",
+    "tabs_one": "{{count}} tab",
+    "tabs_other": "{{count}} tabs",
+    "lastSeen": "last seen",
+    "rotate": "Rotate key",
+    "rotated": "New credential delivered.",
+    "rotateLater": "The browser gets its new credential when it connects again.",
+    "revoke": "Revoke",
+    "revokeConfirm": "Revoke access for “{{name}}”? Its tabs disconnect immediately.",
+    "revoked": "Access revoked."
+  },
+  "saved": {
+    "title": "Saved connections",
+    "description": "Named tabs that agents can be assigned to.",
+    "empty": "No saved connection yet.",
+    "remove": "Remove {{name}}"
+  },
+  "uncertain": {
+    "title": "Requests with an unknown outcome",
+    "description": "The page reloaded or disconnected while these were running. NEXUS never sends them again by itself.",
+    "chars_one": "{{count}} character",
+    "chars_other": "{{count}} characters",
+    "readLast": "Read the last reply",
+    "dismiss": "Dismiss",
+    "noReply": "No reply found on the page.",
+    "resendHint": "To send again, check the page first, then send a new request yourself."
+  },
+  "adapters": {
+    "title": "Site adapters",
+    "description": "YAML files that describe each site's page elements. Fixing a changed layout needs no code.",
+    "usable": "Enabled",
+    "disabled": "Disabled",
+    "realProvider": "Real provider",
+    "testSite": "Test site",
+    "edited": "Edited",
+    "edit": "Edit",
+    "editorTitle": "Adapter: {{name}}",
+    "editorLabel": "Adapter YAML",
+    "validate": "Validate",
+    "valid": "The adapter is valid.",
+    "save": "Save and apply",
+    "saved_one": "Saved. Sent to {{count}} tab.",
+    "saved_other": "Saved. Sent to {{count}} tabs.",
+    "reset": "Restore the original",
+    "liveTest": "Live selector test",
+    "noTab": "Connect a tab for this adapter to test it."
+  },
+  "terms": {
+    "notice": "This adapter controls a real provider site. Use it only if that provider's terms allow this kind of automation. NEXUS uses only the visible page, never bypasses checks or limits, and stops for you when the site asks for a person.",
+    "checkbox": "I have read {{name}}'s terms and they allow this use.",
+    "confirm": "Confirm and enable",
+    "confirmedAt": "Terms confirmed on {{date}}"
+  },
+  "selectors": {
+    "run": "Test selectors",
+    "passed": "All required elements were found",
+    "failed": "Some required elements are missing",
+    "name": "Name",
+    "selector": "Selector",
+    "matches": "Visible / found",
+    "invalid": "Invalid"
+  },
+  "prompt": {
+    "label": "Test message",
+    "default": "Reply with a short greeting.",
+    "send": "Send",
+    "cancel": "Cancel",
+    "waiting": "Waiting for the reply…",
+    "normalized": "Normalized response"
+  },
+  "live": {
+    "title": "Live browser",
+    "needsYou": "This agent needs you",
+    "needsYouHelp": "The site asked for a person (for example a check or a sign-in). Handle it in the tab, then press Resume.",
+    "resume": "Resume",
+    "resumed": "Resumed. The queue continues.",
+    "focusTab": "Focus the real tab",
+    "focusedCdp": "The tab was brought to the front.",
+    "focusedAttention": "The tab's title is flashing. Switch to it in your browser.",
+    "focusFailed": "Could not reach the tab.",
+    "status": {
+      "connecting": "Connecting…",
+      "streaming": "Live",
+      "unavailable": "No live picture",
+      "closed": "Reconnecting…"
+    },
+    "unavailableTitle": "The live picture is not available",
+    "unavailable": {
+      "no_managed_browser": "Live view works with the browser that NEXUS opens for you. Your normal browser still works; use “Focus the real tab”.",
+      "tab_not_in_managed_browser": "This tab is in your normal browser, not the one NEXUS opened. Use “Focus the real tab”.",
+      "tab_not_found": "This tab is not connected any more.",
+      "cdp_failed": "The managed browser did not answer. Close and open it again."
+    },
+    "openManaged": "Open the managed browser",
+    "launched": "The managed browser is opening.",
+    "chromeNotFound": "Chrome or Chromium was not found on this computer.",
+    "back": "Back",
+    "forward": "Forward",
+    "url": "Address",
+    "switchTab": "Switch tab",
+    "screenLabel": "Live page. Click to type into the real tab.",
+    "screenRole": "remote page",
+    "screenAlt": "Live picture of the tab",
+    "hint": "Your clicks and keys go to the real tab. NEXUS does not act here for you."
+  },
+  "wizard": {
+    "title": "Connect through your browser",
+    "progress": "Steps",
+    "stepOf": "Step {{current}} of {{total}}",
+    "tampermonkey": {
+      "title": "Install Tampermonkey",
+      "body": "Tampermonkey runs the NEXUS userscript on the provider site. Install it from your browser's add-on store.",
+      "chrome": "Chrome / Edge: Chrome Web Store",
+      "firefox": "Firefox: Firefox Add-ons"
+    },
+    "userscript": {
+      "title": "Install the NEXUS userscript",
+      "body": "The bridge serves the userscript. It runs only on the sites you enable and talks only to 127.0.0.1.",
+      "install": "Install the userscript",
+      "permissions": "It does not read cookies, passwords or tokens. It only reads and types into the visible page."
+    },
+    "bridge": {
+      "title": "Check the local bridge",
+      "ok": "Bridge {{version}} is running.",
+      "liveView": "Managed browser for live view",
+      "offline": "The bridge is not running. Start it with “npm run dev:bridge” or open the desktop app.",
+      "badToken": "The bridge rejected the token."
+    },
+    "provider": {
+      "title": "Choose the provider and open its tab",
+      "choose": "Provider",
+      "noOrigins": "This adapter has no site address yet. Edit its YAML first.",
+      "openTab": "Open the site in a new tab and sign in yourself if needed.",
+      "openNormal": "Open in my browser",
+      "managedHint": "The managed browser enables the live view inside NEXUS. Signing in is always done by you."
+    },
+    "pair": {
+      "title": "Pair the tab",
+      "body": "Create a code, then type it into the NEXUS panel that appears in the provider tab.",
+      "createCode": "Create a pairing code",
+      "newCode": "New code",
+      "expires": "Expires in {{seconds}} s",
+      "expired": "The code expired",
+      "connected": "A tab is connected.",
+      "hint": "The code works once and expires after 5 minutes."
+    },
+    "tab": {
+      "title": "Select the tab",
+      "body": "Choose the tab that NEXUS will use.",
+      "none": "Waiting for a paired tab…"
+    },
+    "selectors": {
+      "title": "Test the page elements",
+      "body": "NEXUS checks that it can find the message box, the send button and the replies.",
+      "failHint": "If something is missing, open the adapter editor and fix its selector."
+    },
+    "prompt": {
+      "title": "Send a test message",
+      "body": "The reply streams here as it is written."
+    },
+    "save": {
+      "title": "Save the connection",
+      "name": "Connection name",
+      "defaultName": "{{provider}} in browser",
+      "button": "Save connection",
+      "done": "Connection saved."
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "appearance": "Appearance",
+    "language": "Language",
+    "theme": "Theme",
+    "themeDark": "Dark",
+    "themeLight": "Light",
+    "bridge": "Local bridge",
+    "bridgeHelp": "The bridge listens on this computer only (127.0.0.1).",
+    "bridgeUrl": "Bridge address",
+    "loopbackOnly": "Only 127.0.0.1 or localhost addresses are allowed.",
+    "forgetToken": "Forget the token in this window",
+    "bridgeVersion": "Bridge version",
+    "uptime": "Running for",
+    "minScript": "Minimum userscript version",
+    "allowedOrigins": "Enabled sites"
+  }
+}

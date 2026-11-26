@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans-arabic/400.css";
+@import "@fontsource/ibm-plex-sans-arabic/500.css";
+@import "@fontsource/ibm-plex-sans-arabic/600.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "../../../../packages/ui/tokens.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Only token-backed colors exist in the theme: the default palette is removed. */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-nx-bg: var(--nx-bg);
+  --color-nx-surface: var(--nx-surface);
+  --color-nx-surface-2: var(--nx-surface-2);
+  --color-nx-surface-3: var(--nx-surface-3);
+  --color-nx-border: var(--nx-border);
+  --color-nx-text: var(--nx-text);
+  --color-nx-muted: var(--nx-text-muted);
+  --color-nx-accent: var(--nx-accent);
+  --color-nx-accent-strong: var(--nx-accent-strong);
+  --color-nx-on-accent: var(--nx-accent-contrast);
+  --color-nx-success: var(--nx-success);
+  --color-nx-success-bg: var(--nx-success-bg);
+  --color-nx-warning: var(--nx-warning);
+  --color-nx-warning-bg: var(--nx-warning-bg);
+  --color-nx-danger: var(--nx-danger);
+  --color-nx-danger-bg: var(--nx-danger-bg);
+  --color-nx-info: var(--nx-info);
+  --color-nx-info-bg: var(--nx-info-bg);
+  --color-nx-focus: var(--nx-focus);
+  --color-nx-overlay: var(--nx-overlay);
+  --radius-nx-sm: var(--nx-radius-sm);
+  --radius-nx-md: var(--nx-radius-md);
+  --radius-nx-lg: var(--nx-radius-lg);
+  --shadow-nx-sm: var(--nx-shadow-sm);
+  --shadow-nx-md: var(--nx-shadow-md);
+  --font-sans: var(--nx-font-ui);
+  --font-mono: var(--nx-font-mono);
+  --z-index-sticky: var(--nx-z-sticky);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--nx-bg);
+  color: var(--nx-text);
+  font-family: var(--nx-font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--nx-focus);
+  outline-offset: 2px;
+}
+
+/* Directional icons flip in RTL. */
+[dir="rtl"] .nx-flip-rtl {
+  transform: scaleX(-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

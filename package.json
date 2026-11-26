@@ -1,0 +1,44 @@
+{
+  "name": "nexus-agent-os",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NEXUS AGENT OS - local-first multi-agent workspace",
+  "workspaces": [
+    "apps/web",
+    "apps/desktop",
+    "integrations/userscript",
+    "integrations/mock-provider"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build -w integrations/userscript && npm run build -w apps/web && npm run build -w apps/desktop",
+    "i18n:check": "node scripts/check-i18n.mjs",
+    "e2e": "playwright test",
+    "dev:web": "npm run dev -w apps/web",
+    "dev:bridge": "uv run python -m nexus_bridge",
+    "dev:mock": "npm start -w integrations/mock-provider",
+    "desktop": "npm run build && npm run start -w apps/desktop",
+    "check": "bash scripts/check.sh",
+    "bridge:token": "node scripts/bridge-token.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.1",
+    "@types/node": "22.20.7",
+    "ajv": "8.20.0",
+    "esbuild": "0.28.2",
+    "eslint": "10.15.0",
+    "globals": "17.14.0",
+    "jsdom": "31.0.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

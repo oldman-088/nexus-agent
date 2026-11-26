@@ -1,0 +1,94 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nexus.local/schemas/bridge-to-userscript.schema.json",
+  "title": "Messages the bridge sends to the userscript",
+  "description": "The userscript validates every inbound message against this schema and drops anything else. Bridge tests check that the Pydantic models stay in sync.",
+  "oneOf": [
+    { "$ref": "#/definitions/pairing_required" },
+    { "$ref": "#/definitions/pair_failed" },
+    { "$ref": "#/definitions/paired" },
+    { "$ref": "#/definitions/welcome" },
+    { "$ref": "#/definitions/heartbeat_ack" },
+    { "$ref": "#/definitions/adapter" },
+    { "$ref": "#/definitions/prompt" },
+    { "$ref": "#/definitions/command" },
+    { "$ref": "#/definitions/resumed" },
+    { "$ref": "#/definitions/attention" },
+    { "$ref": "#/definitions/rotate" }
+  ],
+  "definitions": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "pairing_required": {
+      "type": "object", "additionalProperties": false, "required": ["type"],
+      "properties": { "type": { "const": "pairing_required" }, "reason": { "type": "string" } }
+    },
+    "pair_failed": {
+      "type": "object", "additionalProperties": false, "required": ["type", "reason"],
+      "properties": { "type": { "const": "pair_failed" }, "reason": { "enum": ["no_active_code", "bad_code"] } }
+    },
+    "paired": {
+      "type": "object", "additionalProperties": false, "required": ["type", "device_id", "credential"],
+      "properties": { "type": { "const": "paired" }, "device_id": { "$ref": "#/definitions/id" }, "credential": { "$ref": "#/definitions/id" } }
+    },
+    "welcome": {
+      "type": "object", "additionalProperties": false,
+      "required": ["type", "protocol_version", "bridge_version", "tab_id", "session_token", "session_expires_in_ms", "heartbeat_interval_ms", "adapter", "paused"],
+      "properties": {
+        "type": { "const": "welcome" },
+        "protocol_version": { "const": 1 },
+        "bridge_version": { "type": "string" },
+        "tab_id": { "$ref": "#/definitions/id" },
+        "session_token": { "$ref": "#/definitions/id" },
+        "session_expires_in_ms": { "type": "integer", "minimum": 1000 },
+        "heartbeat_interval_ms": { "type": "integer", "minimum": 100 },
+        "adapter": { "$ref": "adapter.schema.json" },
+        "paused": { "type": "boolean" }
+      }
+    },
+    "heartbeat_ack": {
+      "type": "object", "additionalProperties": false, "required": ["type", "session_token", "session_expires_in_ms"],
+      "properties": { "type": { "const": "heartbeat_ack" }, "session_token": { "$ref": "#/definitions/id" }, "session_expires_in_ms": { "type": "integer" } }
+    },
+    "adapter": {
+      "type": "object", "additionalProperties": false, "required": ["type", "adapter"],
+      "properties": { "type": { "const": "adapter" }, "adapter": { "$ref": "adapter.schema.json" } }
+    },
+    "prompt": {
+      "type": "object", "additionalProperties": false, "required": ["type", "request_id", "idempotency_key", "text", "timeout_ms"],
+      "properties": {
+        "type": { "const": "prompt" },
+        "request_id": { "$ref": "#/definitions/id" },
+        "idempotency_key": { "$ref": "#/definitions/id" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 120000 },
+        "timeout_ms": { "type": "integer", "minimum": 500 }
+      }
+    },
+    "command": {
+      "type": "object", "additionalProperties": false, "required": ["type", "request_id", "name", "args", "timeout_ms"],
+      "properties": {
+        "type": { "const": "command" },
+        "request_id": { "$ref": "#/definitions/id" },
+        "name": { "enum": ["new_session", "submit", "keep_working", "stop", "read_last_reply", "selector_test", "select_repo", "create_pr", "close_feedback"] },
+        "args": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "text": { "type": "string", "maxLength": 120000 },
+            "repo": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$" },
+            "highlight": { "type": "boolean" }
+          }
+        },
+        "timeout_ms": { "type": "integer", "minimum": 500 }
+      }
+    },
+    "resumed": {
+      "type": "object", "additionalProperties": false, "required": ["type"], "properties": { "type": { "const": "resumed" } }
+    },
+    "attention": {
+      "type": "object", "additionalProperties": false, "required": ["type"], "properties": { "type": { "const": "attention" } }
+    },
+    "rotate": {
+      "type": "object", "additionalProperties": false, "required": ["type", "device_id", "credential"],
+      "properties": { "type": { "const": "rotate" }, "device_id": { "$ref": "#/definitions/id" }, "credential": { "$ref": "#/definitions/id" } }
+    }
+  }
+}

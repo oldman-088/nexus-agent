@@ -74,3 +74,65 @@ JS licenses come from `npm view`.
 
 Ubuntu 24.04 (kernel 7.0.0), Python 3.12.3, Node v22.23.3, npm 10.9.9 (no pnpm), uv installed, Docker 29.1.3 (usable without sudo),
 Docker Compose 2.40.3, Google Chrome and Firefox installed, network available.
+
+## Installed in Phase 1 (verified from the installed packages, 2026-11-26)
+
+**Python (bridge)** — all permissive: fastapi 0.165.0 (MIT), uvicorn 0.54.0 (BSD-3), websockets 17.4 (BSD-3), pydantic 2.14.4 (MIT),
+pyyaml 6.0.4 (MIT), jsonschema 4.26.0 (MIT), httpx 0.28.1 (BSD-3); dev: ruff 0.17.6 (MIT), mypy 2.4.1 (MIT), pytest 9.2.0 (MIT), pytest-asyncio 1.5.0 (Apache-2.0).
+Pinned exactly in `integrations/browser-bridge/pyproject.toml`; `uv.lock` is committed.
+
+**JavaScript** (exact versions pinned; `package-lock.json` committed):
+
+| Package | Version | License | Kind |
+|---|---|---|---|
+| @axe-core/playwright | 4.14.1 | MPL-2.0 | dev |
+| @eslint/js | 10.0.1 | MIT | dev |
+| @fontsource/ibm-plex-sans-arabic | 5.3.0 | OFL-1.1 | runtime |
+| @fontsource/jetbrains-mono | 5.3.0 | OFL-1.1 | runtime |
+| @monaco-editor/react | 4.7.0 | MIT | runtime |
+| @playwright/test | 1.65.1 | Apache-2.0 | dev |
+| @radix-ui/react-dialog | 1.3.1 | MIT | runtime |
+| @radix-ui/react-tabs | 1.2.1 | MIT | runtime |
+| @radix-ui/react-tooltip | 1.4.1 | MIT | runtime |
+| @tailwindcss/vite | 4.3.5 | MIT | dev |
+| @tanstack/react-query | 5.108.4 | MIT | runtime |
+| @testing-library/dom | 10.4.2 | MIT | dev |
+| @testing-library/react | 16.3.3 | MIT | dev |
+| @testing-library/user-event | 14.6.13 | MIT | dev |
+| @types/node | 22.20.7 | MIT | dev |
+| @types/react | 19.3.3 | MIT | dev |
+| @types/react-dom | 19.3.0 | MIT | dev |
+| @vitejs/plugin-react | 6.3.0 | MIT | dev |
+| ajv | 8.20.0 | MIT | dev |
+| cmdk | 1.1.1 | MIT | runtime |
+| dompurify | 3.5.0 | (MPL-2.0 OR Apache-2.0) | runtime |
+| electron | 45.5.0 | MIT | dev |
+| esbuild | 0.28.2 | MIT | dev |
+| eslint | 10.15.0 | MIT | dev |
+| eslint-plugin-react-hooks | 7.1.1 | MIT | dev |
+| globals | 17.14.0 | MIT | dev |
+| i18next | 27.2.9 | MIT | runtime |
+| jsdom | 31.0.1 | MIT | dev |
+| lucide-react | 1.81.0 | ISC | runtime |
+| monaco-editor | 0.58.0 | MIT | runtime |
+| react | 19.3.1 | MIT | runtime |
+| react-dom | 19.3.1 | MIT | runtime |
+| react-i18next | 18.0.3 | MIT | runtime |
+| react-router | 8.5.3 | MIT | runtime |
+| tailwindcss | 4.3.5 | MIT | dev |
+| typescript | 6.0.3 | Apache-2.0 | dev |
+| typescript-eslint | 8.74.0 | MIT | dev |
+| vite | 8.4.0 | MIT | dev |
+| vitest | 5.1.2 | MIT | dev |
+| yaml | 2.9.1 | ISC | dev |
+| zod | 4.6.7 | MIT | runtime |
+| zustand | 5.1.0 | MIT | runtime |
+
+**Licence notes**
+- `@axe-core/playwright` is **MPL-2.0** (weak, file-level copyleft). It is a dev/test dependency only, unmodified, and not shipped in the app, so there is no obligation on NEXUS code.
+- `dompurify` is dual-licensed (MPL-2.0 OR Apache-2.0); NEXUS uses it under Apache-2.0. It is installed for Phase 2 rendering and not imported yet in Phase 1 (replies are rendered as text).
+- Fonts are OFL-1.1 (self-hosted through Fontsource; the licence permits bundling).
+- Electron 45.5.0 (MIT) bundles Chromium; its third-party notices ship with the binary.
+- No GPL/AGPL/EPL package is installed. `elkjs` stays excluded (TD-011).
+- `npm audit`: 0 known vulnerabilities at install time.
+

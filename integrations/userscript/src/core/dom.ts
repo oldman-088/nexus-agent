@@ -1,0 +1,86 @@
+// Visible-UI helpers. The userscript only types into inputs, clicks buttons and reads rendered text.
+
+export function queryAll(selector: string | undefined, root: ParentNode = document): Element[] {
+  if (!selector) return [];
+  try {
+    return Array.from(root.querySelectorAll(selector));
+  } catch {
+    return []; // an invalid selector in an edited adapter is reported by the selector test
+  }
+}
+
+export function isVisible(el: Element | null | undefined): el is HTMLElement {
+  if (!el || !(el instanceof HTMLElement) || !el.isConnected) return false;
+  if (el.closest("[hidden]")) return false;
+  const check = (el as HTMLElement & { checkVisibility?: () => boolean }).checkVisibility;
+  if (typeof check === "function") return check.call(el);
+  let node: HTMLElement | null = el;
+  while (node) {
+    const style = getComputedStyle(node);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    node = node.parentElement;
+  }
+  return true;
+}
+
+export function firstVisible(selector: string | undefined): HTMLElement | null {
+  for (const el of queryAll(selector)) if (isVisible(el)) return el;
+  return null;
+}
+
+export function lastVisible(selector: string | undefined): HTMLElement | null {
+  const all = queryAll(selector).filter(isVisible);
+  return all.length ? all[all.length - 1]! : null;
+}
+
+export function countVisible(selector: string | undefined): number {
+  return queryAll(selector).filter(isVisible).length;
+}
+
+/** Types text the way a React/Vue app expects: native value setter, then input/change events. */
+export function typeInto(el: HTMLElement, text: string): void {
+  el.focus();
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    if (setter) setter.call(el, text);
+    else el.value = text;
+  } else {
+    el.textContent = text;
+  }
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+export function inputValue(el: HTMLElement): string {
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return el.value;
+  return el.textContent ?? "";
+}
+
+export function click(el: HTMLElement): void {
+  el.click();
+}
+
+/** Rendered text of an element, without parts matched by ``exclude`` (copy buttons, hidden markers...). */
+export function textOf(el: Element, exclude?: string): string {
+  if (!exclude) return (el as HTMLElement).innerText ?? el.textContent ?? "";
+  const parts: string[] = [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node) {
+    const parent = node.parentElement;
+    let skip: boolean;
+    try {
+      skip = !!parent && parent !== el && !!parent.closest(exclude) && el.contains(parent.closest(exclude));
+    } catch {
+      skip = false;
+    }
+    if (!skip) parts.push(node.textContent ?? "");
+    node = walker.nextNode();
+  }
+  return parts.join("");
+}
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

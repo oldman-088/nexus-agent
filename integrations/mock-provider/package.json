@@ -1,0 +1,10 @@
+{
+  "name": "@nexus/mock-provider",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local mock AI provider site (chat + agent mode) with configurable failure modes. Demo only.",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

@@ -1,0 +1,141 @@
+import type { Adapter, Send } from "../types";
+import { waitForCompletion } from "./completion";
+import { click, countVisible, firstVisible, inputValue, sleep, typeInto } from "./dom";
+import { NexusError, toResultError } from "./errors";
+import { MAX_PROMPT_CHARS } from "./limits";
+import { logger } from "./logger";
+import { detectCondition, isGenerating } from "./pageState";
+import { storage } from "./storage";
+import { StreamReader } from "./streamReader";
+
+export interface ActiveRequest {
+  requestId: string;
+  cancelled: boolean;
+}
+
+export interface PageContext {
+  adapter(): Adapter;
+  send: Send;
+  /** Called when the page shows a condition that a human must handle (reported to the bridge right away). */
+  reportCondition(): void;
+}
+
+function conditionError(adapter: Adapter): NexusError | "blocked" | null {
+  const { condition } = detectCondition(adapter);
+  if (condition === "waiting_for_user") return "blocked";
+  if (condition === "session_expired") return new NexusError("SESSION_EXPIRED", "The provider session expired; sign in again.");
+  if (condition === "rate_limited") return new NexusError("RATE_LIMITED", "The provider reports a rate limit.");
+  if (condition === "provider_error") return new NexusError("PROVIDER_ERROR", "The provider page shows an error.");
+  return null;
+}
+
+/** Waits while a human handles the page. Fails on any other condition. */
+async function waitUntilClear(ctx: PageContext, active: ActiveRequest): Promise<void> {
+  for (;;) {
+    if (active.cancelled) throw new NexusError("CANCELLED", "Cancelled.");
+    const state = conditionError(ctx.adapter());
+    if (state === null) return;
+    if (state !== "blocked") throw state;
+    ctx.reportCondition();
+    await sleep(250);
+  }
+}
+
+export interface Submission {
+  baselineReplies: number;
+}
+
+/**
+ * Types ``text`` into the visible input and presses the visible send button, then confirms that the page
+ * accepted it. Never resubmits on its own: an unconfirmed send is reported as SEND_FAILED.
+ */
+export async function submitText(ctx: PageContext, active: ActiveRequest, text: string): Promise<Submission> {
+  const adapter = ctx.adapter();
+  if (text.length > MAX_PROMPT_CHARS) throw new NexusError("SEND_FAILED", "The prompt is longer than the limit.");
+  await waitUntilClear(ctx, active);
+  if (firstVisible(adapter.selectors.tool_call_limit) && !adapter.selectors.agent_marker) {
+    throw new NexusError("TOOL_CALL_LIMIT", "The provider reports a tool-call limit.");
+  }
+  const startTimeout = adapter.completion.start_timeout_ms ?? 10_000;
+  // A page that is still generating gets a short grace period before we give up.
+  const busyDeadline = Date.now() + startTimeout;
+  while (isGenerating(adapter)) {
+    if (Date.now() > busyDeadline) throw new NexusError("SEND_FAILED", "The page is still busy with an earlier answer.");
+    await sleep(200);
+  }
+  const input = firstVisible(adapter.selectors.input);
+  if (!input) throw new NexusError("SELECTOR_NOT_FOUND", "The input box was not found (selector: input).");
+  const sendBtn = firstVisible(adapter.selectors.send);
+  if (!sendBtn) throw new NexusError("SELECTOR_NOT_FOUND", "The send button was not found (selector: send).");
+
+  const baselineReplies = countVisible(adapter.selectors.reply_container);
+  const baselineUsers = countVisible(adapter.selectors.user_message);
+  typeInto(input, text);
+  await sleep(80);
+  for (let i = 0; i < 10 && (sendBtn as HTMLButtonElement).disabled; i++) await sleep(100);
+  click(sendBtn);
+
+  const accepted = (): boolean =>
+    countVisible(adapter.selectors.user_message) > baselineUsers ||
+    countVisible(adapter.selectors.reply_container) > baselineReplies ||
+    isGenerating(adapter) ||
+    inputValue(input).trim() !== text.trim();
+  const deadline = Date.now() + startTimeout;
+  while (Date.now() < deadline) {
+    if (accepted()) return { baselineReplies };
+    const state = conditionError(adapter);
+    if (state instanceof NexusError) throw state;
+    if (state === "blocked") {
+      ctx.reportCondition();
+      return { baselineReplies }; // the page asked for a human right after the send: the reply follows later
+    }
+    await sleep(100);
+  }
+  throw new NexusError("SEND_FAILED", "The page did not accept the message.");
+}
+
+/** Runs one chat prompt: submit, stream deltas, detect completion, report the normalized result. */
+export async function handlePrompt(
+  ctx: PageContext,
+  active: ActiveRequest,
+  text: string,
+  timeoutMs: number,
+): Promise<void> {
+  const started = Date.now();
+  storage.setInflight(active.requestId);
+  let reader: StreamReader | null = null;
+  try {
+    const { baselineReplies } = await submitText(ctx, active, text);
+    const adapter = ctx.adapter();
+    reader = new StreamReader(adapter, baselineReplies, (offset, delta) =>
+      ctx.send({ type: "delta", request_id: active.requestId, offset, text: delta }),
+    );
+    reader.start();
+    const r = reader;
+    const content = await waitForCompletion(
+      adapter,
+      {
+        text: () => r.flush(),
+        generating: () => isGenerating(ctx.adapter()),
+        check: () => {
+          const state = conditionError(ctx.adapter());
+          if (state === "blocked") ctx.reportCondition();
+          return state ?? "ok";
+        },
+        cancelled: () => active.cancelled,
+      },
+      { timeoutMs },
+    );
+    ctx.send({ type: "result", request_id: active.requestId, ok: true, content });
+    logger.info("prompt completed", { request: active.requestId, chars: content.length, ms: Date.now() - started });
+  } catch (err) {
+    const error = toResultError(err);
+    if (error.code !== "CANCELLED") {
+      ctx.send({ type: "result", request_id: active.requestId, ok: false, error });
+    }
+    logger.warn("prompt failed", { request: active.requestId, code: error.code, ms: Date.now() - started });
+  } finally {
+    reader?.stop();
+    storage.setInflight(null);
+  }
+}

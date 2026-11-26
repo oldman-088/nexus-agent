@@ -1,0 +1,77 @@
+/*
+ * NEXUS design tokens. Components use only these variables (through the Tailwind theme below in
+ * apps/web/src/styles/index.css). Hard-coded palette classes and raw colors are blocked by ESLint.
+ * Both themes meet WCAG AA contrast for text on surfaces (checked by axe in Playwright).
+ */
+:root {
+  --nx-radius-sm: 6px;
+  --nx-radius-md: 10px;
+  --nx-radius-lg: 14px;
+  --nx-space-1: 4px;
+  --nx-space-2: 8px;
+  --nx-space-3: 12px;
+  --nx-space-4: 16px;
+  --nx-space-6: 24px;
+  --nx-space-8: 32px;
+  --nx-z-base: 0;
+  --nx-z-sticky: 20;
+  --nx-z-overlay: 40;
+  --nx-z-dialog: 50;
+  --nx-z-toast: 60;
+  --nx-font-ui: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --nx-font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --nx-duration-fast: 120ms;
+  --nx-duration-base: 200ms;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --nx-bg: #0e1117;
+  --nx-surface: #151a22;
+  --nx-surface-2: #1c2330;
+  --nx-surface-3: #252e3d;
+  --nx-border: #2e3848;
+  --nx-text: #e9edf3;
+  --nx-text-muted: #a7b1c2;
+  --nx-accent: #6aa6ff;
+  --nx-accent-strong: #8db9ff;
+  --nx-accent-contrast: #08101f;
+  --nx-success: #4ade80;
+  --nx-success-bg: #0f2a1a;
+  --nx-warning: #f5c451;
+  --nx-warning-bg: #2d2309;
+  --nx-danger: #ff8a80;
+  --nx-danger-bg: #331414;
+  --nx-info: #7cc4ff;
+  --nx-info-bg: #0f2233;
+  --nx-focus: #9cc3ff;
+  --nx-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --nx-shadow-md: 0 8px 24px rgb(0 0 0 / 0.45);
+  --nx-overlay: rgb(5 8 12 / 0.7);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --nx-bg: #f5f6f8;
+  --nx-surface: #ffffff;
+  --nx-surface-2: #eef1f5;
+  --nx-surface-3: #e2e7ee;
+  --nx-border: #cfd6df;
+  --nx-text: #131821;
+  --nx-text-muted: #4b5666;
+  --nx-accent: #1c5bd0;
+  --nx-accent-strong: #1549a8;
+  --nx-accent-contrast: #ffffff;
+  --nx-success: #12703a;
+  --nx-success-bg: #e3f5ea;
+  --nx-warning: #7a4d00;
+  --nx-warning-bg: #fdf1d8;
+  --nx-danger: #b3261e;
+  --nx-danger-bg: #fde7e5;
+  --nx-info: #0b5c9e;
+  --nx-info-bg: #e2f0fb;
+  --nx-focus: #1c5bd0;
+  --nx-shadow-sm: 0 1px 2px rgb(16 24 40 / 0.08);
+  --nx-shadow-md: 0 8px 24px rgb(16 24 40 / 0.12);
+  --nx-overlay: rgb(15 20 30 / 0.45);
+}

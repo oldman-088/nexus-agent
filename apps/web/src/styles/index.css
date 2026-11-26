@@ -76,3 +76,62 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Rendered Markdown (sanitized HTML from lib/sanitize.ts). Logical properties only. */
+.nx-md > * + * {
+  margin-block-start: 0.75em;
+}
+.nx-md a {
+  color: var(--nx-accent);
+  text-decoration: underline;
+}
+.nx-md ul,
+.nx-md ol {
+  padding-inline-start: 1.5em;
+}
+.nx-md ul {
+  list-style: disc;
+}
+.nx-md ol {
+  list-style: decimal;
+}
+.nx-md blockquote {
+  border-inline-start: 3px solid var(--nx-border);
+  padding-inline-start: 0.75em;
+  color: var(--nx-text-muted);
+}
+.nx-md code {
+  font-family: var(--nx-font-mono);
+  font-size: 0.85em;
+  background: var(--nx-surface-3);
+  border-radius: var(--nx-radius-sm);
+  padding: 0.1em 0.35em;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.nx-md pre {
+  direction: ltr;
+  text-align: start;
+  overflow-x: auto;
+  background: var(--nx-surface-2);
+  border: 1px solid var(--nx-border);
+  border-radius: var(--nx-radius-md);
+  padding: 0.75em 1em;
+}
+.nx-md pre code {
+  background: none;
+  padding: 0;
+}
+.nx-md table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.nx-md th,
+.nx-md td {
+  border: 1px solid var(--nx-border);
+  padding: 0.35em 0.6em;
+  text-align: start;
+}
+.nx-md th {
+  background: var(--nx-surface-2);
+}

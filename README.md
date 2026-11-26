@@ -1,21 +1,21 @@
 # NEXUS AGENT OS
 
-A local-first, multi-agent workspace. **Phase 1** (this repository state) delivers the foundation: a local
-**Browser Bridge** that connects AI provider tabs you are already signed in to, a **userscript** that works through
-the visible page only, an Arabic/English/Persian **app** (web + Electron) with a Connection Manager, and a **Live
-Browser** panel for taking over when a site asks for a person. Agents, the ReAct runtime, workflows and the sandbox
-arrive in later phases (see `docs/IMPLEMENTATION_STATUS.md`).
+A local-first, multi-agent workspace. **Phase 2** (this repository state) completes the MVP: you create an owner account, connect a model
+(a browser tab you are signed in to, a local Ollama model, or an opt-in OpenAI-compatible API), create **versioned agents**, **chat with them with streaming**,
+let them use **safe tools behind your approval**, and see every run in a **timeline that survives a restart**. Underneath it is the Phase 1 Local Browser Bridge,
+userscript and live-browser takeover. Software teams, workflows, the sandbox and memory arrive in later phases (see `docs/IMPLEMENTATION_STATUS.md`).
 
 > The full specification is in `docs/SPEC.md`. The design is in `docs/SYSTEM_DESIGN.md`.
 
 ## What works today
 
-- Pair a browser tab with a one-time code, send prompts, and stream the reply (one request at a time per tab).
-- Agent-mode commands on the mock site: select repo, submit, keep working, create PR, close feedback, new session.
-- Adapters are YAML. When a site changes its layout, edit the YAML in the app (Monaco editor) and test selectors live.
-- Anything that needs a person (CAPTCHA, verification, login) stops NEXUS. The Live Browser panel opens by itself;
-  you handle it and press **Resume**. NEXUS never solves or bypasses it.
-- Survives bridge restarts and page reloads. An interrupted request becomes `UNCERTAIN_SUBMISSION` and is **never resent**.
+- **First run:** create the owner account on this computer (email + password, argon2id). Organizations and roles (owner/admin/member/viewer) are enforced by the backend.
+- **Connections:** browser session through the bridge (pairing, queue, human takeover), Ollama, and one OpenAI-compatible API (off until enabled; key stored encrypted). Each shows honest capabilities (unknown stays "not verified"; browser sessions report no token usage).
+- **Agents:** create, edit, clone, enable/disable. Every save creates an immutable version with a field-by-field diff; runs record the version they used.
+- **Chat:** streaming Markdown (sanitized), one card per tool call, inline approve/reject, queue/"needs you" states, cancel, search, export, trash with restore.
+- **Safe tools:** `calculator`, `current_time`, `http_get` (allowed hosts only, always asks first), `knowledge_search` (a stub that says it is not configured).
+- **Runs:** timeline of every persisted event with filters; an interrupted run is paused (never lost) and can be resumed; a browser prompt that may already have been delivered is **never resent** without your confirmation.
+- Pair a browser tab with a one-time code, agent-mode commands, adapters as YAML with a live editor, and the Live Browser panel for taking over (Phase 1).
 - Arabic (default, RTL), English and Persian; dark and light themes; keyboard-first (Ctrl/Cmd+K).
 
 ## Quick start
@@ -30,14 +30,16 @@ npm run build                   # userscript bundle + web app + desktop shell
 
 # Terminal 1: the bridge (127.0.0.1 only)
 npm run dev:bridge
-# Terminal 2: the test site NEXUS can drive (no real provider needed)
+# Terminal 2: the backend (API, workers, events; creates its SQLite database and migrates it)
+npm run dev:backend
+# Terminal 3: the test site NEXUS can drive (no real provider needed)
 npm run dev:mock
-# Terminal 3: the app
-npm run dev:web                 # http://127.0.0.1:5173
-npm run bridge:token            # paste this token into the app once
+# Terminal 4: the app
+npm run dev:web                 # http://127.0.0.1:5173 - the first screen creates the owner account
+npm run bridge:token            # paste this token into the app once (only needed to manage the bridge)
 ```
 
-Or run the desktop app, which starts and supervises the bridge for you and needs no token pasting:
+Or run the desktop app, which starts and supervises the bridge **and the backend** for you and needs no token pasting:
 
 ```bash
 npm run desktop
@@ -53,18 +55,20 @@ bash scripts/check.sh --fast    # without the browser end-to-end tests
 ```
 
 It runs ruff, mypy (strict), pytest, ESLint (with the RTL and colour rules), TypeScript, unit tests, builds, the
-translation parity check, a bridge startup check, and 23 Playwright scenarios against the mock provider.
+translation parity check, event-type freshness, migrations on SQLite and PostgreSQL 16 (Docker), a startup check (backend + worker heartbeat + bridge), and the Playwright scenarios against the mock provider (including the full MVP flow in Arabic and English).
 
 ## Repository layout
 
 | Path | What |
 |---|---|
+| `apps/backend/` | Python backend (FastAPI + SQLAlchemy + Alembic): auth, agents, connections, runtime, events |
 | `integrations/browser-bridge/` | Python local bridge (FastAPI): pairing, sessions, per-tab queue, live view |
 | `integrations/userscript/` | TypeScript userscript + YAML adapters |
 | `integrations/mock-provider/` | Local fake provider site used by every test |
 | `apps/web/` | React app (Vite, Tailwind tokens, i18n) |
 | `apps/desktop/` | Electron shell that supervises the bridge |
 | `packages/contracts/` | JSON Schemas shared by bridge and userscript |
+| `packages/event-schemas/` | Event payload schemas (generate Pydantic + Zod types) |
 | `tests/e2e/` | Playwright scenarios |
 | `docs/` | Specification, research, decisions, protocol, security |
 

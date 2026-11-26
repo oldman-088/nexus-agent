@@ -8,7 +8,9 @@ import { Ltr } from "@/components/ui/Ltr";
 import { ErrorState } from "@/components/ui/States";
 import { toast } from "@/components/ui/Toast";
 import { bridgeHealth } from "@/features/bridge/api/client";
-import { useAdapters, useCreatePairingCode, useDiagnostics, useLaunchBrowser, useSaveConnection, useTabs } from "@/features/bridge/api/queries";
+import { useAdapters, useCreatePairingCode, useDiagnostics, useLaunchBrowser, useTabs } from "@/features/bridge/api/queries";
+import { ApiError } from "@/features/backend/api/client";
+import { useCreateConnection } from "@/features/backend/api/queries";
 import { useBridgeAuth } from "@/features/bridge/store/bridgeAuth";
 import { SelectorTest } from "../components/SelectorTest";
 import { TabStateBadge } from "../components/TabStateBadge";
@@ -240,8 +242,10 @@ export function SaveStep({ setReady, onSaved }: StepProps & { onSaved(): void })
   const { t } = useTranslation();
   const tabId = useWizard((s) => s.tabId);
   const adapterId = useWizard((s) => s.adapterId);
+  const adapters = useAdapters();
+  const adapter = adapters.data?.find((a) => a.id === adapterId);
   const [name, setName] = useState(() => t("wizard.save.defaultName", { provider: adapterId }));
-  const save = useSaveConnection();
+  const save = useCreateConnection();
   useEffect(() => setReady(false), [setReady]);
   return (
     <form
@@ -250,17 +254,18 @@ export function SaveStep({ setReady, onSaved }: StepProps & { onSaved(): void })
         e.preventDefault();
         if (!tabId || !name.trim()) return;
         save.mutate(
-          { name: name.trim(), tab_id: tabId },
+          { kind: "browser_session", name: name.trim(), config: { tab_id: tabId }, terms_confirmed: Boolean(adapter?.terms_confirmed_at) },
           {
             onSuccess: () => {
               toast("success", t("wizard.save.done"));
               onSaved();
             },
-            onError: (err) => toast("danger", err.message),
+            onError: (err) => toast("danger", err instanceof ApiError ? t(`platform.errors.${err.code}`, { defaultValue: err.message }) : t("errors.generic")),
           },
         );
       }}
     >
+      <p className="text-nx-muted">{t("wizard.save.help")}</p>
       <Field label={t("wizard.save.name")}>{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />}</Field>
       <div>
         <Button type="submit" variant="primary" disabled={!name.trim() || save.isPending} data-testid="wizard-save">

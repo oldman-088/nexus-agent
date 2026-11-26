@@ -25,6 +25,7 @@ step "python: ruff format"      uv run ruff format --check .
 step "python: mypy (strict)"    uv run mypy
 step "python: pytest"           uv run pytest -q
 step "adapters: schema"         uv run python scripts/validate-adapters.py
+step "events: generated types up to date" uv run python scripts/gen-event-types.py --check
 
 # ---------------------------------------------------------------- Node (web, desktop, userscript)
 step "node: eslint (incl. RTL + colour rules)" npx eslint .
@@ -34,30 +35,71 @@ step "node: build"              npm run build --silent
 step "i18n: ar/en/fa parity"    node scripts/check-i18n.mjs
 
 # ---------------------------------------------------------------- Database
-skip "migrations" "no database in Phase 1 (the backend with PostgreSQL arrives in Phase 2)"
+# alembic upgrade head, downgrade -1 and upgrade head again, on an empty SQLite and an empty PostgreSQL 16.
+migrate_cycle() {
+  ( cd apps/backend && NEXUS_DATABASE_URL="$1" uv run alembic upgrade head \
+      && NEXUS_DATABASE_URL="$1" uv run alembic downgrade -1 \
+      && NEXUS_DATABASE_URL="$1" uv run alembic upgrade head )
+}
+migrations_sqlite() {
+  local d; d="$(mktemp -d)"
+  migrate_cycle "sqlite+aiosqlite:///$d/check.db"; local rc=$?
+  rm -rf "$d"; return $rc
+}
+migrations_postgres() {
+  local name="nexus-pg-check-$$" port rc=1
+  port="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
+  docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=nexus -p "127.0.0.1:$port:5432" postgres:16-alpine >/dev/null || return 1
+  # TCP readiness only becomes true after the image's init restart has finished.
+  for _ in $(seq 1 60); do docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 1; done
+  migrate_cycle "postgresql+psycopg://postgres:pw@127.0.0.1:$port/nexus" && rc=0
+  docker rm -f "$name" >/dev/null 2>&1
+  return $rc
+}
+step "migrations: SQLite (up, down -1, up)" migrations_sqlite
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  step "migrations: PostgreSQL 16 (up, down -1, up)" migrations_postgres
+else
+  skip "migrations: PostgreSQL" "Docker is not available on this machine"
+fi
 
 # ---------------------------------------------------------------- Startup
+free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'; }
 startup_check() {
-  local dir port
-  dir="$(mktemp -d)"
-  port="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()')"
-  NEXUS_BRIDGE_PORT="$port" NEXUS_BRIDGE_STATE_DIR="$dir" uv run python -m nexus_bridge >/dev/null 2>&1 &
-  local pid=$!
-  local ok=1
-  for _ in $(seq 1 50); do
-    if curl -fsS "http://127.0.0.1:$port/health" >/dev/null 2>&1; then ok=0; break; fi
-    sleep 0.2
+  local bdir sdir bport sport ok=1
+  bdir="$(mktemp -d)"; sdir="$(mktemp -d)"; bport="$(free_port)"; sport="$(free_port)"
+  NEXUS_BRIDGE_PORT="$bport" NEXUS_BRIDGE_STATE_DIR="$bdir" uv run python -m nexus_bridge >/dev/null 2>&1 &
+  local bpid=$!
+  NEXUS_BACKEND_PORT="$sport" NEXUS_BACKEND_STATE_DIR="$sdir" NEXUS_BRIDGE_URL="http://127.0.0.1:$bport" NEXUS_BRIDGE_STATE_DIR="$bdir" uv run python -m app >/dev/null 2>&1 &
+  local spid=$!
+  for _ in $(seq 1 100); do
+    if curl -fsS "http://127.0.0.1:$bport/health" >/dev/null 2>&1; then
+      body="$(curl -fsS "http://127.0.0.1:$sport/api/v1/health" 2>/dev/null || true)"
+      # backend reachable, database ok, a worker heartbeat seen, and the bridge reported healthy
+      if python3 - "$body" <<'PY'
+import json, sys
+try:
+    d = json.loads(sys.argv[1])
+except Exception:
+    sys.exit(1)
+sys.exit(0 if d.get("status") == "ok" and d.get("database") and d.get("workers", 0) >= 1 and d.get("bridge") else 1)
+PY
+      then ok=0; break; fi
+    fi
+    sleep 0.3
   done
-  # The API must refuse requests without the token.
+  # Authorization: the bridge and the backend must both refuse unauthenticated API calls.
   if [[ $ok -eq 0 ]]; then
-    code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/v1/tabs")"
-    [[ "$code" == "401" ]] || { echo "expected 401 without token, got $code"; ok=1; }
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$bport/v1/tabs")" == "401" ]] || { echo "bridge API open without a token"; ok=1; }
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$sport/api/v1/agents")" == "401" ]] || { echo "backend API open without a token"; ok=1; }
+  else
+    echo "startup check failed: last backend health: ${body:-none}"
   fi
-  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-  rm -rf "$dir"
+  kill "$spid" "$bpid" 2>/dev/null; wait "$spid" "$bpid" 2>/dev/null
+  rm -rf "$bdir" "$sdir"
   return $ok
 }
-step "startup: bridge /health + auth" startup_check
+step "startup: bridge + backend health, worker heartbeat, auth" startup_check
 
 # ---------------------------------------------------------------- End-to-end
 if [[ $FAST -eq 1 ]]; then

@@ -45,3 +45,33 @@ The managed browser is started with `--remote-debugging-port` and `--remote-debu
 - The real Tampermonkey extension was **not** exercised by the automated tests (shims stand in for `GM_*`); see `DEVELOPMENT_LOG.md` for the manual check status.
 - The userscript trusts the adapter its own paired bridge sends; a compromised bridge could change selectors. The bridge is local and token-protected.
 - No encryption at rest for `~/.nexus/bridge` beyond file permissions.
+
+---
+
+# Phase 2 additions: backend, accounts, agents, tools
+
+## New rules (enforced in code and tests)
+| Rule | Where / test |
+|---|---|
+| The backend binds `127.0.0.1` only, refuses foreign `Host` headers, and allows CORS only for the app origins | `app/core/config.BIND_HOST`, `app/main.py`; startup check in `check.sh` |
+| Passwords are argon2id hashes; sessions are opaque tokens stored as SHA-256 hashes; refresh tokens rotate and reuse revokes the session; login is throttled | `test_auth.py` |
+| **Tenant isolation:** every query is scoped by `organization_id`; another organization's ids answer 404 for agents, conversations, runs, events, approvals and connections; an agent cannot be pointed at another organization's connection | `test_isolation_rbac.py` |
+| **RBAC in the service layer** (viewer/member/admin/owner), not only in the UI | `app/core/rbac.py`, `test_isolation_rbac.py` |
+| An agent can use only the connection assigned to it, only if that connection is enabled and in its organization | `chat.start_run`, `ConnectionFactory.for_run` |
+| API connections are off until an admin enables them; keys are Fernet-encrypted, never returned, never audited | `test_connections.py` |
+| **Tool Gateway:** per-agent allow-list, JSON-Schema input validation, tools flagged `requires_approval` (or flagged by the agent) wait for a person, every call is audited | `test_runtime.py`, `test_tools.py` |
+| `http_get` reaches only the agent's allowed hosts, http(s) only, **no redirects followed**, text only, body capped | `test_tools.py` |
+| The calculator evaluates arithmetic only (an AST whitelist): no names, calls other than a fixed few, attributes or large exponents | `test_tools.py` |
+| Approvals are decided only with `approvals:decide`; a decision cannot be repeated | `test_runtime.py` |
+| Events are schema-validated and secret-redacted; the event row commits with the state change and is published only after the commit | `test_events.py` |
+| Only plans and steps are shown in chat; no chain-of-thought is requested or displayed | `prompting.py` |
+| Markdown from models is sanitized with DOMPurify (allow-listed tags, safe links only) and `dangerouslySetInnerHTML` exists in one component | `lib/sanitize.ts`, `chat.test.ts` |
+| Browser requests that might have been delivered are never resent automatically | `test_runtime.py`, e2e reload test |
+
+## Known limitations (Phase 2)
+- The web app stores the refresh token in `localStorage` (see TD-023); a script injection would expose it.
+- There is no invite flow: other users can exist (roles are enforced) but are added only directly in the database in this phase.
+- Approvals do not expire; a run can wait for one indefinitely (its time limit does not run while it waits).
+- The text action protocol relies on the provider page's model following instructions; prompt injection from fetched pages is mitigated only by the approval step and the host allow-list.
+- Python dependency vulnerabilities were not scanned (no `pip-audit` here); `npm audit` is clean.
+- Audit log has no tamper protection beyond database access control.

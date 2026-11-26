@@ -1,0 +1,122 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Download } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router";
+import { Button } from "@/components/ui/Button";
+import { EmptyState, ErrorState, LoadingRows } from "@/components/ui/States";
+import { toast } from "@/components/ui/Toast";
+import { ApiError } from "../backend/api/client";
+import { exportConversation, useAgents, useConversation, useCreateConversation, useRunAction, useSendMessage } from "../backend/api/queries";
+import { useSession } from "../backend/store/session";
+import { useSocketStatus } from "../events/useEventSocket";
+import { Composer } from "./components/Composer";
+import { ConversationList } from "./components/ConversationList";
+import { RunBlock } from "./components/RunBlock";
+import { useLiveStreams } from "./store/streams";
+
+const BUSY = new Set(["queued", "running", "waiting_approval", "paused"]);
+
+function download(name: string, data: unknown): void {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function ChatPage() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const agents = useAgents();
+  const agentId = params.get("agent") ?? agents.data?.find((a) => a.enabled)?.id ?? null;
+  const convId = params.get("c");
+  const conv = useConversation(convId);
+  const create = useCreateConversation();
+  const send = useSendMessage();
+  const act = useRunAction();
+  const socket = useSocketStatus((s) => s.status);
+  const canChat = useSession((s) => s.can("chat:use"));
+  const agent = agents.data?.find((a) => a.id === (conv.data?.conversation.agent_id ?? agentId));
+  const scroller = useRef<HTMLDivElement>(null);
+  const liveLen = useLiveStreams((s) => Object.values(s.messages).reduce((n, m) => n + m.text.length, 0));
+  const active = conv.data?.active_run ?? null;
+  const busy = active !== null && BUSY.has(active.status);
+
+  // Stick to the bottom while the conversation grows.
+  const size = (conv.data?.messages.length ?? 0) + (conv.data?.runs.length ?? 0) + liveLen;
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollTo({ top: el.scrollHeight });
+  }, [size, active?.status]);
+
+  const open = (id: string | null, agent: string | null = agentId): void => {
+    const next = new URLSearchParams();
+    if (agent) next.set("agent", agent);
+    if (id) next.set("c", id);
+    setParams(next);
+  };
+
+  const onSend = async (text: string): Promise<void> => {
+    try {
+      let id = convId;
+      if (!id) {
+        if (!agentId) return;
+        id = (await create.mutateAsync(agentId)).id;
+        open(id, agentId);
+      }
+      const { run } = await send.mutateAsync({ conversationId: id, text });
+      void qc.invalidateQueries({ queryKey: ["conversation", id] });
+      void run;
+    } catch (e) {
+      toast("danger", e instanceof ApiError ? t(`chat.sendErrors.${e.code}`, { defaultValue: e.message }) : t("errors.generic"));
+    }
+  };
+
+  const runs = conv.data?.runs ?? [];
+  const msgs = conv.data?.messages ?? [];
+
+  return (
+    <div className="mx-auto flex h-[calc(100vh-9rem)] min-h-[28rem] max-w-6xl flex-col gap-4 md:flex-row">
+      <ConversationList agentId={agentId} activeId={convId} onAgent={(id) => open(null, id)} onOpen={(id) => open(id)} onNew={() => open(null)} />
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col rounded-nx-lg border border-nx-border bg-nx-bg" aria-label={t("chat.thread")}>
+        <header className="flex flex-wrap items-center gap-3 border-b border-nx-border px-4 py-2">
+          <span aria-hidden="true" className="size-3 rounded-full" style={{ backgroundColor: agent?.avatar_color }} />
+          <h1 className="text-base font-semibold" dir="auto">{conv.data?.conversation.title || agent?.name || t("chat.title")}</h1>
+          {socket !== "open" ? <span className="text-xs text-nx-warning" role="status">{t("chat.liveOffline")}</span> : null}
+          {convId ? (
+            <Button size="sm" variant="ghost" className="ms-auto" onClick={() => void exportConversation(convId).then((d) => download(`conversation-${convId}.json`, d))}>
+              <Download className="size-4" aria-hidden="true" />
+              {t("chat.export")}
+            </Button>
+          ) : null}
+        </header>
+        <div ref={scroller} className="min-h-0 flex-1 overflow-auto p-4" data-testid="thread">
+          {!convId && !agentId ? (
+            <EmptyState title={t("chat.noAgentTitle")} description={t("chat.noAgentHelp")} />
+          ) : !convId ? (
+            <EmptyState title={t("chat.startTitle", { name: agent?.name ?? "" })} description={t("chat.startHelp")} />
+          ) : conv.isPending ? (
+            <LoadingRows />
+          ) : conv.isError ? (
+            <ErrorState message={t("chat.loadError")} onRetry={() => void conv.refetch()} />
+          ) : (
+            <div className="flex flex-col gap-6">
+              {runs.map((run) => (
+                <RunBlock
+                  key={run.id}
+                  run={run}
+                  user={msgs.find((m) => m.run_id === run.id && m.role === "user")}
+                  answer={msgs.find((m) => m.run_id === run.id && m.role === "assistant")}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+        <Composer disabled={!canChat || !agent || (convId !== null && conv.isPending)} busy={busy} onSend={onSend} onStop={() => active && act.mutate({ id: active.id, action: "cancel" })} />
+      </section>
+    </div>
+  );
+}

@@ -66,3 +66,41 @@ Also fixed in the userscript during lint: unused initial assignments and an irre
 
 **Next step:** Phase 2 — backend (FastAPI + PostgreSQL), auth, agents and the ReAct runtime, tools, events and chat, using the bridge's normalized responses as the first
 "browser session" provider.
+
+## Session 3 — 2026-11-26 — Phase 2 (core platform, completes the MVP)
+
+**Environment:** unchanged (Ubuntu 24.04, Python 3.12.3, Node 22.23.3, npm 10.9.9, uv, Docker 29 usable without sudo, network available). Ollama 0.x is installed on this machine but **not running and has no models**.
+
+**Delivered:** `apps/backend` (FastAPI + SQLAlchemy 2 async + Alembic): owner account and sessions, organizations/roles/RBAC, 24 tables, event outbox + bus + replayable WebSocket,
+three connection types, versioned agents, Tool Registry/Gateway, native ReAct runtime with a worker pool and restart recovery; the web app (first run/login, Command Center, Agents + version diff,
+Chat with streaming and tool cards, Runs timeline, Approvals inbox, DB-backed Connection Manager, Settings); Electron supervises the backend too; the mock provider follows the text action protocol.
+
+**Verification (`bash scripts/check.sh`):** ruff lint + format, mypy strict on all 65 backend + bridge files, pytest **143** (bridge 39 + backend 104), adapter schema, event types up to date, ESLint
+(RTL + colour rules), typecheck, vitest (userscript 38, web 18, desktop 5), builds, i18n parity (566 keys × ar/en/fa), **migrations up / `down -1` / up on SQLite and on PostgreSQL 16 (Docker)**,
+startup check (backend health, worker heartbeat, bridge reachable, both APIs refuse unauthenticated calls) and **27 Playwright tests**: the Phase 1 scenarios (now behind sign-in), the Electron shell with the backend, axe + RTL/LTR screenshots of
+every Phase 2 page in Arabic and English, and the **MVP scenario in Arabic and in English**: first run → browser connection → agent → streamed chat → tool call → approval → result → history after reload → run timeline → agent version 2 with diff.
+
+**Bugs found by tests and fixed (not suppressed):**
+1. The "resumed" hint was skipped when the request was still queued after a person handled a verification (`browser.py`, found by `test_waiting_for_user_and_queue_hints`).
+2. A login throttle stored in module state leaked between app instances/tests → moved onto the app container.
+3. Test-prompt/approval update loops and a status race (Phase 1 carry-over) stayed fixed; new lint rule `react-hooks/rules-of-hooks` caught a hook called from a helper (`useSignedIn`).
+4. Two `if True:` shims and a `join` trick I had written to get past lint were removed in favour of real fixes (dedent; a small exempt data file for avatar swatches).
+5. A closure over an `except … as exc` variable (`tooling.py`) now captures the value explicitly.
+6. `ruff format` had earlier rewritten code blocks inside `docs/SPEC.md`; `docs/` is excluded from ruff (spec restored verbatim in Phase 1) and this phase did not touch the spec.
+7. Conversation titles in RTL showed a trailing "?" at the wrong end → `dir="auto"` on user-derived text.
+
+**Decisions:** TD-022…TD-029 (events, sessions, versions, text protocol, recovery, honest capabilities, secrets, backend↔bridge link and test layout). **Reused code:** none (AATM remains uncopied, TD-012).
+**Dependencies:** see "Added in Phase 2" in `DEPENDENCY_AUDIT.md`: psycopg is **LGPL-3.0** (unmodified package use); `npm audit` clean; **Python advisories were not scanned** (`pip-audit` not installed).
+
+**Not done / partial / blocked (honest list):**
+- **Real Ollama and a real OpenAI-compatible endpoint were not exercised.** Both are tested against in-process fakes (streaming, usage, tool calls, error mapping); on this machine the Ollama connection correctly reports *Unavailable*.
+- **The manual Tampermonkey check from Phase 1 is still not done** (the e2e tests shim `GM_*`).
+- **`docker compose up` is not provided**; `npm run desktop` (or the dev commands) is the run path. The Definition of Done allows either.
+- Chat extras not built: Mermaid, math, code highlighting, attachments, artifacts drawer, projects, conversation outline, virtualized list; import of exported run files; per-agent traces beyond the run timeline.
+- No invitation/user-management UI (roles are enforced; extra users are inserted directly in the database in tests).
+- Approvals never expire; the in-process queue has no Redis backend yet; the agent `permissions` field is stored but not enforced; the runtime's `pause` is declared unsupported.
+- Refresh token lives in `localStorage` (TD-023); two tabs refreshing together can invalidate each other.
+- pytest shows one third-party warning (Starlette's test client prefers `httpx2`).
+- The Monaco chunk is still ~3 MB (lazy).
+
+**Next step:** Phase 3 — software team runtime, message bus, workforce and the Command Bridge screen, reusing the run/event/approval machinery and the agent `avatar_color`.

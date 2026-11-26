@@ -76,7 +76,47 @@
     }
   }
 
+  // Demo "model": when the prompt carries the NEXUS action protocol, answer with ACTION:/FINAL: lines so the
+  // platform's tool flow can be tested end to end without a real provider. It is a test fixture, not a model.
+  var PROTOCOL = "[NEXUS-ACTION-PROTOCOL v1]";
+
+  function lastSection(text) {
+    var best = { index: -1, label: "", body: "" };
+    ["User", "Assistant", "Tool result"].forEach(function (label) {
+      var marker = "\n\n" + label + ":\n";
+      var i = text.lastIndexOf(marker);
+      if (i === -1 && text.indexOf(label + ":\n") === 0) i = -2;
+      if (i > best.index || (i === -2 && best.index === -1)) {
+        var start = i === -2 ? label.length + 2 : i + marker.length;
+        best = { index: i, label: label, body: text.slice(start) };
+      }
+    });
+    return best;
+  }
+
+  function protocolReply(text) {
+    var last = lastSection(text);
+    if (last.label === "Tool result") {
+      var raw = last.body.replace(/^OBSERVATION:\s*/, "");
+      var obs = null;
+      try { obs = JSON.parse(raw); } catch { /* not JSON: fall through to the plain-text answer */ }
+      if (obs && obs.ok && obs.output && obs.output.result !== undefined) return "FINAL: The result is " + obs.output.result + ".";
+      if (obs && obs.ok && obs.output && obs.output.iso) return "FINAL: The current time is " + obs.output.iso + ".";
+      if (obs && obs.ok && obs.output && typeof obs.output.body === "string") return "FINAL: The page says: " + obs.output.body.slice(0, 120).replace(/\s+/g, " ").trim();
+      if (obs && !obs.ok) return "FINAL: I could not finish that: " + ((obs.error && obs.error.code) || "tool error") + ".";
+      return "FINAL: The tool returned: " + raw.slice(0, 120);
+    }
+    var task = last.body.trim();
+    var fetchMatch = task.match(/fetch\s+(https?:\/\/\S+)/i);
+    if (fetchMatch) return 'ACTION: {"tool": "http_get", "input": {"url": ' + JSON.stringify(fetchMatch[1]) + "}}";
+    var calcMatch = task.match(/(?:calculate|what is)\s+([0-9(][^?]*)/i);
+    if (calcMatch) return 'ACTION: {"tool": "calculator", "input": {"expression": ' + JSON.stringify(calcMatch[1].trim()) + "}}";
+    if (/what time|current time/i.test(task)) return 'ACTION: {"tool": "current_time", "input": {}}';
+    return "FINAL: Mock agent reply to: " + task;
+  }
+
   function replyFor(text) {
+    if (text.indexOf(PROTOCOL) !== -1) return protocolReply(text);
     return "Mock reply to: " + text + "\n\nThis is a demo answer streamed by the NEXUS mock provider.\n- first point\n- second point";
   }
 

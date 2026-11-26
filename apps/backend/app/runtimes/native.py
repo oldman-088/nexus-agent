@@ -1,0 +1,491 @@
+"""Native ReAct runtime: plan -> act -> observe, native tool calling when supported, text protocol otherwise."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from typing import Any, cast
+
+from sqlalchemy import select
+
+from app.connections.base import (
+    ChatMessage,
+    ConnectionFailure,
+    GenerationRequest,
+    GenerationResult,
+    ModelConnection,
+    ToolSpec,
+)
+from app.core.ids import new_id
+from app.db.models import Agent, AgentVersion, Conversation, Message, Run
+from app.events.store import publish_ephemeral
+
+from .base import RunHandle, RunSpec, RunState, RuntimeCapabilities, UnsupportedOperation
+from .context import DEFAULT_STATE, RunCtx, RunEnded, RuntimeDeps, tx
+from .prompting import fit, system_prompt
+from .textproto import MAX_REPAIRS, REPAIR_PROMPT, StreamRouter, parse
+from .tooling import run_tool_call
+
+log = logging.getLogger("nexus.runtime")
+
+# Connection errors after which the owner can fix something and resume (the run is paused, not failed).
+RECOVERABLE = {"SESSION_EXPIRED", "RATE_LIMITED", "USER_ACTION_REQUIRED", "bridge_unavailable", "SELECTOR_NOT_FOUND"}
+
+
+class NativeReActRuntime:
+    name = "native"
+
+    def __init__(self, deps: RuntimeDeps) -> None:
+        self.deps = deps
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._cancelled: set[str] = set()
+
+    # ------------------------------------------------------------------ AgentRuntime
+    async def capabilities(self) -> RuntimeCapabilities:
+        return RuntimeCapabilities(
+            cancel=True, pause=False, resume=True, native_tools=True, text_action_protocol=True, checkpoints=True
+        )
+
+    async def start(self, run: RunSpec) -> RunHandle:
+        task = asyncio.create_task(self._guard(run.run_id, run.organization_id))
+        self._tasks[run.run_id] = task
+        task.add_done_callback(lambda _t: self._tasks.pop(run.run_id, None))
+        return RunHandle(run.run_id, task)
+
+    async def cancel(self, run_id: str) -> None:
+        self._cancelled.add(run_id)
+        task = self._tasks.get(run_id)
+        if task is not None:
+            task.cancel()
+
+    async def pause(self, run_id: str) -> None:
+        raise UnsupportedOperation("pause")
+
+    async def resume(self, run_id: str, input: dict[str, Any] | None = None) -> None:
+        """Mark a paused run as resumed. ``input={"resend": bool}``. The caller enqueues the run afterwards."""
+        resend = bool((input or {}).get("resend"))
+        async with self.deps.db.session() as s:
+            run = await s.get(Run, run_id)
+            if run is None or run.status != "paused":
+                raise UnsupportedOperation("resume: the run is not paused")
+            ctx = self._ctx_from(run, None, None)
+            ctx.state = {**DEFAULT_STATE, **(run.state or {})}
+            pending = ctx.state.get("pending") or {}
+            if pending.get("kind") == "model" and pending.get("uncertain") and not resend:
+                raise UnsupportedOperation(
+                    "resume: the prompt may already have been delivered; confirm to send it again"
+                )
+            if resend and pending.get("kind") == "model":
+                ctx.state["attempt"] = int(ctx.state.get("attempt", 0)) + 1  # a new idempotency key
+                ctx.state["pending"] = None
+        await tx(self.deps, ctx, status="queued", events=[("run.resumed", {"resend": resend})])
+
+    async def get_state(self, run_id: str) -> RunState:
+        async with self.deps.db.session() as s:
+            run = await s.get(Run, run_id)
+            if run is None:
+                raise LookupError(run_id)
+            st = run.state or {}
+            return RunState(
+                run_id=run.id,
+                status=cast("Any", run.status),
+                step=int(st.get("step", 0)),
+                pending=st.get("pending"),
+                last_sequence=run.last_sequence,
+            )
+
+    # ------------------------------------------------------------------ internals
+    def _ctx_from(self, run: Run, spec: dict[str, Any] | None, agent: Agent | None) -> RunCtx:
+        return RunCtx(
+            run_id=run.id,
+            organization_id=run.organization_id,
+            agent_id=run.agent_id,
+            agent_name=agent.name if agent else "",
+            spec=spec or {},
+            conversation_id=run.conversation_id,
+            user_id=run.created_by,
+        )
+
+    async def _guard(self, run_id: str, org: str) -> None:
+        ctx: RunCtx | None = None
+        try:
+            ctx = await self._load(run_id)
+            await self._execute(ctx)
+        except RunEnded:
+            return
+        except asyncio.CancelledError:
+            if run_id in self._cancelled and ctx is not None:
+                self._cancelled.discard(run_id)
+                await asyncio.shield(
+                    self._end(ctx, "cancelled", [("run.cancelled", {"reason": "cancelled by the owner"})])
+                )
+                return
+            raise  # shutdown: the run stays "running" and is paused by startup recovery
+        except Exception:
+            log.exception("run crashed", extra={"run_id": run_id})
+            if ctx is not None:
+                await self._fail(ctx, "INTERNAL_ERROR", "The run stopped because of an internal error.", quiet=True)
+
+    async def _load(self, run_id: str) -> RunCtx:
+        async with self.deps.db.session() as s:
+            run = await s.get(Run, run_id)
+            if run is None:
+                raise LookupError(run_id)
+            version = await s.get(AgentVersion, run.agent_version_id)
+            agent = await s.get(Agent, run.agent_id)
+            assert version is not None and agent is not None
+            ctx = self._ctx_from(run, dict(version.spec), agent)
+            ctx.state = {**DEFAULT_STATE, **(run.state or {})}
+            ctx.state["scratch"] = list(ctx.state["scratch"])
+            first = run.started_at is None
+
+        async def mark_started(sess: Any) -> None:
+            row = await sess.get(Run, run_id)
+            if row is not None and row.started_at is None:
+                row.started_at = time.time()
+
+        events = (
+            [("run.started", {}), ("agent.started", {"agent_name": agent.name, "runtime": self.name})] if first else []
+        )
+        await tx(self.deps, ctx, status="running", events=events, extra=mark_started)
+        return ctx
+
+    async def _end(
+        self,
+        ctx: RunCtx,
+        status: str,
+        events: list[tuple[str, dict[str, Any]]],
+        *,
+        output: str | None = None,
+        error: dict[str, Any] | None = None,
+    ) -> None:
+        await tx(
+            self.deps,
+            ctx,
+            status=status,
+            events=events,
+            output=output,
+            error=error,
+            finished=status in ("completed", "failed", "cancelled"),
+        )
+
+    async def _fail(self, ctx: RunCtx, code: str, message: str, *, quiet: bool = False) -> None:
+        await self._end(
+            ctx,
+            "failed",
+            [("agent.failed", {"code": code, "message": message}), ("run.failed", {"code": code, "message": message})],
+            error={"code": code, "message": message},
+        )
+        if not quiet:
+            raise RunEnded
+
+    async def _pause(self, ctx: RunCtx, reason: str) -> None:
+        await self._end(ctx, "paused", [("run.paused", {"reason": reason})])
+        raise RunEnded
+
+    # ------------------------------------------------------------------ the loop
+    async def _execute(self, ctx: RunCtx) -> None:
+        d = self.deps
+        limits = {"max_steps": 8, "timeout_s": 300, "max_tool_calls": 8, **dict(ctx.spec.get("limits", {}))}
+        tool_specs = [
+            ToolSpec(name=t.name, description=t.description, input_schema=t.input_schema)
+            for t in d.gateway.all()
+            if t.name in ctx.spec.get("tools", [])
+        ]
+
+        async def hint(kind: str, value: Any) -> None:
+            # Called by a connection while it waits. Waiting for a person is not counted against the time limit.
+            mark = ctx.state.setdefault("_wait_mark", None)
+            if kind == "waiting_for_user":
+                ctx.state["_wait_mark"] = time.monotonic()
+                await tx(
+                    d,
+                    ctx,
+                    save_state=False,
+                    events=[
+                        ("agent.waiting", {"reason": "waiting_for_user", "position": None}),
+                        ("browser.waiting_for_user", {"tab_id": ctx.state.get("tab_id", "-"), "reason": str(value)}),
+                    ],
+                )
+            elif kind == "resumed":
+                if mark:
+                    ctx.excluded_s += time.monotonic() - mark
+                ctx.state["_wait_mark"] = None
+                await tx(
+                    d, ctx, save_state=False, events=[("browser.resumed", {"tab_id": ctx.state.get("tab_id", "-")})]
+                )
+            elif kind == "queued":
+                await tx(
+                    d, ctx, save_state=False, events=[("agent.waiting", {"reason": "queued", "position": int(value)})]
+                )
+
+        async with d.db.session() as s:
+            run = await s.get(Run, ctx.run_id)
+            assert run is not None
+            try:
+                conn = await d.resolve_connection(s, run, hint)
+            except ConnectionFailure as exc:
+                await self._fail(ctx, exc.code, exc.message)
+                return
+        ctx.connection_kind = conn.kind
+
+        pending = ctx.state.get("pending") or {}
+        while True:
+            if ctx.run_id in self._cancelled:
+                raise asyncio.CancelledError
+            if ctx.state["step"] >= int(limits["max_steps"]) and not pending:
+                await self._fail(ctx, "STEP_LIMIT", f"The agent reached its limit of {limits['max_steps']} steps.")
+            if ctx.active_s > float(limits["timeout_s"]):
+                await self._fail(ctx, "RUN_TIMEOUT", "The run used up its time limit.")
+
+            if pending.get("kind") == "approval":
+                # Resumed while an approval was open: finish that tool call first.
+                call = pending
+                pending = {}
+                obs = await run_tool_call(d, ctx, str(call["tool"]), call["input"], str(call["call_id"]))
+                self._add_observation(ctx, native=False, name=str(call["tool"]), call_id=str(call["call_id"]), obs=obs)
+                await self._checkpoint(ctx)
+                continue
+            pending = {}
+
+            ctx.state["step"] += 1
+            caps = await self._caps(ctx, conn)
+            native = caps.native_tool_calling == "supported" and bool(tool_specs)
+            text_mode = bool(tool_specs) and not native
+            history = await self._history(ctx, conn, caps.max_prompt_chars)
+            sys_msg = ChatMessage(role="system", content=system_prompt(ctx.spec, tool_specs, text_mode))
+            scratch = [ChatMessage.model_validate(m) for m in ctx.state["scratch"]]
+
+            result, final_text, message_id = await self._model_turn(
+                ctx,
+                conn,
+                [sys_msg, *history, *scratch],
+                tool_specs if native else [],
+                text_mode,
+                float(limits["timeout_s"]),
+            )
+
+            if native and result.tool_calls:
+                ctx.state["scratch"].append(
+                    ChatMessage(role="assistant", content=final_text, tool_calls=result.tool_calls).model_dump()
+                )
+                for call in result.tool_calls:
+                    await self._handle_call(ctx, call.name, call.arguments, call.id, limits, native=True)
+                await self._checkpoint(ctx)
+                continue
+            if text_mode:
+                parsed = parse(final_text)
+                repairs = 0
+                while parsed.kind == "invalid" and repairs < MAX_REPAIRS:
+                    repairs += 1
+                    ctx.state["scratch"] += [
+                        ChatMessage(role="assistant", content=final_text).model_dump(),
+                        ChatMessage(role="user", content=REPAIR_PROMPT.format(problem=parsed.problem)).model_dump(),
+                    ]
+                    scratch = [ChatMessage.model_validate(m) for m in ctx.state["scratch"]]
+                    result, final_text, message_id = await self._model_turn(
+                        ctx, conn, [sys_msg, *history, *scratch], [], True, float(limits["timeout_s"])
+                    )
+                    parsed = parse(final_text)
+                if parsed.kind == "invalid":
+                    await self._fail(
+                        ctx, "PROTOCOL_ERROR", "The model did not follow the action protocol after repair attempts."
+                    )
+                if parsed.kind == "action":
+                    ctx.state["scratch"].append(ChatMessage(role="assistant", content=final_text.strip()).model_dump())
+                    await self._handle_call(ctx, parsed.tool, parsed.input or {}, None, limits, native=False)
+                    await self._checkpoint(ctx)
+                    continue
+                final_text = parsed.text
+            await self._complete(ctx, message_id, final_text)
+            return
+
+    # ------------------------------------------------------------------ pieces
+    async def _caps(self, ctx: RunCtx, conn: ModelConnection) -> Any:
+        try:
+            return await conn.capabilities()
+        except ConnectionFailure as exc:
+            await self._connection_failed(ctx, exc)
+            raise
+
+    async def _history(self, ctx: RunCtx, conn: ModelConnection, max_chars: int) -> list[ChatMessage]:
+        if not ctx.conversation_id:
+            async with self.deps.db.session() as s:
+                run = await s.get(Run, ctx.run_id)
+                return [ChatMessage(role="user", content=run.input if run else "")]
+        async with self.deps.db.session() as s:
+            rows = (
+                await s.execute(
+                    select(Message)
+                    .where(Message.conversation_id == ctx.conversation_id)
+                    .order_by(Message.created_at, Message.id)
+                )
+            ).scalars()
+            msgs = [ChatMessage(role="user" if m.role == "user" else "assistant", content=m.content) for m in rows]
+        return fit(msgs, int(max_chars * 0.7))
+
+    async def _model_turn(
+        self,
+        ctx: RunCtx,
+        conn: ModelConnection,
+        messages: list[ChatMessage],
+        tools: list[ToolSpec],
+        text_mode: bool,
+        timeout_s: float,
+    ) -> tuple[GenerationResult, str, str]:
+        d = self.deps
+        message_id = new_id("msg")
+        ctx.state["pending"] = {
+            "kind": "model",
+            "step": ctx.state["step"],
+            "attempt": ctx.state["attempt"],
+            "uncertain": conn.kind == "browser_session",
+        }
+        await tx(d, ctx)  # checkpoint: a model call is about to leave this process
+        remaining = max(5.0, timeout_s - ctx.active_s)
+        req = GenerationRequest(
+            messages=messages,
+            tools=tools,
+            timeout_s=min(d.step_timeout_s, remaining),
+            idempotency_key=f"{ctx.run_id}:{ctx.state['step']}:{ctx.state['attempt']}",
+            model=(ctx.spec.get("model_settings") or {}).get("model"),
+            max_tokens=(ctx.spec.get("model_settings") or {}).get("max_tokens"),
+        )
+        router = StreamRouter()
+        offset = 0
+        full = ""
+        result: GenerationResult | None = None
+        started = time.monotonic()
+        wait_before = ctx.excluded_s
+        try:
+            async for chunk in conn.stream(req):
+                if chunk.text:
+                    full += chunk.text
+                    shown = router.feed(chunk.text) if text_mode else chunk.text
+                    if shown and not (tools and not text_mode):  # with native tools, text before a call is narration
+                        publish_ephemeral(
+                            d.bus,
+                            organization_id=ctx.organization_id,
+                            event_type="agent.stream",
+                            payload={"message_id": message_id, "offset": offset, "text": shown},
+                            run_id=ctx.run_id,
+                            agent_id=ctx.agent_id,
+                        )
+                        offset += len(shown)
+                if chunk.result is not None:
+                    result = chunk.result
+        except ConnectionFailure as exc:
+            ctx.add_active(time.monotonic() - started - (ctx.excluded_s - wait_before))
+            await self._connection_failed(ctx, exc)
+            raise
+        elapsed = time.monotonic() - started
+        ctx.add_active(elapsed - (ctx.excluded_s - wait_before))
+        result = result or GenerationResult(content=full)
+        text = result.content or full
+        ctx.state["pending"] = None
+        await tx(
+            d,
+            ctx,
+            events=[
+                (
+                    "provider.response.received",
+                    {
+                        "connection_id": ctx.spec.get("connection_id") or "-",
+                        "kind": conn.kind,
+                        "chars": len(text),
+                        "duration_ms": int(elapsed * 1000),
+                        "usage": result.usage,
+                    },
+                )
+            ],
+        )
+        return result, text, message_id
+
+    async def _connection_failed(self, ctx: RunCtx, exc: ConnectionFailure) -> None:
+        if exc.uncertain:
+            ctx.state["pending"] = {**(ctx.state.get("pending") or {"kind": "model"}), "uncertain": True}
+            await self._pause(ctx, "uncertain_submission")
+        if exc.code in RECOVERABLE:
+            await self._pause(ctx, exc.code.lower())
+        if exc.code == "CANCELLED":
+            raise asyncio.CancelledError
+        await self._fail(ctx, exc.code, exc.message)
+
+    async def _handle_call(
+        self, ctx: RunCtx, name: str, arguments: Any, call_id: str | None, limits: dict[str, Any], *, native: bool
+    ) -> None:
+        if ctx.state["tool_calls"] >= int(limits["max_tool_calls"]):
+            await self._fail(
+                ctx, "TOOL_LIMIT", f"The agent reached its limit of {limits['max_tool_calls']} tool calls."
+            )
+        key = f"{name}:{json.dumps(arguments, sort_keys=True, default=str)}"
+        repeats = ctx.state["recent"].count(key)
+        if repeats >= 2:
+            await self._fail(ctx, "LOOP_DETECTED", "The agent repeated the same action several times and was stopped.")
+        ctx.state["recent"] = [*ctx.state["recent"], key][-8:]
+        ctx.state["tool_calls"] += 1
+        obs = await run_tool_call(self.deps, ctx, name, arguments, call_id)
+        if repeats == 1:
+            obs = {**obs, "note": "You already made this exact call. Use its result; do not repeat it."}
+        self._add_observation(ctx, native=native, name=name, call_id=call_id, obs=obs)
+
+    def _add_observation(
+        self, ctx: RunCtx, *, native: bool, name: str, call_id: str | None, obs: dict[str, Any]
+    ) -> None:
+        body = json.dumps(obs, ensure_ascii=False, default=str)
+        if native:
+            ctx.state["scratch"].append(
+                ChatMessage(role="tool", content=body, tool_call_id=call_id, name=name).model_dump()
+            )
+        else:
+            ctx.state["scratch"].append(
+                ChatMessage(role="tool", content=f"OBSERVATION: {body}", name=name).model_dump()
+            )
+
+    async def _checkpoint(self, ctx: RunCtx) -> None:
+        ctx.state["pending"] = None
+        await tx(self.deps, ctx, events=[("checkpoint.created", {"step": int(ctx.state["step"])})])
+
+    async def _complete(self, ctx: RunCtx, message_id: str, text: str) -> None:
+        async def save(s: Any) -> None:
+            s.add(
+                Message(
+                    id=message_id,
+                    organization_id=ctx.organization_id,
+                    conversation_id=ctx.conversation_id or "",
+                    run_id=ctx.run_id,
+                    role="assistant",
+                    content=text,
+                    meta={"steps": ctx.state["step"], "tool_calls": ctx.state["tool_calls"]},
+                )
+            )
+            if ctx.conversation_id:
+                conv = await s.get(Conversation, ctx.conversation_id)
+                if conv is not None:
+                    conv.updated_at = time.time()
+
+        ctx.state["pending"] = None
+        extra = save if ctx.conversation_id else None
+        await tx(
+            self.deps,
+            ctx,
+            status="completed",
+            output=text,
+            finished=True,
+            events=[
+                ("agent.message", {"message_id": message_id, "content": text, "final": True}),
+                ("agent.completed", {}),
+                ("run.completed", {"output_chars": len(text), "steps": int(ctx.state["step"])}),
+            ],
+            extra=extra,
+        )
+
+
+def shutdown_tasks(runtime: NativeReActRuntime) -> list[asyncio.Task[None]]:
+    """Cancel live runs without marking them cancelled: they stay ``running`` and startup recovery pauses them."""
+    tasks = list(runtime._tasks.values())
+    for t in tasks:
+        t.cancel()
+    return tasks

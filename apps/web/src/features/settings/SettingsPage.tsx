@@ -6,6 +6,9 @@ import { Field, Input, Select } from "@/components/ui/Field";
 import { Ltr } from "@/components/ui/Ltr";
 import { toast } from "@/components/ui/Toast";
 import { useDiagnostics } from "@/features/bridge/api/queries";
+import { logout } from "@/features/auth/api";
+import { useConnections, useSetApiEnabled } from "@/features/backend/api/queries";
+import { useSession } from "@/features/backend/store/session";
 import { isLoopbackUrl, useBridgeAuth } from "@/features/bridge/store/bridgeAuth";
 import { LANGUAGES } from "@/i18n";
 import { formatDuration } from "@/lib/format";
@@ -17,6 +20,10 @@ export function SettingsPage() {
   const auth = useBridgeAuth();
   const diag = useDiagnostics();
   const [url, setUrl] = useState(auth.url);
+  const me = useSession((s) => s.me);
+  const canSettings = useSession((s) => s.can("settings:write"));
+  const conns = useConnections();
+  const setApi = useSetApiEnabled();
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <h1 className="text-2xl font-semibold">{t("settings.title")}</h1>
@@ -42,6 +49,39 @@ export function SettingsPage() {
               </Select>
             )}
           </Field>
+        </CardBody>
+      </Card>
+      <Card aria-labelledby="account-title">
+        <CardHeader id="account-title" title={t("settings.account")} />
+        <CardBody className="flex flex-wrap items-center gap-4">
+          {me ? (
+            <dl className="grid flex-1 grid-cols-2 gap-2 text-sm">
+              <dt className="text-nx-muted">{t("auth.email")}</dt>
+              <dd><Ltr>{me.user.email}</Ltr></dd>
+              <dt className="text-nx-muted">{t("auth.organization")}</dt>
+              <dd>{me.organization.name}</dd>
+              <dt className="text-nx-muted">{t("settings.role")}</dt>
+              <dd>{t(`settings.roles.${me.role}`)}</dd>
+            </dl>
+          ) : null}
+          <Button onClick={() => void logout()}>{t("auth.signOut")}</Button>
+        </CardBody>
+      </Card>
+      <Card aria-labelledby="api-title">
+        <CardHeader id="api-title" title={t("settings.apiTitle")} description={t("settings.apiHelp")} />
+        <CardBody>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={conns.data?.api_enabled ?? false}
+              disabled={!canSettings || setApi.isPending}
+              onChange={(e) => setApi.mutate(e.target.checked, { onSuccess: () => toast("success", t("common.saved")) })}
+              data-testid="api-toggle"
+            />
+            <span>{t("settings.apiToggle")}</span>
+          </label>
+          {!canSettings ? <p className="mt-2 text-xs text-nx-muted">{t("settings.needAdmin")}</p> : null}
         </CardBody>
       </Card>
       <Card aria-labelledby="bridge-title">

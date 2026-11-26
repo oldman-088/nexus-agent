@@ -1,5 +1,10 @@
 import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
+import { TestBackend } from "./backend";
 import { TestBridge } from "./bridge";
+
+/** The backend that belongs to each test bridge (one pair per test). */
+const backends = new WeakMap<TestBridge, TestBackend>();
+export const backendOf = (bridge: TestBridge): TestBackend => backends.get(bridge) as TestBackend;
 
 export const MOCK = "http://127.0.0.1:4500";
 export const APP = "http://127.0.0.1:4173";
@@ -76,29 +81,57 @@ export async function openPairedProvider(context: BrowserContext, bridge: TestBr
   return { page, tabId: tab.tab_id as string };
 }
 
-/** Opens the NEXUS web app pointed at the test bridge, with its token (as the desktop preload would). */
-export async function openApp(context: BrowserContext, bridge: TestBridge, opts: { language?: "ar" | "en" | "fa"; theme?: "dark" | "light"; route?: string } = {}): Promise<Page> {
+/**
+ * Opens the NEXUS web app pointed at the test bridge and backend. By default the owner is already signed in
+ * (as the desktop app would be after the first run); `signedIn: false` shows the first-run / login screen.
+ */
+export async function openApp(
+  context: BrowserContext,
+  bridge: TestBridge,
+  opts: { language?: "ar" | "en" | "fa"; theme?: "dark" | "light"; route?: string; signedIn?: boolean; bridgeToken?: boolean } = {},
+): Promise<Page> {
+  const backend = backendOf(bridge);
+  const tokens = opts.signedIn === false ? null : await backend.signIn();
   await context.addInitScript(
-    ({ url, token, language, theme }) => {
+    ({ url, token, backendUrl, tokens, language, theme, withToken }) => {
       if (location.port !== "4173") return;
       localStorage.setItem("nexus.bridgeUrl", url);
-      sessionStorage.setItem("nexus.bridgeToken", token);
+      localStorage.setItem("nexus.backendUrl", backendUrl);
+      if (withToken) sessionStorage.setItem("nexus.bridgeToken", token);
       localStorage.setItem("nexus.preferences", JSON.stringify({ state: { language, theme }, version: 0 }));
+      if (tokens && !sessionStorage.getItem("nexus.access")) {
+        sessionStorage.setItem("nexus.access", JSON.stringify({ token: tokens.access_token, exp: Date.now() + tokens.expires_in * 1000 }));
+        localStorage.setItem("nexus.refresh", tokens.refresh_token);
+      }
     },
-    { url: bridge.url, token: bridge.token, language: opts.language ?? "ar", theme: opts.theme ?? "dark" },
+    { url: bridge.url, token: bridge.token, backendUrl: backend.url, tokens, language: opts.language ?? "ar", theme: opts.theme ?? "dark", withToken: opts.bridgeToken !== false },
   );
   const app = await context.newPage();
   await app.goto(`${APP}/#${opts.route ?? "/connections"}`);
-  await expect(app.locator("header [role=status]")).toContainText(opts.language === "en" ? "Connected" : opts.language === "fa" ? "متصل" : "متصل");
+  if (opts.signedIn !== false && opts.bridgeToken !== false) await expect(app.locator("header [role=status]")).toContainText(opts.language === "en" ? "Connected" : "متصل");
   return app;
 }
 
-export const test = base.extend<{ bridge: TestBridge }>({
+/** A bridge plus its backend, for tests that need custom bridge settings (for example a debugging port). */
+export async function startPair(bridgeOpts: Parameters<TestBridge["start"]>[0] = {}): Promise<{ bridge: TestBridge; stop(): Promise<void> }> {
+  const bridge = await new TestBridge().start(bridgeOpts);
+  const backend = await new TestBackend().start(bridge);
+  backends.set(bridge, backend);
+  return { bridge, stop: async () => { await backend.stop(); await bridge.stop(); } };
+}
+
+export const test = base.extend<{ bridge: TestBridge; backend: TestBackend }>({
   // eslint-disable-next-line no-empty-pattern
   bridge: async ({}, use) => {
     const bridge = await new TestBridge().start();
+    const backend = await new TestBackend().start(bridge);
+    backends.set(bridge, backend);
     await use(bridge);
+    await backend.stop();
     await bridge.stop();
+  },
+  backend: async ({ bridge }, use) => {
+    await use(backendOf(bridge));
   },
 });
 

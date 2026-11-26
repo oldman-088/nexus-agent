@@ -4,10 +4,10 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody } from "@/components/ui/Card";
 import { useBridgeAuth } from "@/features/bridge/store/bridgeAuth";
+import { PlatformConnectionsCard } from "@/features/platform/PlatformConnectionsCard";
 import { AdaptersCard } from "./components/AdaptersCard";
 import { BridgeTokenGate } from "./components/BridgeTokenGate";
 import { DevicesCard } from "./components/DevicesCard";
-import { SavedConnectionsCard } from "./components/SavedConnectionsCard";
 import { TabsCard } from "./components/TabsCard";
 import { UncertainCard } from "./components/UncertainCard";
 import { useWizard } from "./store/wizard";
@@ -55,16 +55,15 @@ export function ConnectionsPage() {
         </Card>
       </div>
 
+      <PlatformConnectionsCard />
+
       {!token ? (
         <BridgeTokenGate />
       ) : (
         <>
           <UncertainCard />
           <TabsCard />
-          <div className="grid gap-6 lg:grid-cols-2">
-            <SavedConnectionsCard />
-            <DevicesCard />
-          </div>
+          <DevicesCard />
           <AdaptersCard />
         </>
       )}

@@ -1,0 +1,81 @@
+"""Text action protocol for connections without native tool calling.
+
+The model must answer with exactly one of::
+
+    ACTION: {"tool": "<name>", "input": {...}}
+    FINAL: <answer for the user>
+
+Parsing is strict. The runtime may ask the model to repair its answer a bounded number of times.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+MARKER = "[NEXUS-ACTION-PROTOCOL v1]"
+MAX_REPAIRS = 2
+
+
+@dataclass(frozen=True)
+class Parsed:
+    kind: str  # "final" | "action" | "invalid"
+    text: str = ""  # final answer
+    tool: str = ""
+    input: dict[str, Any] | None = None
+    problem: str = ""
+
+
+def parse(raw: str) -> Parsed:
+    text = raw.strip()
+    if text.startswith("FINAL:"):
+        answer = text[len("FINAL:") :].strip()
+        return Parsed("final", text=answer) if answer else Parsed("invalid", problem="FINAL: needs an answer.")
+    if text.startswith("ACTION:"):
+        body = text[len("ACTION:") :].strip()
+        try:
+            obj, end = json.JSONDecoder().raw_decode(body)
+        except json.JSONDecodeError:
+            return Parsed("invalid", problem="After ACTION: put one JSON object.")
+        if body[end:].strip():
+            return Parsed("invalid", problem="Put nothing after the ACTION JSON object.")
+        if not isinstance(obj, dict) or not isinstance(obj.get("tool"), str):
+            return Parsed("invalid", problem='The JSON must look like {"tool": "<name>", "input": {...}}.')
+        args = obj.get("input", {})
+        if not isinstance(args, dict):
+            return Parsed("invalid", problem='"input" must be a JSON object.')
+        return Parsed("action", tool=obj["tool"], input=args)
+    return Parsed("invalid", problem="Start your reply with ACTION: or FINAL:.")
+
+
+REPAIR_PROMPT = (
+    "Your last reply did not follow the protocol ({problem}). Reply again with exactly one of:\n"
+    'ACTION: {{"tool": "<tool name>", "input": {{...}}}}\nFINAL: <your answer>'
+)
+
+
+class StreamRouter:
+    """Decides, while text arrives, whether it is a FINAL answer (stream it) or an ACTION (do not)."""
+
+    def __init__(self) -> None:
+        self.buffer = ""
+        self.mode: str | None = None  # "final" | "other"
+        self.emitted = 0
+
+    def feed(self, text: str) -> str:
+        """Returns the part of the answer that can be shown now (may be empty)."""
+        self.buffer += text
+        if self.mode is None:
+            head = self.buffer.lstrip()
+            if len(head) < len("FINAL:"):
+                if not "FINAL:".startswith(head):
+                    self.mode = "other"
+                return ""
+            self.mode = "final" if head.startswith("FINAL:") else "other"
+        if self.mode != "final":
+            return ""
+        answer = self.buffer.lstrip()[len("FINAL:") :].lstrip()
+        new = answer[self.emitted :]
+        self.emitted = len(answer)
+        return new

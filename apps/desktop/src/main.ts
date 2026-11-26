@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
-import { BRIDGE_URL, pythonCommand, readApiToken, REPO_ROOT, resolveAppFile } from "./paths";
+import { BACKEND_URL, BRIDGE_URL, pythonCommand, readApiToken, REPO_ROOT, resolveAppFile } from "./paths";
 import { BridgeSupervisor } from "./supervisor";
 
 const APP_ORIGIN = "app://nexus";
@@ -13,7 +13,7 @@ const CSP = [
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "worker-src 'self' blob:",
-  `connect-src 'self' ${BRIDGE_URL} ${BRIDGE_URL.replace("http", "ws")}`,
+  `connect-src 'self' ${BRIDGE_URL} ${BRIDGE_URL.replace("http", "ws")} ${BACKEND_URL} ${BACKEND_URL.replace("http", "ws")}`,
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",
@@ -39,10 +39,22 @@ supervisor.on("status", (status: string) => {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send("nexus:bridge-status", status);
 });
 
+// The backend (API, workers, event stream). It needs the bridge only for browser connections, so it does not wait for it.
+const backend = new BridgeSupervisor({
+  command: pythonCommand(),
+  args: ["-m", "app"],
+  cwd: REPO_ROOT,
+  env: { ...process.env, PYTHONUNBUFFERED: "1", NEXUS_BRIDGE_URL: BRIDGE_URL },
+  healthUrl: `${BACKEND_URL}/api/v1/health`,
+  log,
+});
+backend.on("status", (status: string) => log("backend status", { status, restarts: backend.restarts }));
+
 ipcMain.on("nexus:bridge-info", (event) => {
-  event.returnValue = { url: BRIDGE_URL, token: readApiToken(), status: supervisor.state };
+  event.returnValue = { url: BRIDGE_URL, token: readApiToken(), status: supervisor.state, backendUrl: BACKEND_URL, backendStatus: backend.state };
 });
 ipcMain.handle("nexus:bridge-health", async () => ({ status: supervisor.state, healthy: await supervisor.healthy() }));
+ipcMain.handle("nexus:backend-health", async () => ({ status: backend.state, healthy: await backend.healthy() }));
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -85,10 +97,9 @@ app.whenReady().then(async () => {
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
 
-  try {
-    await supervisor.start();
-  } catch (err) {
-    log("bridge failed to start", { error: (err as Error).message });
+  const starts = await Promise.allSettled([supervisor.start(), backend.start()]);
+  for (const [name, result] of [["bridge", starts[0]], ["backend", starts[1]]] as const) {
+    if (result?.status === "rejected") log(`${name} failed to start`, { error: String(result.reason) });
   }
   createWindow();
   app.on("activate", () => {
@@ -101,7 +112,7 @@ app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
   quitting = true;
-  void supervisor.stop().finally(() => app.quit());
+  void Promise.all([supervisor.stop(), backend.stop()]).finally(() => app.quit());
 });
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

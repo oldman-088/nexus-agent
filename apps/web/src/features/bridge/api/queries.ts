@@ -4,7 +4,6 @@ import { useBridgeAuth } from "../store/bridgeAuth";
 import { bridgeFetch } from "./client";
 import {
   AdapterSchema,
-  ConnectionSchema,
   DeviceSchema,
   DiagnosticsSchema,
   PairingCodeSchema,
@@ -22,7 +21,6 @@ export const bridgeKeys = {
   devices: ["bridge", "devices"] as const,
   adapters: ["bridge", "adapters"] as const,
   pairing: ["bridge", "pairing"] as const,
-  connections: ["bridge", "connections"] as const,
   diagnostics: ["bridge", "diagnostics"] as const,
   requests: (status: string) => ["bridge", "requests", status] as const,
 };
@@ -76,14 +74,6 @@ export function usePairing() {
   return useQuery({ queryKey: bridgeKeys.pairing, queryFn: () => bridgeFetch("/v1/pairing", PairingSchema), enabled: useEnabled() });
 }
 
-export function useConnections() {
-  return useQuery({
-    queryKey: bridgeKeys.connections,
-    queryFn: async () => (await bridgeFetch("/v1/connections", z.object({ connections: z.array(ConnectionSchema) }))).connections,
-    enabled: useEnabled(),
-  });
-}
-
 export function useUncertainRequests() {
   return useQuery({
     queryKey: bridgeKeys.requests("uncertain"),
@@ -106,7 +96,6 @@ export function useRevokeDevice() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: bridgeKeys.devices });
       void qc.invalidateQueries({ queryKey: bridgeKeys.tabs });
-      void qc.invalidateQueries({ queryKey: bridgeKeys.connections });
     },
   });
 }
@@ -185,22 +174,6 @@ export function useConfirmTerms() {
     mutationFn: ({ id, confirmed }: { id: string; confirmed: boolean }) =>
       bridgeFetch(`/v1/adapters/${id}/terms`, AdapterSchema, { method: "POST", body: { confirmed } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: bridgeKeys.adapters }),
-  });
-}
-
-export function useSaveConnection() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string; tab_id: string }) => bridgeFetch("/v1/connections", ConnectionSchema, { method: "POST", body }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: bridgeKeys.connections }),
-  });
-}
-
-export function useDeleteConnection() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => bridgeFetch(`/v1/connections/${id}`, z.object({ removed: z.boolean() }), { method: "DELETE" }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: bridgeKeys.connections }),
   });
 }
 

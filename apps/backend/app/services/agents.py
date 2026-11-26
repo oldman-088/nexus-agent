@@ -1,0 +1,245 @@
+"""Agents with immutable versions. Every save that changes the configuration creates a new version."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.ids import new_id
+from app.core.rbac import AuthContext, require
+from app.db.models import Agent, AgentVersion, ProviderConnection
+from app.tools.gateway import ToolGateway
+
+from .audit import audit
+from .errors import AppError, NotFound
+
+
+class Limits(BaseModel):
+    max_steps: int = Field(default=8, ge=1, le=50)
+    timeout_s: int = Field(default=300, ge=10, le=3600)
+    max_tool_calls: int = Field(default=8, ge=0, le=50)
+
+
+class ModelSettings(BaseModel):
+    model: str | None = Field(default=None, max_length=120)
+    max_tokens: int | None = Field(default=None, ge=1, le=200_000)
+
+
+class AgentSpec(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=2000)
+    role: str = Field(default="", max_length=500)
+    goal: str = Field(default="", max_length=1000)
+    instructions: str = Field(default="", max_length=20_000)
+    runtime: Literal["native"] = "native"
+    connection_id: str | None = None
+    model_settings: ModelSettings = Field(default_factory=ModelSettings)
+    tools: list[str] = Field(default_factory=list)
+    tool_config: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    approval_tools: list[str] = Field(default_factory=list)
+    limits: Limits = Field(default_factory=Limits)
+    permissions: dict[str, Any] = Field(default_factory=dict)
+    avatar_color: str = Field(default="#6aa6ff", pattern=r"^#[0-9a-fA-F]{6}$")
+
+    @field_validator("tools", "approval_tools")
+    @classmethod
+    def _unique(cls, v: list[str]) -> list[str]:
+        return list(dict.fromkeys(v))
+
+    def snapshot(self) -> dict[str, Any]:
+        data = self.model_dump()
+        data["limits"] = self.limits.model_dump()
+        return data
+
+
+def _canon(spec: dict[str, Any]) -> str:
+    return json.dumps(spec, sort_keys=True, ensure_ascii=False)
+
+
+async def _check_refs(session: AsyncSession, org: str, spec: AgentSpec, gateway: ToolGateway) -> None:
+    unknown = [t for t in spec.tools if gateway.get(t) is None]
+    if unknown:
+        raise AppError("unknown_tool", f"Unknown tool: {unknown[0]}", 422)
+    if any(t not in spec.tools for t in spec.approval_tools):
+        raise AppError("invalid_approval_tool", "approval_tools must be a subset of tools.", 422)
+    if spec.connection_id:
+        conn = await session.get(ProviderConnection, spec.connection_id)
+        if conn is None or conn.organization_id != org or not conn.enabled:
+            raise AppError("invalid_connection", "That connection does not exist or is disabled.", 422)
+
+
+async def _get(session: AsyncSession, ctx: AuthContext, agent_id: str, *, include_deleted: bool = False) -> Agent:
+    agent = await session.get(Agent, agent_id)
+    if (
+        agent is None
+        or agent.organization_id != ctx.organization_id
+        or (agent.deleted_at is not None and not include_deleted)
+    ):
+        raise NotFound("Agent")
+    return agent
+
+
+async def _version(session: AsyncSession, agent_id: str, version: int) -> AgentVersion:
+    row = (
+        await session.execute(
+            select(AgentVersion).where(AgentVersion.agent_id == agent_id, AgentVersion.version == version)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise NotFound("Version")
+    return row
+
+
+async def create_agent(
+    session: AsyncSession, ctx: AuthContext, spec: AgentSpec, gateway: ToolGateway
+) -> tuple[Agent, AgentVersion]:
+    require(ctx, "agents:write")
+    await _check_refs(session, ctx.organization_id, spec, gateway)
+    agent = Agent(
+        id=new_id("agent"),
+        organization_id=ctx.organization_id,
+        name=spec.name,
+        description=spec.description,
+        avatar_color=spec.avatar_color,
+        created_by=ctx.user_id,
+    )
+    session.add(agent)
+    await session.flush()
+    version = AgentVersion(
+        id=new_id("agv"),
+        organization_id=ctx.organization_id,
+        agent_id=agent.id,
+        version=1,
+        spec=spec.snapshot(),
+        note="created",
+        created_by=ctx.user_id,
+    )
+    session.add(version)
+    await audit(
+        session, ctx.organization_id, "agent.create", user_id=ctx.user_id, target_type="agent", target_id=agent.id
+    )
+    await session.commit()
+    return agent, version
+
+
+async def update_agent(
+    session: AsyncSession, ctx: AuthContext, agent_id: str, spec: AgentSpec, gateway: ToolGateway, note: str = ""
+) -> tuple[Agent, AgentVersion]:
+    require(ctx, "agents:write")
+    agent = await _get(session, ctx, agent_id)
+    await _check_refs(session, ctx.organization_id, spec, gateway)
+    current = await _version(session, agent.id, agent.current_version)
+    snap = spec.snapshot()
+    if _canon(snap) == _canon(current.spec):
+        return agent, current  # nothing changed: no new version
+    version = AgentVersion(
+        id=new_id("agv"),
+        organization_id=ctx.organization_id,
+        agent_id=agent.id,
+        version=agent.current_version + 1,
+        spec=snap,
+        note=note[:300],
+        created_by=ctx.user_id,
+    )
+    session.add(version)
+    agent.current_version = version.version
+    agent.name, agent.description, agent.avatar_color = spec.name, spec.description, spec.avatar_color
+    agent.updated_at = time.time()
+    await audit(
+        session,
+        ctx.organization_id,
+        "agent.update",
+        user_id=ctx.user_id,
+        target_type="agent",
+        target_id=agent.id,
+        details={"version": version.version},
+    )
+    await session.commit()
+    return agent, version
+
+
+async def clone_agent(
+    session: AsyncSession, ctx: AuthContext, agent_id: str, gateway: ToolGateway
+) -> tuple[Agent, AgentVersion]:
+    require(ctx, "agents:write")
+    agent = await _get(session, ctx, agent_id)
+    current = await _version(session, agent.id, agent.current_version)
+    spec = AgentSpec.model_validate({**current.spec, "name": f"{agent.name} (copy)"[:120]})
+    return await create_agent(session, ctx, spec, gateway)
+
+
+async def set_enabled(session: AsyncSession, ctx: AuthContext, agent_id: str, enabled: bool) -> Agent:
+    require(ctx, "agents:write")
+    agent = await _get(session, ctx, agent_id)
+    agent.enabled = enabled
+    await audit(
+        session,
+        ctx.organization_id,
+        "agent.enable" if enabled else "agent.disable",
+        user_id=ctx.user_id,
+        target_type="agent",
+        target_id=agent.id,
+    )
+    await session.commit()
+    return agent
+
+
+async def delete_agent(session: AsyncSession, ctx: AuthContext, agent_id: str) -> None:
+    require(ctx, "agents:write")
+    agent = await _get(session, ctx, agent_id)
+    agent.deleted_at = time.time()
+    agent.enabled = False
+    await audit(
+        session, ctx.organization_id, "agent.delete", user_id=ctx.user_id, target_type="agent", target_id=agent.id
+    )
+    await session.commit()
+
+
+async def list_agents(session: AsyncSession, ctx: AuthContext) -> list[tuple[Agent, AgentVersion]]:
+    require(ctx, "agents:read")
+    agents = (
+        (
+            await session.execute(
+                select(Agent)
+                .where(Agent.organization_id == ctx.organization_id, Agent.deleted_at.is_(None))
+                .order_by(Agent.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    out = []
+    for a in agents:
+        out.append((a, await _version(session, a.id, a.current_version)))
+    return out
+
+
+async def get_agent(session: AsyncSession, ctx: AuthContext, agent_id: str) -> tuple[Agent, AgentVersion]:
+    require(ctx, "agents:read")
+    agent = await _get(session, ctx, agent_id)
+    return agent, await _version(session, agent.id, agent.current_version)
+
+
+async def list_versions(session: AsyncSession, ctx: AuthContext, agent_id: str) -> list[AgentVersion]:
+    require(ctx, "agents:read")
+    await _get(session, ctx, agent_id)
+    rows = await session.execute(
+        select(AgentVersion).where(AgentVersion.agent_id == agent_id).order_by(AgentVersion.version.desc())
+    )
+    return list(rows.scalars())
+
+
+async def diff_versions(session: AsyncSession, ctx: AuthContext, agent_id: str, a: int, b: int) -> list[dict[str, Any]]:
+    require(ctx, "agents:read")
+    await _get(session, ctx, agent_id)
+    va, vb = await _version(session, agent_id, a), await _version(session, agent_id, b)
+    out = []
+    for key in sorted(set(va.spec) | set(vb.spec)):
+        if va.spec.get(key) != vb.spec.get(key):
+            out.append({"field": key, "before": va.spec.get(key), "after": vb.spec.get(key)})
+    return out

@@ -1,0 +1,156 @@
+"""Local model through an Ollama server (loopback by default)."""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from collections.abc import AsyncIterator
+from typing import Any
+
+import httpx
+
+from .base import (
+    ChatMessage,
+    ConnectionCapabilities,
+    ConnectionFailure,
+    ConnectionHealth,
+    ConnectionKind,
+    GenerationChunk,
+    GenerationRequest,
+    GenerationResult,
+    ToolCall,
+    collect,
+)
+
+DEFAULT_URL = "http://127.0.0.1:11434"
+
+
+def _to_ollama(m: ChatMessage) -> dict[str, Any]:
+    out: dict[str, Any] = {"role": m.role, "content": m.content}
+    if m.tool_calls:
+        out["tool_calls"] = [{"function": {"name": c.name, "arguments": c.arguments}} for c in m.tool_calls]
+    return out
+
+
+class OllamaConnection:
+    kind: ConnectionKind = "local"
+
+    def __init__(
+        self,
+        id: str,
+        model: str,
+        base_url: str = DEFAULT_URL,
+        native_tools: bool = False,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self.id = id
+        self.model = model
+        self.base_url = base_url.rstrip("/")
+        self.native_tools = native_tools
+        self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=None))
+
+    async def capabilities(self) -> ConnectionCapabilities:
+        return ConnectionCapabilities(
+            streaming="supported",
+            # Only the owner can know whether the chosen model handles tools; it is never assumed.
+            native_tool_calling="supported" if self.native_tools else "not_verified",
+            structured_output="partial",
+            multimodal_input="not_verified",
+            usage_reporting="supported",
+            agent_mode="unsupported",
+            max_concurrency=1,
+            max_prompt_chars=200_000,
+        )
+
+    async def health(self) -> ConnectionHealth:
+        try:
+            resp = await self._client.get(f"{self.base_url}/api/tags", timeout=3.0)
+            resp.raise_for_status()
+        except httpx.HTTPError:
+            return ConnectionHealth(state="unavailable", detail="ollama_unreachable")
+        names = {str(m.get("name", "")) for m in resp.json().get("models", [])}
+        wanted = {self.model, f"{self.model}:latest"}
+        if not names & wanted:
+            return ConnectionHealth(state="degraded", detail="model_not_pulled")
+        return ConnectionHealth(state="ok", detail="ready")
+
+    async def list_models(self) -> list[str]:
+        try:
+            resp = await self._client.get(f"{self.base_url}/api/tags", timeout=5.0)
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ConnectionFailure("ollama_unreachable", "Ollama is not reachable.", retryable=True) from exc
+        return sorted(str(m.get("name", "")) for m in resp.json().get("models", []))
+
+    async def pull_model(self, name: str) -> None:
+        """Blocks until the model is downloaded (run it as a background task)."""
+        try:
+            resp = await self._client.post(
+                f"{self.base_url}/api/pull", json={"name": name, "stream": False}, timeout=None
+            )
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ConnectionFailure("pull_failed", "The model could not be downloaded.") from exc
+
+    async def generate(self, request: GenerationRequest) -> GenerationResult:
+        return await collect(self.stream(request))
+
+    async def stream(self, request: GenerationRequest) -> AsyncIterator[GenerationChunk]:
+        body: dict[str, Any] = {
+            "model": request.model or self.model,
+            "messages": [_to_ollama(m) for m in request.messages],
+            "stream": True,
+        }
+        if self.native_tools and request.tools:
+            body["tools"] = [
+                {
+                    "type": "function",
+                    "function": {"name": t.name, "description": t.description, "parameters": t.input_schema},
+                }
+                for t in request.tools
+            ]
+        if request.max_tokens:
+            body["options"] = {"num_predict": request.max_tokens}
+        started = time.monotonic()
+        calls: list[ToolCall] = []
+        usage: dict[str, int] | None = None
+        try:
+            async with self._client.stream(
+                "POST", f"{self.base_url}/api/chat", json=body, timeout=httpx.Timeout(10.0, read=request.timeout_s)
+            ) as resp:
+                if resp.status_code >= 400:
+                    raise ConnectionFailure(
+                        "ollama_error", f"Ollama answered {resp.status_code}.", retryable=resp.status_code >= 500
+                    )
+                async for line in resp.aiter_lines():
+                    if not line.strip():
+                        continue
+                    data = json.loads(line)
+                    msg = data.get("message") or {}
+                    if msg.get("content"):
+                        yield GenerationChunk(text=str(msg["content"]))
+                    for call in msg.get("tool_calls") or []:
+                        fn = call.get("function") or {}
+                        args = fn.get("arguments")
+                        calls.append(
+                            ToolCall(
+                                id=f"call_{uuid.uuid4().hex[:12]}",
+                                name=str(fn.get("name")),
+                                arguments=args if isinstance(args, dict) else {},
+                            )
+                        )
+                    if data.get("done") and ("prompt_eval_count" in data or "eval_count" in data):
+                        usage = {
+                            "input_tokens": int(data.get("prompt_eval_count", 0)),
+                            "output_tokens": int(data.get("eval_count", 0)),
+                        }
+        except httpx.TimeoutException as exc:
+            raise ConnectionFailure("timeout", "The model did not answer in time.", retryable=True) from exc
+        except httpx.HTTPError as exc:
+            raise ConnectionFailure("ollama_unreachable", "Ollama is not reachable.", retryable=True) from exc
+        yield GenerationChunk(
+            result=GenerationResult(
+                tool_calls=calls, usage=usage, duration_ms=int((time.monotonic() - started) * 1000), model=body["model"]
+            )
+        )

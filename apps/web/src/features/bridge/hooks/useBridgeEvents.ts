@@ -51,9 +51,6 @@ export function applyEvent(qc: QueryClient, event: AppEvent): void {
     case "adapter.updated":
       void qc.invalidateQueries({ queryKey: bridgeKeys.adapters });
       break;
-    case "connection.updated":
-      void qc.invalidateQueries({ queryKey: bridgeKeys.connections });
-      break;
     case "browser.waiting_for_user":
       useLiveBrowser.getState().show(event.payload.tab_id, { needsYou: true, reason: event.payload.reason });
       break;

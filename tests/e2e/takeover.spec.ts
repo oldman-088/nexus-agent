@@ -1,6 +1,6 @@
 import { chromium } from "@playwright/test";
-import { TestBridge, freePort } from "./bridge";
-import { APP, expect, installUserscript, MOCK, openApp, test, waitForTab } from "./fixtures";
+import { freePort } from "./bridge";
+import { APP, expect, installUserscript, MOCK, openApp, startPair, test, waitForTab } from "./fixtures";
 
 const setMode = (mode: string) => (window as unknown as { __mock: { setMode(m: string): void } }).__mock.setMode(mode);
 
@@ -9,7 +9,8 @@ const setMode = (mode: string) => (window as unknown as { __mock: { setMode(m: s
 test("verification: auto-open live view, owner takes over, Resume", async () => {
   const cdpPort = await freePort();
   const browser = await chromium.launch({ args: [`--remote-debugging-port=${cdpPort}`] });
-  const bridge = await new TestBridge().start({ env: { NEXUS_CDP_URL: `http://127.0.0.1:${cdpPort}` } });
+  const pair = await startPair({ env: { NEXUS_CDP_URL: `http://127.0.0.1:${cdpPort}` } });
+  const bridge = pair.bridge;
   try {
     const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
     await installUserscript(context, bridge);
@@ -69,7 +70,7 @@ test("verification: auto-open live view, owner takes over, Resume", async () => 
     await expect(banner).toBeHidden();
     await expect(provider.locator("[data-role='user']")).toHaveCount(1); // submitted once
   } finally {
-    await bridge.stop();
+    await pair.stop();
     await browser.close();
   }
 });

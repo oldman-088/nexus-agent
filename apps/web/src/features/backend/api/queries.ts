@@ -1,0 +1,172 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
+import { useSession } from "../store/session";
+import { api } from "./client";
+import {
+  AgentSchema,
+  type AgentSpec,
+  ApprovalSchema,
+  AuditEntrySchema,
+  ConnectionSchema,
+  ConnectionStatusSchema,
+  ConversationDetailSchema,
+  ConversationSchema,
+  DashboardSchema,
+  DiffSchema,
+  EventWireSchema,
+  RunSchema,
+  ToolSchema,
+  VersionSchema,
+} from "./schemas";
+
+export const keys = {
+  agents: ["agents"] as const,
+  agent: (id: string) => ["agent", id] as const,
+  versions: (id: string) => ["agent", id, "versions"] as const,
+  diff: (id: string, a: number, b: number) => ["agent", id, "diff", a, b] as const,
+  connections: ["connections"] as const,
+  connStatus: (id: string) => ["connection", id, "status"] as const,
+  bridgeTabs: ["connections", "bridge-tabs"] as const,
+  conversations: (agentId: string | null, q: string, trash: boolean) => ["conversations", agentId, q, trash] as const,
+  conversation: (id: string) => ["conversation", id] as const,
+  runs: (agentId: string | null, status: string | null) => ["runs", agentId, status] as const,
+  run: (id: string) => ["run", id] as const,
+  runEvents: (id: string) => ["run", id, "events"] as const,
+  approvals: (status: string) => ["approvals", status] as const,
+  dashboard: ["dashboard"] as const,
+  tools: ["tools"] as const,
+  audit: ["audit"] as const,
+};
+
+const useSignedIn = () => useSession((s) => s.phase === "signed_in");
+
+export function useAgents() {
+  return useQuery({ queryKey: keys.agents, queryFn: async () => (await api("/agents", z.object({ agents: z.array(AgentSchema) }))).agents, enabled: useSignedIn() });
+}
+export function useAgent(id: string | undefined) {
+  return useQuery({ queryKey: keys.agent(id ?? ""), queryFn: () => api(`/agents/${id}`, AgentSchema), enabled: useSignedIn() && Boolean(id) });
+}
+export function useVersions(id: string | undefined) {
+  return useQuery({ queryKey: keys.versions(id ?? ""), queryFn: async () => (await api(`/agents/${id}/versions`, z.object({ versions: z.array(VersionSchema) }))).versions, enabled: useSignedIn() && Boolean(id) });
+}
+export function useDiff(id: string | undefined, a: number | null, b: number | null) {
+  return useQuery({ queryKey: keys.diff(id ?? "", a ?? 0, b ?? 0), queryFn: () => api(`/agents/${id}/diff?a=${a}&b=${b}`, DiffSchema), enabled: useSignedIn() && Boolean(id) && a !== null && b !== null });
+}
+export function useTools() {
+  return useQuery({ queryKey: keys.tools, queryFn: async () => (await api("/tools", z.object({ tools: z.array(ToolSchema) }))).tools, enabled: useSignedIn(), staleTime: 300_000 });
+}
+export function useConnections() {
+  return useQuery({ queryKey: keys.connections, queryFn: () => api("/connections", z.object({ connections: z.array(ConnectionSchema), api_enabled: z.boolean() })), enabled: useSignedIn() });
+}
+export function useConnectionStatus(id: string) {
+  return useQuery({ queryKey: keys.connStatus(id), queryFn: () => api(`/connections/${id}/status`, ConnectionStatusSchema), enabled: useSignedIn(), refetchInterval: 15_000 });
+}
+export function useBackendBridgeTabs() {
+  return useQuery({ queryKey: keys.bridgeTabs, queryFn: () => api("/connections/bridge/tabs", z.object({ available: z.boolean(), tabs: z.array(z.object({ tab_id: z.string(), adapter_id: z.string(), page_title: z.string(), page_url: z.string(), state: z.string(), connected: z.boolean() }).passthrough()) })), enabled: useSignedIn() });
+}
+export function useLocalModels(baseUrl: string) {
+  return useQuery({ queryKey: ["local-models", baseUrl], queryFn: () => api(`/connections/local/models?base_url=${encodeURIComponent(baseUrl)}`, z.object({ available: z.boolean(), models: z.array(z.string()) })), enabled: useSignedIn(), retry: false });
+}
+export function useConversations(agentId: string | null, q: string, trash: boolean) {
+  return useQuery({ queryKey: keys.conversations(agentId, q, trash), queryFn: async () => (await api(`/conversations?${new URLSearchParams({ ...(agentId ? { agent_id: agentId } : {}), q, trash: String(trash) })}`, z.object({ conversations: z.array(ConversationSchema) }))).conversations, enabled: useSignedIn() });
+}
+export function useConversation(id: string | null) {
+  return useQuery({ queryKey: keys.conversation(id ?? ""), queryFn: () => api(`/conversations/${id}`, ConversationDetailSchema), enabled: useSignedIn() && Boolean(id) });
+}
+export function useRuns(agentId: string | null, status: string | null) {
+  return useQuery({ queryKey: keys.runs(agentId, status), queryFn: async () => (await api(`/runs?${new URLSearchParams({ ...(agentId ? { agent_id: agentId } : {}), ...(status ? { status } : {}), limit: "100" })}`, z.object({ runs: z.array(RunSchema) }))).runs, enabled: useSignedIn() });
+}
+export function useRun(id: string | undefined) {
+  return useQuery({ queryKey: keys.run(id ?? ""), queryFn: () => api(`/runs/${id}`, z.object({ run: RunSchema, approvals: z.array(ApprovalSchema) })), enabled: useSignedIn() && Boolean(id) });
+}
+export function useRunEvents(id: string | undefined) {
+  return useQuery({ queryKey: keys.runEvents(id ?? ""), queryFn: async () => (await api(`/runs/${id}/events`, z.object({ events: z.array(EventWireSchema) }))).events, enabled: useSignedIn() && Boolean(id) });
+}
+export function useApprovals(status = "pending") {
+  return useQuery({ queryKey: keys.approvals(status), queryFn: async () => (await api(`/approvals?status=${status}`, z.object({ approvals: z.array(ApprovalSchema) }))).approvals, enabled: useSignedIn() });
+}
+export function useDashboard() {
+  return useQuery({ queryKey: keys.dashboard, queryFn: () => api("/dashboard", DashboardSchema), enabled: useSignedIn() });
+}
+export function useAudit() {
+  return useQuery({ queryKey: keys.audit, queryFn: async () => (await api("/audit?limit=100", z.object({ entries: z.array(AuditEntrySchema) }))).entries, enabled: useSignedIn() });
+}
+
+// ------------------------------------------------------------------------------------------ mutations
+export function useSaveAgent(id?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { spec: Partial<AgentSpec> & { name: string }; note?: string }) =>
+      id ? api(`/agents/${id}`, AgentSchema, { method: "PUT", body: { spec: v.spec, note: v.note ?? "" } }) : api("/agents", AgentSchema, { method: "POST", body: v.spec }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["agents"] }).then(() => qc.invalidateQueries({ queryKey: ["agent"] })),
+  });
+}
+export function useAgentAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { id: string; action: "clone" | "enable" | "disable" | "delete" }) => {
+      if (v.action === "clone") return api(`/agents/${v.id}/clone`, AgentSchema, { method: "POST" });
+      if (v.action === "delete") return api(`/agents/${v.id}`, z.null(), { method: "DELETE" });
+      return api(`/agents/${v.id}/enabled`, AgentSchema, { method: "POST", body: { enabled: v.action === "enable" } });
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["agents"] }),
+  });
+}
+export function useCreateConnection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { kind: string; name: string; config: Record<string, unknown>; api_key?: string; terms_confirmed?: boolean }) => api("/connections", ConnectionSchema, { method: "POST", body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.connections }),
+  });
+}
+export function useConnectionAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; remove?: boolean; enabled?: boolean }) =>
+      v.remove ? api(`/connections/${v.id}`, z.null(), { method: "DELETE" }) : api(`/connections/${v.id}`, ConnectionSchema, { method: "PATCH", body: { enabled: v.enabled } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.connections }),
+  });
+}
+export function useSetApiEnabled() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) => api("/connections/settings/api", z.object({ api_enabled: z.boolean() }), { method: "PUT", body: { enabled } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.connections }),
+  });
+}
+export function usePullModel() {
+  return useMutation({ mutationFn: (v: { name: string; base_url: string }) => api("/connections/local/pull", z.object({ status: z.string() }), { method: "POST", body: v }) });
+}
+export function useCreateConversation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (agentId: string) => api("/conversations", ConversationSchema, { method: "POST", body: { agent_id: agentId } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["conversations"] }),
+  });
+}
+export function useSendMessage() {
+  return useMutation({ mutationFn: (v: { conversationId: string; text: string }) => api(`/conversations/${v.conversationId}/messages`, z.object({ run: RunSchema }), { method: "POST", body: { text: v.text } }) });
+}
+export function useConversationAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: string; action: "trash" | "restore" }) => api(`/conversations/${v.id}/${v.action}`, ConversationSchema, { method: "POST" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["conversations"] }),
+  });
+}
+export function useRunAction() {
+  return useMutation({
+    mutationFn: (v: { id: string; action: "cancel" | "resume"; resend?: boolean }): Promise<unknown> =>
+      v.action === "cancel"
+        ? api(`/runs/${v.id}/cancel`, z.unknown(), { method: "POST" })
+        : api(`/runs/${v.id}/resume`, z.unknown(), { method: "POST", body: { resend: v.resend ?? false } }),
+  });
+}
+export function useDecide() {
+  return useMutation({
+    mutationFn: (v: { id: string; approve: boolean; reason?: string }) => api(`/approvals/${v.id}/${v.approve ? "approve" : "reject"}`, ApprovalSchema, { method: "POST", body: { reason: v.reason ?? "" } }),
+  });
+}
+export async function exportConversation(id: string): Promise<unknown> {
+  return api(`/conversations/${id}/export`, z.unknown());
+}

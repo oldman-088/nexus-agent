@@ -1,0 +1,111 @@
+"""Shared pieces of the native runtime: dependencies, per-run context, persistence helper, control-flow errors."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.connections.base import ModelConnection, StateHint
+from app.db.base import Database
+from app.db.models import Run
+from app.events.store import EventBus, append_event
+from app.services.approvals import ApprovalHub
+from app.tools.gateway import ToolGateway
+
+ConnectionResolver = Callable[[AsyncSession, Run, StateHint], Awaitable[ModelConnection]]
+
+
+@dataclass
+class RuntimeDeps:
+    db: Database
+    bus: EventBus
+    gateway: ToolGateway
+    approvals: ApprovalHub
+    resolve_connection: ConnectionResolver
+    step_timeout_s: float = 180.0
+
+
+class RunEnded(Exception):
+    """The run reached a terminal or paused state; the state change and its event are already committed."""
+
+
+@dataclass
+class RunCtx:
+    run_id: str
+    organization_id: str
+    agent_id: str
+    agent_name: str
+    spec: dict[str, Any]
+    conversation_id: str | None
+    user_id: str | None
+    connection_kind: str = ""
+    state: dict[str, Any] = field(default_factory=dict)
+    excluded_s: float = 0.0  # time spent waiting for a person; not counted against the run's time limit
+    started_mono: float = field(default_factory=time.monotonic)
+
+    @property
+    def active_s(self) -> float:
+        return float(self.state.get("active_s", 0.0))
+
+    def add_active(self, seconds: float) -> None:
+        self.state["active_s"] = self.active_s + max(0.0, seconds)
+
+
+DEFAULT_STATE: dict[str, Any] = {
+    "scratch": [],
+    "step": 0,
+    "tool_calls": 0,
+    "recent": [],
+    "attempt": 0,
+    "active_s": 0.0,
+    "pending": None,
+}
+
+
+async def tx(
+    deps: RuntimeDeps,
+    ctx: RunCtx,
+    *,
+    status: str | None = None,
+    events: list[tuple[str, dict[str, Any]]] | None = None,
+    output: str | None = None,
+    error: dict[str, Any] | None = None,
+    finished: bool = False,
+    save_state: bool = True,
+    extra: Callable[[AsyncSession], Awaitable[None]] | None = None,
+) -> None:
+    """One transaction: update the run row, append events (outbox), run extra writes. Commit publishes the events."""
+    async with deps.db.session() as s:
+        run = await s.get(Run, ctx.run_id)
+        if run is None:
+            return
+        now = time.time()
+        if status is not None:
+            run.status = status
+        if save_state:
+            run.state = dict(ctx.state)
+        if output is not None:
+            run.output = output
+        if error is not None:
+            run.error = error
+        if finished:
+            run.finished_at = now
+        run.heartbeat_at = now
+        s.add(run)
+        await s.flush()
+        for event_type, payload in events or []:
+            await append_event(
+                s,
+                organization_id=ctx.organization_id,
+                event_type=event_type,
+                payload=payload,
+                run_id=ctx.run_id,
+                agent_id=ctx.agent_id,
+            )
+        if extra is not None:
+            await extra(s)
+        await s.commit()

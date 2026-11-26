@@ -10,7 +10,7 @@ interface DesktopBridge {
 
 declare global {
   interface Window {
-    nexusDesktop?: { bridge?: DesktopBridge; getHealth?: () => Promise<unknown> };
+    nexusDesktop?: { bridge?: DesktopBridge; backend?: { url: string }; getHealth?: () => Promise<unknown>; getBackendHealth?: () => Promise<unknown> };
   }
 }
 

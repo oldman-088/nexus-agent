@@ -3,7 +3,7 @@ name = "nexus-agent-os-dev"
 version = "0.1.0"
 description = "Development environment for NEXUS AGENT OS (not a distributable package)"
 requires-python = ">=3.12,<3.13"
-dependencies = ["nexus-bridge"]
+dependencies = ["nexus-bridge", "nexus-backend"]
 
 [dependency-groups]
 dev = [
@@ -19,15 +19,16 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["integrations/browser-bridge"]
+members = ["integrations/browser-bridge", "apps/backend"]
 
 [tool.uv.sources]
 nexus-bridge = { workspace = true }
+nexus-backend = { workspace = true }
 
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-extend-exclude = ["research", "docs"]  # docs hold verbatim specs with code blocks: never reformat them
+extend-exclude = ["research", "docs", "apps/backend/app/events/generated.py"]  # docs hold verbatim specs with code blocks: never reformat them
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
@@ -35,14 +36,16 @@ ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S105", "S106"]
+"**/backend_tests/**" = ["S105", "S106"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["nexus_bridge"]
-mypy_path = "integrations/browser-bridge"
+packages = ["nexus_bridge", "app"]
+mypy_path = "integrations/browser-bridge:apps/backend"
 
 [tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["integrations/browser-bridge/tests"]
+testpaths = ["integrations/browser-bridge/tests", "apps/backend/backend_tests"]

@@ -38,6 +38,12 @@ export function CommandPalette() {
   }, [setOpen]);
 
   const items: Item[] = [
+    { id: "go-dashboard", label: t("palette.goDashboard"), run: () => void navigate("/") },
+    { id: "go-agents", label: t("palette.goAgents"), run: () => void navigate("/agents") },
+    { id: "new-agent", label: t("palette.newAgent"), run: () => void navigate("/agents/new") },
+    { id: "go-chat", label: t("palette.goChat"), run: () => void navigate("/chat") },
+    { id: "go-runs", label: t("palette.goRuns"), run: () => void navigate("/runs") },
+    { id: "go-approvals", label: t("palette.goApprovals"), run: () => void navigate("/approvals") },
     { id: "go-connections", label: t("palette.goConnections"), run: () => void navigate("/connections") },
     { id: "go-settings", label: t("palette.goSettings"), run: () => void navigate("/settings") },
     {

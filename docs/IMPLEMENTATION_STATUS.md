@@ -13,7 +13,16 @@
 | Adapter editor (Monaco, YAML validation, live selector test) | Complete | `features/connections/adapters/` | e2e: layout change fixed by editing YAML | Lazy-loaded chunk is large (~3 MB, 790 KB gzip) |
 | Live Browser panel (auto-open on WAITING_FOR_USER, Resume, focus, owner input relay) | Complete (needs managed Chrome) | `features/live-browser/` | e2e: takeover | IME and drag-and-drop not relayed |
 | `scripts/check.sh`, CI, README, docs, screenshots | Complete | `scripts/`, `.github/workflows/ci.yml`, `docs/` | `check.sh` passes: 12 steps, 1 skipped (migrations: no DB in Phase 1) | CI workflow not run on GitHub yet (no remote) |
-| Auth, DB, agents, ReAct runtime, tools, events, chat | Not started | — | — | Phase 2 |
+| Auth (argon2id, rotating sessions), organizations, RBAC, tenant isolation | Complete | `apps/backend/app/{core,services}/auth.py`, `core/rbac.py` | `test_auth.py` (16), `test_isolation_rbac.py` | No invite UI: other users exist only through the database in this phase |
+| Database + Alembic migrations (24 tables) on SQLite and PostgreSQL 16 | Complete | `apps/backend/app/db/`, `apps/backend/migrations/` | `check.sh`: up, `down -1`, up on both | SQLite WAL by default; Redis queue backend not implemented (in-process queue behind an interface) |
+| Event outbox, bus, replayable WebSocket, generated event types | Complete | `apps/backend/app/events/`, `packages/event-schemas/` | `test_events.py` (rollback, redaction, replay from last id, pagination) | Only event types whose features exist |
+| Connections: browser session, Ollama, OpenAI-compatible (off by default, key encrypted) | Complete (Ollama/API tested against fakes) | `apps/backend/app/connections/` | `test_connections.py` (25, incl. bridge stream, cancel, hints) | **Not tested against a real Ollama** (installed here, not running, no model) or a real API endpoint |
+| Agents with immutable versions, clone, enable, diff | Complete | `apps/backend/app/services/agents.py` | `test_agents.py` + e2e | `permissions` field is reserved (not enforced) |
+| Native ReAct runtime (native tools + text protocol, limits, loop detection, cancel, pause/resume, per-step checkpoints) | Complete | `apps/backend/app/runtimes/` | `test_runtime.py` (19), `test_restart.py` | `pause` is declared unsupported; approvals do not expire |
+| Tool Registry + Gateway (calculator, current_time, http_get with allow-list + approval, knowledge_search stub) | Complete | `apps/backend/app/tools/` | `test_tools.py` | knowledge search is a stub by design |
+| Frontend: first-run/login, Command Center, Agents + versions, Chat, Runs timeline, Approvals, DB-backed Connection Manager, Settings | Complete (see gaps) | `apps/web/src/features/` | 18 vitest + e2e (MVP flow ar/en) + axe on every page ar/en | Chat gaps below |
+| Chat extras from the spec (Mermaid, math, code highlighting, attachments, artifacts drawer, projects, conversation outline, virtualized list, import of exported runs) | **Not done** | — | — | Streaming Markdown (sanitized), tool cards, approvals, queue state, search, export, trash/restore are done |
+| `docker compose up` run path | **Not done** | — | — | `npm run desktop` (supervises bridge + backend) is the supported path |
 | Software team, workforce, Command Bridge | Not started | — | — | Phase 3 |
 | Workflows + Studio | Not started | — | — | Phase 4 |
 | Sandbox + Agent Workspace | Not started | — | — | Phase 5 (Docker is available) |

@@ -6,6 +6,8 @@ export const REPO_ROOT = resolve(__dirname, "..", "..", "..");
 export const WEB_DIST = process.env.NEXUS_WEB_DIST ?? join(REPO_ROOT, "apps", "web", "dist");
 export const BRIDGE_PORT = Number(process.env.NEXUS_BRIDGE_PORT ?? 4317);
 export const BRIDGE_URL = `http://127.0.0.1:${BRIDGE_PORT}`;
+export const BACKEND_PORT = Number(process.env.NEXUS_BACKEND_PORT ?? 4318);
+export const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
 export const STATE_DIR = process.env.NEXUS_BRIDGE_STATE_DIR ?? join(homedir(), ".nexus", "bridge");
 
 export function pythonCommand(): string {

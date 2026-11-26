@@ -91,3 +91,35 @@ Format: context → options → decision → consequences. Decisions fixed by SP
 ## TD-021 Bounded shutdown
 - uvicorn runs with `timeout_graceful_shutdown=2` so open sockets cannot delay a stop. Found by an e2e teardown timeout.
 
+## TD-022 Events: outbox, cursor and live-only streams (Phase 2)
+- A global integer `events.id` is the replay cursor; `sequence` is per run. Publishing happens in a SQLAlchemy `after_commit` hook that reads the bus from the session, so two app instances never cross-publish and a rollback drops queued events.
+- `agent.stream` chunks are validated and published without being stored. A fresh page subscribes with `after: -1` ("from now") because it loads its state over REST.
+- A slow subscriber's queue overflows into a `resync` message instead of blocking the server.
+
+## TD-023 Accounts and sessions
+- argon2id (argon2-cffi defaults, rehash on login). Sessions are opaque random tokens stored only as SHA-256 hashes: access 15 min, refresh 30 days, **rotated on every use**; reusing a refresh token revokes that session. Login throttling is per email and per app instance.
+- The web app keeps the refresh token in `localStorage` and the access token in `sessionStorage` (it must survive reloads and desktop restarts). Risk: script injection would expose it; mitigated by DOMPurify, no `dangerouslySetInnerHTML` outside one component, and the Electron CSP. Two tabs refreshing at once can invalidate each other (single-flight only inside one tab).
+
+## TD-024 Agent versions
+- `agent_versions.spec` is the full configuration snapshot (JSON). A save with an identical canonical JSON creates no version. Enabling or disabling an agent is not a configuration change.
+- The model options field is named `model_settings` (`model_config` is reserved by Pydantic).
+
+## TD-025 Text action protocol
+- For connections without native tool calling (every browser session) the runtime uses `ACTION: {"tool":…,"input":…}` or `FINAL: …` on the first line, parsed strictly, with at most 2 repair requests and then `PROTOCOL_ERROR`. Only a `FINAL:` answer is streamed to the UI. With native tool calling (owner-verified), the normal tool-call path is used. An agent without tools gets plain chat with no protocol.
+- The mock provider imitates a model that follows this protocol (a test fixture, not a model).
+
+## TD-026 Run recovery and time accounting
+- On start, `running` and `waiting_approval` runs become `paused` (`worker_restart`) and `queued` runs are re-enqueued: nothing is lost and nothing is sent twice. A pending approval stays pending and is not requested again after resume.
+- Time spent waiting for a person (approval, a verification on the provider page) is not counted against the run's time limit.
+- A resend after an uncertain submission uses a new idempotency key (`run:step:attempt`).
+
+## TD-027 Honest capabilities
+- Browser sessions: native tool calling `unsupported`, usage reporting `unsupported`, concurrency 1. Ollama/OpenAI-compatible report native tools `supported` only when the owner says they verified it, otherwise `not_verified`; usage is reported only when the provider returns it.
+
+## TD-028 Secrets and settings
+- API keys are encrypted with Fernet; the key lives in `secret.key` (mode 0600) beside the database. Organization settings are a JSON column; `api_connections_enabled` defaults to off.
+
+## TD-029 Backend ↔ bridge link and test layout
+- The backend talks to the bridge over loopback HTTP with the bridge's bearer token (file `api-token`) and consumes its SSE stream; a request is cancelled on the bridge if the consumer stops. The stored connection holds the bridge `tab_id`.
+- Tests: a migrated SQLite template is copied per test; `--import-mode=importlib`; the backend test package is `backend_tests` (a second `tests` package collides with the bridge's). `check.sh` runs the migration cycle on SQLite and PostgreSQL 16 (Docker) and keeps mypy strict on the whole backend.
+

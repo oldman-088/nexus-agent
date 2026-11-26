@@ -1,0 +1,57 @@
+"""Backend settings. Plain environment variables (NEXUS_*); safe local defaults."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+BIND_HOST = "127.0.0.1"  # the local backend never listens on another interface
+
+
+def _env(name: str, default: str) -> str:
+    return os.environ.get(name, default)
+
+
+@dataclass(frozen=True)
+class Settings:
+    port: int = 4318
+    state_dir: Path = field(default_factory=lambda: Path.home() / ".nexus" / "backend")
+    database_url: str = ""  # empty -> SQLite file in state_dir
+    bridge_url: str = "http://127.0.0.1:4317"
+    bridge_state_dir: Path = field(default_factory=lambda: Path.home() / ".nexus" / "bridge")
+    bridge_token: str = ""  # empty -> read <bridge_state_dir>/api-token
+    app_origins: tuple[str, ...] = (
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "http://127.0.0.1:4173",
+        "http://localhost:4173",
+        "app://nexus",
+    )
+    access_ttl_s: int = 900
+    refresh_ttl_s: int = 30 * 24 * 3600
+    worker_heartbeat_s: float = 2.0
+    step_timeout_s: float = 180.0
+    api_connections_enabled: bool = False  # the OpenAI-compatible connection stays off until the owner enables it
+
+    @property
+    def db_url(self) -> str:
+        if self.database_url:
+            return self.database_url
+        return f"sqlite+aiosqlite:///{self.state_dir / 'nexus.db'}"
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        d = cls()
+        origins = os.environ.get("NEXUS_APP_ORIGINS")
+        return cls(
+            port=int(_env("NEXUS_BACKEND_PORT", str(d.port))),
+            state_dir=Path(_env("NEXUS_BACKEND_STATE_DIR", str(d.state_dir))).expanduser(),
+            database_url=_env("NEXUS_DATABASE_URL", ""),
+            bridge_url=_env("NEXUS_BRIDGE_URL", d.bridge_url).rstrip("/"),
+            bridge_state_dir=Path(_env("NEXUS_BRIDGE_STATE_DIR", str(d.bridge_state_dir))).expanduser(),
+            bridge_token=_env("NEXUS_BRIDGE_TOKEN", ""),
+            app_origins=tuple(o for o in origins.split(",") if o) if origins else d.app_origins,
+            access_ttl_s=int(_env("NEXUS_ACCESS_TTL_S", str(d.access_ttl_s))),
+            step_timeout_s=float(_env("NEXUS_STEP_TIMEOUT_S", str(d.step_timeout_s))),
+        )

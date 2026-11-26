@@ -9,10 +9,13 @@
 | Task | Command |
 |---|---|
 | Bridge | `npm run dev:bridge` |
+| Backend | `npm run dev:backend` (migrates its database on start) |
 | Mock provider | `npm run dev:mock` (port 4500) |
 | Web app | `npm run dev:web` (port 5173) |
 | Desktop | `npm run desktop` |
-| Bridge tests | `uv run pytest` |
+| Python tests (bridge + backend) | `uv run pytest` |
+| New migration | `cd apps/backend && NEXUS_DATABASE_URL=sqlite+aiosqlite:///tmp.db uv run alembic revision --autogenerate -m "…"` (then check it also runs on PostgreSQL) |
+| Regenerate event types | `uv run python scripts/gen-event-types.py` (edit `packages/event-schemas/events.json` first) |
 | Userscript / web / desktop unit tests | `npm test` |
 | End-to-end | `npx playwright test` (needs `npm run build` first; the web preview runs on 4173) |
 | Print the bridge API token | `npm run bridge:token` |
@@ -32,3 +35,11 @@ Each test starts a real bridge (free port, temporary state dir) and injects the 
 Tampermonkey's `GM_*` APIs are replaced by small shims in `tests/e2e/fixtures.ts` (the real extension is not used in CI).
 The takeover test launches Chromium with a debugging port and `NEXUS_CDP_URL` so the live view has a real target.
 `NEXUS_E2E_DEBUG=1` shows bridge output.
+
+## Backend conventions
+
+- Layers: `api/` (thin routes) → `services/` (RBAC, business rules, audit) → `db/` (models). Every service function takes the caller's `AuthContext` and checks a permission; every query is scoped by `organization_id`.
+- New state change that matters → write an **event in the same transaction** (`append_event`), never after the commit.
+- mypy is strict on the whole backend. Ruff skips `docs/` (the spec contains code blocks that must stay verbatim) and the generated event models.
+- Tests use `ScriptedConnection` (a fake model) from `backend_tests/fakes.py`; the database is a migrated SQLite template copied per test.
+- Never log prompts, replies, tokens or API keys; ids, lengths, durations and states only.

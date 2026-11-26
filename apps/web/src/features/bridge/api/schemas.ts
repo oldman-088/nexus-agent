@@ -130,18 +130,6 @@ export const PairingSchema = z.object({
 
 export const PairingCodeSchema = z.object({ code: z.string(), expires_at: z.number(), ttl_s: z.number() });
 
-export const ConnectionSchema = z.object({
-  connection_id: z.string(),
-  name: z.string(),
-  device_id: z.string(),
-  tab_key: z.string(),
-  adapter_id: z.string(),
-  created_at: z.number(),
-  tab_id: z.string(),
-  state: z.string(),
-});
-export type SavedConnection = z.infer<typeof ConnectionSchema>;
-
 export const DiagnosticsSchema = z.object({
   bridge_version: z.string(),
   uptime_s: z.number(),
@@ -183,7 +171,6 @@ export const AppEventSchema = z.discriminatedUnion("type", [
   Envelope("device.updated", z.object({ device_id: z.string() })),
   Envelope("device.revoked", z.object({ device_id: z.string() })),
   Envelope("adapter.updated", z.object({ adapter_id: z.string() })),
-  Envelope("connection.updated", z.object({ connection_id: z.string() })),
   Envelope("browser.connected", z.object({ tab_id: z.string() })),
   Envelope("browser.disconnected", z.object({ tab_id: z.string() })),
   Envelope("browser.waiting_for_user", z.object({ tab_id: z.string(), reason: z.string().nullable() })),

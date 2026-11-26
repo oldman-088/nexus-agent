@@ -1,5 +1,9 @@
 # Installing and connecting a browser
 
+## 0. First run
+
+The first screen creates the owner account (name, workspace, email, password of at least 10 characters). It stays on this computer. After that you sign in with it.
+
 ## 1. Run NEXUS
 
 ```bash
@@ -7,7 +11,7 @@ npm install && uv sync --all-packages && npm run build
 npm run desktop        # starts the bridge for you and opens the app
 ```
 
-Without Electron: run `npm run dev:bridge`, `npm run dev:web`, then paste the token printed by
+Without Electron: run `npm run dev:bridge`, `npm run dev:backend`, `npm run dev:web`, then paste the token printed by
 `npm run bridge:token` into the app (it is kept in `sessionStorage` only).
 
 ## 2. Install a userscript manager
@@ -46,3 +50,12 @@ started by the bridge). You sign in there yourself. Tabs in your normal browser 
 | "Update the NEXUS userscript" (`4426`) | reinstall from the wizard |
 | Tab shows *Needs pairing* after a restart | the device was revoked; pair again |
 | Requests fail with `SELECTOR_NOT_FOUND` | the site's layout changed; edit the adapter YAML |
+
+## Using a connection with an agent
+
+1. **Connections → Add a connection.** Choose *Browser session* (a paired tab), *Local model* (Ollama address and model name; NEXUS can ask Ollama to download one), or *API* (first enable it in Settings; the key is stored encrypted).
+2. **Agents → New agent.** Pick that connection, tick the tools the agent may use, and for `http_get` list the allowed hosts. Save creates version 1.
+3. **Chat.** `http_get` always asks for your approval: approve it in the conversation or in **Approvals**.
+
+A browser connection answers one message at a time per tab, reports no token usage, and uses NEXUS's text action format for tools.
+If Ollama is not running, the connection shows *Unavailable*; NEXUS does not pretend it works.

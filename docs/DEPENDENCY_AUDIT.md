@@ -136,3 +136,19 @@ Pinned exactly in `integrations/browser-bridge/pyproject.toml`; `uv.lock` is com
 - No GPL/AGPL/EPL package is installed. `elkjs` stays excluded (TD-011).
 - `npm audit`: 0 known vulnerabilities at install time.
 
+## Added in Phase 2 (verified from installed packages, 2026-11-26)
+
+| Package | Version | License | Use |
+|---|---|---|---|
+| sqlalchemy (asyncio) | 2.1.9 | MIT | ORM and async engine |
+| alembic | 1.20.1 | MIT | migrations (tested on SQLite and PostgreSQL 16) |
+| aiosqlite | 0.22.1 | MIT | SQLite driver (WAL) |
+| psycopg + psycopg-binary | 3.3.9 | **LGPL-3.0-only** | PostgreSQL driver |
+| argon2-cffi | 25.1.0 | MIT | password hashing |
+| cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | Fernet encryption of API keys |
+| marked | 14.0.0 | MIT | Markdown to HTML (always sanitized by DOMPurify, now in use) |
+
+- **psycopg is LGPL-3.0** (weak copyleft). It is used unmodified as a dynamically-installed package dependency, which the project's licensing rule prefers over copying; nothing from it is copied or modified. Recorded earlier in TD-006.
+- `npm audit`: 0 vulnerabilities. A Python vulnerability scanner (`pip-audit`) is not installed here; Python advisories were **not** scanned.
+- Ollama (MIT) is an optional external program, not a dependency.
+

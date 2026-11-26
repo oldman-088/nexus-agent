@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { chromium } from "@playwright/test";
 import { ROOT, TestBridge, freePort } from "./bridge";
-import { expect, installUserscript, MOCK, openApp, test, waitForTab } from "./fixtures";
+import { expect, installUserscript, MOCK, openApp, startPair, test, waitForTab } from "./fixtures";
 
 const SHOTS = join(ROOT, "docs", "screenshots");
 mkdirSync(SHOTS, { recursive: true });
@@ -61,7 +61,8 @@ for (const { language, theme } of CASES) {
 test("wizard and live panel: accessible in Arabic (RTL) and English (LTR)", async () => {
   const cdpPort = await freePort();
   const browser = await chromium.launch({ args: [`--remote-debugging-port=${cdpPort}`] });
-  const bridge = await new TestBridge().start({ env: { NEXUS_CDP_URL: `http://127.0.0.1:${cdpPort}` } });
+  const pair = await startPair({ env: { NEXUS_CDP_URL: `http://127.0.0.1:${cdpPort}` } });
+  const bridge = pair.bridge;
   try {
     for (const language of ["ar", "en"] as const) {
       const context = await browser.newContext({ viewport: { width: 1360, height: 1000 } });
@@ -91,7 +92,7 @@ test("wizard and live panel: accessible in Arabic (RTL) and English (LTR)", asyn
       }
     }
   } finally {
-    await bridge.stop();
+    await pair.stop();
     await browser.close();
   }
 });
@@ -121,12 +122,20 @@ test("keyboard: skip link, command palette (Ctrl+K), Escape closes dialogs", asy
   await expect(palette).toBeHidden();
 });
 
-test("the app stays usable without a token and explains how to get one", async ({ context }) => {
-  const app = await context.newPage();
-  await app.addInitScript(() => localStorage.setItem("nexus.preferences", JSON.stringify({ state: { language: "en", theme: "dark" }, version: 0 })));
-  await app.goto("http://127.0.0.1:4173/#/connections");
+test("without a bridge token the app explains how to get one (signed in)", async ({ context, bridge }) => {
+  const app = await openApp(context, bridge, { language: "en", bridgeToken: false });
   await expect(app.getByText("Connect this page to the local bridge")).toBeVisible();
   await expect(app.getByTestId("start-wizard")).toBeDisabled();
-  await expect(app.getByRole("button", { name: "Set up" })).toBeDisabled(); // local model: not available yet
+  await expect(app.getByRole("button", { name: "Set up" })).toBeDisabled(); // local model card: not available yet
   await axe(app, "token gate");
+});
+
+test("first-run and login screens are accessible in Arabic and English", async ({ context, bridge }) => {
+  for (const language of ["ar", "en"] as const) {
+    const app = await openApp(context, bridge, { language, route: "/", signedIn: false });
+    await expect(app.getByTestId("setup-form")).toBeVisible();
+    await axe(app, `setup ${language}`);
+    await app.screenshot({ path: join(SHOTS, `setup-${language}.png`) });
+    await app.close();
+  }
 });

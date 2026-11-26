@@ -21,7 +21,8 @@
     "dev:mock": "npm start -w integrations/mock-provider",
     "desktop": "npm run build && npm run start -w apps/desktop",
     "check": "bash scripts/check.sh",
-    "bridge:token": "node scripts/bridge-token.mjs"
+    "bridge:token": "node scripts/bridge-token.mjs",
+    "dev:backend": "uv run python -m app"
   },
   "engines": {
     "node": ">=22"

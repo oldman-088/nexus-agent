@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from fastapi import APIRouter, BackgroundTasks, Request
+from pydantic import BaseModel, Field
+
+from app.connections.base import ConnectionFailure
+from app.connections.bridge_client import BridgeUnavailable
+from app.connections.ollama import DEFAULT_URL, OllamaConnection
+from app.core.rbac import require
+from app.services import connections as svc
+from app.services.errors import AppError
+
+from .deps import Ctx, Session
+
+router = APIRouter(prefix="/connections", tags=["connections"])
+
+
+class ApiSettingBody(BaseModel):
+    enabled: bool
+
+
+class PullBody(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    base_url: str = DEFAULT_URL
+
+
+@router.get("")
+async def list_connections(ctx: Ctx, session: Session) -> dict[str, Any]:
+    return {
+        "connections": [svc.public_view(r) for r in await svc.list_connections(session, ctx)],
+        "api_enabled": await svc.api_enabled(session, ctx.organization_id),
+    }
+
+
+@router.post("", status_code=201)
+async def create(body: svc.ConnectionBody, ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
+    c = request.app.state.c
+    return svc.public_view(await svc.create_connection(session, ctx, body, c.bridge, c.secrets))
+
+
+@router.patch("/{connection_id}")
+async def patch(
+    connection_id: str, body: svc.ConnectionPatch, ctx: Ctx, session: Session, request: Request
+) -> dict[str, Any]:
+    return svc.public_view(await svc.update_connection(session, ctx, connection_id, body, request.app.state.c.secrets))
+
+
+@router.delete("/{connection_id}", status_code=204)
+async def delete(connection_id: str, ctx: Ctx, session: Session) -> None:
+    await svc.delete_connection(session, ctx, connection_id)
+
+
+@router.get("/{connection_id}/status")
+async def status(connection_id: str, ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
+    """Live capabilities and health of one connection (honest: unknown stays unknown)."""
+    require(ctx, "connections:read")
+    row = await svc.get_connection(session, ctx, connection_id)
+    try:
+        conn = await request.app.state.c.factory.build(session, row)
+        health = await asyncio.wait_for(conn.health(), 8)
+        caps = await asyncio.wait_for(conn.capabilities(), 8)
+        return {"health": health.model_dump(), "capabilities": caps.model_dump()}
+    except ConnectionFailure as exc:
+        return {
+            "health": {
+                "state": "not_configured" if exc.code in ("api_disabled", "no_credential") else "unavailable",
+                "detail": exc.code,
+                "queue": None,
+            },
+            "capabilities": None,
+        }
+    except TimeoutError:
+        return {"health": {"state": "unavailable", "detail": "timeout", "queue": None}, "capabilities": None}
+
+
+@router.put("/settings/api")
+async def set_api(body: ApiSettingBody, ctx: Ctx, session: Session) -> dict[str, bool]:
+    await svc.set_api_enabled(session, ctx, body.enabled)
+    return {"api_enabled": body.enabled}
+
+
+@router.get("/bridge/tabs")
+async def bridge_tabs(ctx: Ctx, request: Request) -> dict[str, Any]:
+    """Tabs the local bridge currently knows (used by the browser-connection wizard)."""
+    require(ctx, "connections:read")
+    bridge = request.app.state.c.bridge
+    try:
+        return {"available": True, "tabs": await bridge.tabs()}
+    except BridgeUnavailable:
+        return {"available": False, "tabs": []}
+
+
+@router.get("/local/models")
+async def local_models(ctx: Ctx, base_url: str = DEFAULT_URL) -> dict[str, Any]:
+    require(ctx, "connections:read")
+    if not base_url.startswith(("http://", "https://")):
+        raise AppError("invalid_url", "The address must be http(s).", 422)
+    try:
+        return {"available": True, "models": await OllamaConnection("probe", "", base_url).list_models()}
+    except ConnectionFailure:
+        return {"available": False, "models": []}
+
+
+@router.post("/local/pull", status_code=202)
+async def pull(body: PullBody, ctx: Ctx, tasks: BackgroundTasks) -> dict[str, str]:
+    require(ctx, "connections:write")
+    if not body.base_url.startswith(("http://", "https://")):
+        raise AppError("invalid_url", "The address must be http(s).", 422)
+    conn = OllamaConnection("pull", body.name, body.base_url)
+
+    async def run() -> None:
+        try:
+            await conn.pull_model(body.name)
+        except ConnectionFailure:
+            return
+
+    tasks.add_task(run)
+    return {"status": "started"}

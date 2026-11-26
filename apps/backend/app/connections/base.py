@@ -1,0 +1,154 @@
+"""The single interface for every AI connection (spec 4.4)."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any, Literal, Protocol, runtime_checkable
+
+from pydantic import BaseModel, Field
+
+Support = Literal["supported", "partial", "unsupported", "not_verified"]
+ConnectionKind = Literal["browser_session", "local", "api", "mcp", "cli", "custom"]
+
+
+class ConnectionCapabilities(BaseModel):
+    streaming: Support
+    native_tool_calling: Support
+    structured_output: Support
+    multimodal_input: Support
+    usage_reporting: Support
+    agent_mode: Support
+    max_concurrency: int
+    max_prompt_chars: int
+
+
+class ToolSpec(BaseModel):
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+
+
+class ToolCall(BaseModel):
+    id: str
+    name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class ChatMessage(BaseModel):
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str = ""
+    tool_calls: list[ToolCall] | None = None
+    tool_call_id: str | None = None
+    name: str | None = None
+
+
+class GenerationRequest(BaseModel):
+    messages: list[ChatMessage]
+    tools: list[ToolSpec] = Field(default_factory=list)
+    max_tokens: int | None = None
+    timeout_s: float = 180.0
+    idempotency_key: str | None = None
+    model: str | None = None
+
+
+class GenerationResult(BaseModel):
+    content: str = ""
+    tool_calls: list[ToolCall] = Field(default_factory=list)
+    usage: dict[str, int] | None = None  # None when the provider reports nothing (never invented)
+    duration_ms: int = 0
+    model: str | None = None
+
+
+class GenerationChunk(BaseModel):
+    text: str = ""
+    result: GenerationResult | None = None  # set on the last chunk
+
+
+class ConnectionHealth(BaseModel):
+    state: Literal["ok", "busy", "waiting_for_user", "degraded", "unavailable", "not_configured"]
+    detail: str = ""
+    queue: int | None = None
+
+
+class ConnectionFailure(Exception):
+    """A connection could not produce an answer. ``uncertain`` means the prompt may have been delivered."""
+
+    def __init__(self, code: str, message: str, *, retryable: bool = False, uncertain: bool = False) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.retryable = retryable
+        self.uncertain = uncertain
+
+
+AgentCommandName = Literal[
+    "new_session",
+    "submit",
+    "keep_working",
+    "stop",
+    "read_last_reply",
+    "selector_test",
+    "select_repo",
+    "create_pr",
+    "close_feedback",
+]
+AgentPageState = Literal[
+    "ready", "generating", "idle", "keep_working_visible", "tool_call_limit", "pr_ready", "needs_human", "offline"
+]
+
+
+class AgentCommand(BaseModel):
+    name: AgentCommandName
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentCommandResult(BaseModel):
+    ok: bool
+    data: dict[str, Any] | None = None
+    error: dict[str, str] | None = None
+
+
+# Called by a connection while it waits: ("queued", position) | ("waiting_for_user", reason) | ("resumed", None)
+StateHint = Callable[[str, Any], Awaitable[None]]
+
+
+@runtime_checkable
+class ModelConnection(Protocol):
+    id: str
+    kind: ConnectionKind
+
+    async def capabilities(self) -> ConnectionCapabilities: ...
+    async def generate(self, request: GenerationRequest) -> GenerationResult: ...
+    def stream(self, request: GenerationRequest) -> AsyncIterator[GenerationChunk]: ...
+    async def health(self) -> ConnectionHealth: ...
+
+
+@runtime_checkable
+class AgentModeConnection(ModelConnection, Protocol):
+    async def command(self, cmd: AgentCommand) -> AgentCommandResult: ...
+    async def agent_state(self) -> AgentPageState: ...
+
+
+async def collect(stream: AsyncIterator[GenerationChunk]) -> GenerationResult:
+    """Default ``generate``: drain ``stream`` and return its final result."""
+    text: list[str] = []
+    result: GenerationResult | None = None
+    async for chunk in stream:
+        if chunk.text:
+            text.append(chunk.text)
+        if chunk.result is not None:
+            result = chunk.result
+    if result is None:
+        return GenerationResult(content="".join(text))
+    if not result.content:
+        result = result.model_copy(update={"content": "".join(text)})
+    return result
+
+
+def flatten_messages(messages: list[ChatMessage]) -> str:
+    """One text prompt for connections that have a single message box (browser sessions)."""
+    parts: list[str] = []
+    for m in messages:
+        label = {"system": "System", "user": "User", "assistant": "Assistant", "tool": "Tool result"}[m.role]
+        parts.append(f"{label}:\n{m.content}")
+    return "\n\n".join(parts)

@@ -1,0 +1,117 @@
+"""Authenticated HTTP client for the Local Browser Bridge (loopback only)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from typing import Any, cast
+from urllib.parse import urlparse
+
+import httpx
+
+from app.core.config import Settings
+
+
+class BridgeUnavailable(Exception):
+    pass
+
+
+class BridgeClient:
+    def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
+        host = urlparse(settings.bridge_url).hostname
+        if host not in ("127.0.0.1", "localhost"):
+            raise ValueError("The bridge must be on a loopback address.")
+        self._settings = settings
+        self._client = client or httpx.AsyncClient(base_url=settings.bridge_url, timeout=httpx.Timeout(10.0, read=None))
+
+    def _token(self) -> str:
+        if self._settings.bridge_token:
+            return self._settings.bridge_token
+        try:
+            return (self._settings.bridge_state_dir / "api-token").read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise BridgeUnavailable("The bridge API token is not available. Start the bridge once.") from exc
+
+    @property
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._token()}"}
+
+    async def _json(self, method: str, path: str, body: Any = None, wait_s: float | None = None) -> dict[str, Any]:
+        try:
+            resp = await self._client.request(method, path, headers=self._headers, json=body, timeout=wait_s or 10.0)
+        except httpx.HTTPError as exc:
+            raise BridgeUnavailable("The bridge is not reachable.") from exc
+        data = resp.json() if resp.content else {}
+        if resp.status_code >= 400:
+            detail = data.get("detail") if isinstance(data, dict) else None
+            code = detail.get("code") if isinstance(detail, dict) else "bridge_error"
+            raise BridgeError(
+                resp.status_code, str(code), str((detail or {}).get("message", "")) if isinstance(detail, dict) else ""
+            )
+        return cast("dict[str, Any]", data)
+
+    async def healthy(self) -> bool:
+        try:
+            return (await self._client.get("/health", timeout=3.0)).status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    async def tabs(self) -> list[dict[str, Any]]:
+        return list((await self._json("GET", "/v1/tabs")).get("tabs", []))
+
+    async def tab(self, tab_id: str) -> dict[str, Any]:
+        return await self._json("GET", f"/v1/tabs/{tab_id}")
+
+    async def adapter(self, adapter_id: str) -> dict[str, Any]:
+        return await self._json("GET", f"/v1/adapters/{adapter_id}")
+
+    async def submit(
+        self, tab_id: str, text: str, idempotency_key: str, timeout_ms: int | None = None
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"tab_id": tab_id, "text": text, "idempotency_key": idempotency_key}
+        if timeout_ms:
+            body["timeout_ms"] = timeout_ms
+        return await self._json("POST", "/v1/requests", body)
+
+    async def command(self, tab_id: str, name: str, args: dict[str, Any], wait: bool = True) -> dict[str, Any]:
+        suffix = "?wait=true" if wait else ""
+        return await self._json(
+            "POST", f"/v1/tabs/{tab_id}/commands{suffix}", {"name": name, "args": args}, wait_s=130.0
+        )
+
+    async def get_request(self, request_id: str) -> dict[str, Any]:
+        return await self._json("GET", f"/v1/requests/{request_id}")
+
+    async def cancel(self, request_id: str) -> None:
+        try:
+            await self._json("POST", f"/v1/requests/{request_id}/cancel")
+        except (BridgeError, BridgeUnavailable):
+            return
+
+    async def stream(self, request_id: str) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """Yields ("delta", {offset,text}) and finally ("final", normalized_response)."""
+        try:
+            async with self._client.stream("GET", f"/v1/requests/{request_id}/stream", headers=self._headers) as resp:
+                if resp.status_code >= 400:
+                    raise BridgeError(resp.status_code, "stream_failed", "")
+                event = ""
+                async for line in resp.aiter_lines():
+                    if line.startswith("event:"):
+                        event = line[6:].strip()
+                    elif line.startswith("data:") and event:
+                        yield event, json.loads(line[5:].strip())
+                        if event == "final":
+                            return
+        except httpx.HTTPError as exc:
+            raise BridgeUnavailable("The bridge connection was lost.") from exc
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+
+class BridgeError(Exception):
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(f"{status} {code}: {message}")
+        self.status = status
+        self.code = code
+        self.message = message

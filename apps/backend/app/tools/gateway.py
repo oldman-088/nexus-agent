@@ -1,0 +1,52 @@
+"""Tool Gateway: allow-list, JSON Schema validation, approval flag, execution. Audit is done by the caller."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from jsonschema import Draft7Validator
+
+from .registry import BUILTIN_TOOLS, ToolContext, ToolDef, ToolError
+
+
+@dataclass(frozen=True)
+class PreparedCall:
+    tool: ToolDef
+    input: dict[str, Any]
+    config: dict[str, Any]
+    requires_approval: bool
+
+
+class ToolGateway:
+    def __init__(self, tools: tuple[ToolDef, ...] = BUILTIN_TOOLS) -> None:
+        self._tools = {t.name: t for t in tools}
+        self._validators = {t.name: Draft7Validator(t.input_schema) for t in tools}
+
+    def all(self) -> list[ToolDef]:
+        return list(self._tools.values())
+
+    def get(self, name: str) -> ToolDef | None:
+        return self._tools.get(name)
+
+    def prepare(
+        self, *, allowed: list[str], tool_config: dict[str, Any], approval_tools: list[str], name: str, arguments: Any
+    ) -> PreparedCall:
+        """Check everything that can be checked before running. Raises ToolError."""
+        tool = self._tools.get(name)
+        if tool is None:
+            raise ToolError("unknown_tool", f"There is no tool named {name!r}.")
+        if name not in allowed:
+            raise ToolError("not_allowed", f"This agent is not allowed to use {name!r}.")
+        if not isinstance(arguments, dict):
+            raise ToolError("invalid_input", "Tool input must be a JSON object.")
+        errors = sorted(self._validators[name].iter_errors(arguments), key=lambda e: list(e.path))
+        if errors:
+            where = "/".join(str(p) for p in errors[0].path) or "input"
+            raise ToolError("invalid_input", f"{where}: {errors[0].message}")
+        return PreparedCall(
+            tool, arguments, dict(tool_config.get(name, {})), tool.requires_approval or name in approval_tools
+        )
+
+    async def execute(self, call: PreparedCall) -> dict[str, Any]:
+        return await call.tool.handler(call.input, ToolContext(config=call.config))

@@ -43,6 +43,15 @@ export default tseslint.config(
     },
   },
   {
+    files: ["apps/web/src/features/agents/avatarColors.ts"],
+    rules: { "nexus/no-hardcoded-color": "off" },
+  },
+  {
+    // The one component allowed to inject HTML: it only receives output of lib/sanitize.ts (DOMPurify).
+    files: ["apps/web/src/components/ui/Markdown.tsx"],
+    rules: { "no-restricted-syntax": "off" },
+  },
+  {
     // The userscript panel lives in a shadow root on third-party pages: it keeps its own small
     // stylesheet (no tokens), but must still be direction-safe. The mock site is a test fixture.
     files: ["integrations/userscript/src/**/*.ts"],

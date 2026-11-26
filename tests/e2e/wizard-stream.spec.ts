@@ -59,7 +59,7 @@ test("pair a tab through the wizard and stream a reply", async ({ context, bridg
 
   await expect(wizard).toHaveAttribute("data-step", "save");
   await wizard.getByTestId("wizard-save").click();
-  await expect(app.getByTestId("saved-connection")).toContainText("mock in browser");
+  await expect(app.getByTestId("platform-connection")).toContainText("mock in browser");
   await expect(app.getByTestId("tab-row")).toHaveAttribute("data-state", "READY");
 });
 

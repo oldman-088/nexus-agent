@@ -14,7 +14,8 @@ export function ApprovalsPage() {
   const decided = useApprovals("approved");
   const rejected = useApprovals("rejected");
   const agents = useAgents();
-  const nameOf = (id: string): string => agents.data?.find((a) => a.id === id)?.name ?? id;
+  // workflow approvals belong to a run, not to an agent
+  const nameOf = (id: string): string => (id ? (agents.data?.find((a) => a.id === id)?.name ?? id) : t("runs.workflowRun"));
   const history = [...(decided.data ?? []), ...(rejected.data ?? [])].sort((a, b) => (b.decided_at ?? 0) - (a.decided_at ?? 0)).slice(0, 20);
 
   return (

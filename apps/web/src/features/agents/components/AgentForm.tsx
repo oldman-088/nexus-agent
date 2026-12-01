@@ -10,6 +10,7 @@ import { ApiError } from "../../backend/api/client";
 import type { Agent, AgentSpec } from "../../backend/api/schemas";
 import { DEFAULT_AVATAR } from "../avatarColors";
 import { PlatformField } from "./PlatformField";
+import { RuntimeField } from "./RuntimeField";
 import { ToolsField } from "./ToolsField";
 
 export const BLANK_SPEC: AgentSpec = {
@@ -104,6 +105,7 @@ export function AgentForm({ agent }: { agent?: Agent }) {
               )}
             </Field>
           ) : null}
+          <RuntimeField spec={spec} onChange={setSpec} />
           {selected?.kind === "browser_session" ? <p className="text-sm text-nx-muted md:col-span-2">{t("agents.browserNote")}</p> : null}
         </CardBody>
       </Card>

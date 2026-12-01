@@ -198,3 +198,13 @@ Pinned exactly in `integrations/browser-bridge/pyproject.toml`; `uv.lock` is com
 | types-croniter (dev) | 6.2.4.20261122 | Apache-2.0 | typing |
 
 Transitive dependencies of `mcp` were not individually re-audited here, and Python advisories are still not scanned.
+
+## Added in Phase 7 (2026-12-01)
+
+| Package | Version | License | Use |
+|---|---|---|---|
+| autogen-agentchat, autogen-core (isolated environment) | 0.7.5 | MIT (code) | optional runtime |
+| opentelemetry-sdk, opentelemetry-exporter-otlp-proto-http (extra `otel`) | 1.45.3 | Apache-2.0 | optional export |
+| nginx (container image) | 1.29-alpine | BSD-2-Clause | compose web server |
+
+Vulnerability scans on this date: `npm audit` 0 (the `cross-spawn` advisory is fixed at 7.1.2); `pip-audit` on the locked packages and on the adapter environment: no known vulnerabilities. Container images were not scanned.

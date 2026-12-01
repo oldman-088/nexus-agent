@@ -49,6 +49,7 @@ class NodeServices:
     gateway: ToolGateway
     build_connection: BuildConnection
     start_mission: StartMission
+    cancel_mission: Callable[[str], Awaitable[None]]
     step_timeout_s: float = 180.0
     poll_s: float = 0.5
     sandbox: SandboxManager | None = None

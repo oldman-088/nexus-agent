@@ -70,3 +70,33 @@ If Ollama is not running, the connection shows *Unavailable*; NEXUS does not pre
 
 With a real model connection the same flow works, but the plan, code and verdicts are only as good as that model's JSON; nothing is run, so review diffs yourself.
 
+
+## Backup and restore
+
+```bash
+cd apps/backend
+uv run python -m app.backup create  ~/nexus-backup.tar.gz   # safe while running (SQLite)
+uv run python -m app.backup restore ~/nexus-backup.tar.gz   # only into an empty state folder
+```
+The archive contains the key that decrypts stored credentials: protect it like a password. With PostgreSQL use
+`pg_dump` and copy the state folder. The bridge's pairing state is not included (pair again).
+
+## Optional AutoGen runtime
+
+```bash
+bash scripts/install-adapter.sh autogen    # its own virtual environment in workers/adapters/autogen/.venv
+```
+Restart the backend; the agent form then offers the runtime. It has no tools, pause or resume. NEXUS runs without it.
+
+## Optional OpenTelemetry export
+
+```bash
+uv sync --all-packages --extra otel
+NEXUS_OTLP_ENDPOINT=http://127.0.0.1:4318/v1/traces ...   # your collector's OTLP/HTTP traces URL
+```
+Note that the backend itself uses port 4318 by default; give the collector or the backend another port.
+Spans carry ids, names, states and durations only.
+
+## Rate limit
+
+`NEXUS_RATE_LIMIT` (requests per minute per session, default 3000; 0 disables).

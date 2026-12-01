@@ -14,6 +14,7 @@ from app.core.ids import new_id
 from app.core.rbac import AuthContext, require
 from app.db.models import Agent, AgentVersion, KnowledgeBase, McpServer, ProviderConnection
 from app.mcp.service import tool_name
+from app.runtimes.adapters import autogen
 from app.tools.gateway import ToolGateway
 
 from .audit import audit
@@ -42,7 +43,7 @@ class AgentSpec(BaseModel):
     role: str = Field(default="", max_length=500)
     goal: str = Field(default="", max_length=1000)
     instructions: str = Field(default="", max_length=20_000)
-    runtime: Literal["native"] = "native"
+    runtime: Literal["native", "autogen"] = "native"
     connection_id: str | None = None
     model_settings: ModelSettings = Field(default_factory=ModelSettings)
     tools: list[str] = Field(default_factory=list)
@@ -80,6 +81,11 @@ async def _check_refs(session: AsyncSession, org: str, spec: AgentSpec, gateway:
             raise AppError("unknown_knowledge_base", "Unknown knowledge base.", 422)
     if unknown:
         raise AppError("unknown_tool", f"Unknown tool: {unknown[0]}", 422)
+    if spec.runtime == "autogen":
+        if not autogen.installed():
+            raise AppError("runtime_not_installed", "The AutoGen adapter is not installed.", 422)
+        if spec.tools:
+            raise AppError("runtime_no_tools", "The AutoGen adapter does not support tools.", 422)
     if any(t not in spec.tools for t in spec.approval_tools):
         raise AppError("invalid_approval_tool", "approval_tools must be a subset of tools.", 422)
     if spec.connection_id:

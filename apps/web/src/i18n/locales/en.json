@@ -544,7 +544,13 @@
     "blockedTerms": "Blocked terms (one per line)",
     "blockedTermsHint": "A run stops if a request or answer contains one. Answers are then not streamed.",
     "summarize": "Summarize history beyond (characters)",
-    "summarizeHint": "Empty turns it off. It uses one extra model call."
+    "summarizeHint": "Empty turns it off. It uses one extra model call.",
+    "runtime": "Runtime",
+    "autogenHint": "An AutoGen writer and critic. No tools, pause or resume.",
+    "runtimes": {
+      "native": "Built-in",
+      "autogen": "AutoGen (writer and critic)"
+    }
   },
   "chat": {
     "title": "Chat",
@@ -1427,5 +1433,36 @@
     },
     "open_one": "Notifications: {{count}} unread",
     "open_other": "Notifications: {{count}} unread"
+  },
+  "tour": {
+    "invite": "New here? Take a two-minute tour.",
+    "start": "Start the tour",
+    "dismiss": "Not now",
+    "again": "Show the tour",
+    "open": "Open this screen",
+    "finish": "Finish",
+    "progress": "Step {{n}} of {{total}}",
+    "steps": {
+      "connect": {
+        "title": "Connect a model",
+        "text": "Use a browser tab you are signed in to, a local model, or an API you enable yourself."
+      },
+      "agent": {
+        "title": "Create an agent",
+        "text": "Give it a role, a connection and only the tools it needs."
+      },
+      "chat": {
+        "title": "Talk to it",
+        "text": "Replies stream in. Every step is recorded on the run timeline."
+      },
+      "team": {
+        "title": "Work as a team",
+        "text": "A manager plans, workers build, a reviewer checks, and you approve every merge."
+      },
+      "safety": {
+        "title": "You stay in charge",
+        "text": "Sensitive actions wait for your approval, and the emergency stop halts everything."
+      }
+    }
   }
 }

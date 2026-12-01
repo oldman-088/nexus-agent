@@ -32,6 +32,7 @@ from app.connections.bridge_client import BridgeClient
 from app.connections.factory import ConnectionFactory
 from app.core.config import Settings
 from app.core.crypto import SecretBox
+from app.core.ratelimit import RateLimiter
 from app.core.rbac import AuthContext, Forbidden
 from app.db import models
 from app.db.base import Database
@@ -50,7 +51,9 @@ from app.services.approvals import ApprovalHub
 from app.services.auth import seed_rbac
 from app.services.errors import AppError
 from app.services.missions import MissionBody, create_mission
+from app.services.missions import cancel_mission as cancel_stored_mission
 from app.services.workers import WorkerPool
+from app.telemetry import setup as setup_telemetry
 from app.tools.gateway import ToolGateway
 from app.tools.registry import ToolDef
 from app.workflows.engine import WorkflowEngine, open_checkpointer
@@ -151,12 +154,22 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         async with db.session() as s:
             return (await create_mission(s, ctx, body, engine, repos_dir)).id
 
+    async def cancel_mission(mission_id: str) -> None:
+        async with db.session() as s:
+            mission = await s.get(models.Mission, mission_id)
+            if mission is None or mission.status in ("completed", "failed", "cancelled"):
+                return
+            ctx = AuthContext(mission.created_by or "", mission.organization_id, "owner", "")
+            with contextlib.suppress(AppError):  # it finished in the meantime
+                await cancel_stored_mission(s, ctx, mission_id, engine)
+
     workflows = WorkflowEngine(
         NodeServices(
             db=db,
             gateway=gateway,
             build_connection=build,
             start_mission=start_mission,
+            cancel_mission=cancel_mission,
             step_timeout_s=settings.step_timeout_s,
             sandbox=sandbox,
             extra_tools=extra_tools,
@@ -264,6 +277,9 @@ def create_app(
         async with container.db.session() as s:
             await seed_rbac(s)  # new permissions reach existing installations too
             await s.commit()
+        telemetry = setup_telemetry(settings.otlp_endpoint) if settings.otlp_endpoint else None
+        if telemetry:
+            container.bus.listeners.append(telemetry[0])
         async with open_checkpointer(settings.db_url) as checkpointer:
             container.workflows.checkpointer = checkpointer
             if start_workers:
@@ -287,9 +303,26 @@ def create_app(
                 await container.sandbox.shutdown()
                 await container.bridge.aclose()
                 await container.db.dispose()
+                if telemetry:
+                    telemetry[1]()
 
     app = FastAPI(title="NEXUS backend", version="0.2.0", lifespan=lifespan)
     app.state.c = container
+    limiter = RateLimiter(settings.rate_limit_per_minute)
+
+    @app.middleware("http")
+    async def _rate_limit(request: Request, call_next: Any) -> Any:
+        if request.method != "OPTIONS" and request.url.path != "/api/v1/health":
+            client = request.client.host if request.client else "-"
+            wait = limiter.allow(limiter.key(client, request.headers.get("authorization")))
+            if wait:
+                return JSONResponse(
+                    status_code=429,
+                    headers={"Retry-After": str(int(wait))},
+                    content={"detail": {"code": "rate_limited", "message": "Too many requests. Slow down."}},
+                )
+        return await call_next(request)
+
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.add_middleware(
         CORSMiddleware,

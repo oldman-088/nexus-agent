@@ -189,3 +189,12 @@ Format: context → options → decision → consequences. Decisions fixed by SP
 
 ## TD-043 Scheduler
 - A one-second in-process loop over database state. A due schedule is claimed with a conditional update; attempts are rows, so retries and outcomes survive restarts. A run starts with the permissions of the schedule's creator. Occurrences missed while the application was off fire once.
+
+## TD-044 AutoGen as the first optional adapter (Phase 7)
+- Chosen for its small dependency set (autogen-agentchat/core 0.7.5, MIT code) and a model-client interface that can be implemented without credentials. It runs in its own virtual environment as a child process; every model call returns to NEXUS over JSON lines, so connections, limits, events and guardrails stay in the platform.
+- Declared unsupported: tools, pause, resume, checkpoints. The AutoGen project is in maintenance mode; treat the adapter as optional.
+
+## TD-045 Hardening choices
+- Rate limit: in-memory sliding window per session token hash (or address); health is exempt.
+- Backup: SQLite online backup plus key, repositories and sandbox files; restore refuses a non-empty folder.
+- Compose uses **host networking** so the loopback-only rule holds inside containers; the sandbox is unavailable there on purpose (no Docker socket).

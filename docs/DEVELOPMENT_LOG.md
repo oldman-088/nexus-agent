@@ -183,3 +183,21 @@ The first run on 2026-12-01 passed all tests but failed ruff lint, ruff format a
 **Not done / partial:** sqlite-vec/pgvector (TD-041); PDF/Office documents; real embedding model untested; MCP HTTP authentication; schedules for missions; per-agent traces, log table and run import (spec 8.3-G); Knowledge/Memory nodes without dedicated tests; kanban/org-map items were delivered earlier; earlier open items remain.
 
 **Next step:** Phase 7 — optional adapters, hardening and packaging.
+
+## Session 8 — 2026-12-01 — Phase 7 (optional adapter, hardening, packaging)
+
+**Environment:** unchanged; Docker Compose 2.40.3. Branch `phase7` (from `phase6`).
+
+**Delivered:** AutoGen adapter in an isolated environment, rate limit, backup/restore, two hot-query indexes (migration 0006), compose profile, optional OpenTelemetry export, first-run tour, security review checklist. Fixed two earlier items: cancelling a workflow now cancels its Team node's mission, and workflow approvals show a name. Updated `cross-spawn` to clear the npm advisory.
+
+**Verification (`bash scripts/check.sh`):** all 17 steps passed on 2026-12-01 in one run, with the AutoGen adapter installed: ruff, mypy strict (113 files), sandbox image, pytest **293**, adapter schema, event types, workflow validators, ESLint, typecheck, vitest (web 32, desktop 5, userscript 38), builds, i18n parity (1222 keys × ar/en/fa), migrations and checkpointer on SQLite and PostgreSQL 16, startup check, **43** Playwright tests.
+
+**Compose (manual):** the first image build failed on a PyPI download timeout inside the container; `UV_HTTP_TIMEOUT=180` was added and the build succeeded. `up --wait` gave healthy services, web 200, unauthenticated API 401, API calls on PostgreSQL, ports on 127.0.0.1 only; then removed. A workflow started in that smoke test was checked too early by the script, so workflows were verified separately against PostgreSQL 16: parallel/merge, approval and condition templates all completed.
+
+**Scans:** `npm audit` 0; `pip-audit` (locked packages and adapter environment) no known vulnerabilities; container images not scanned.
+
+**Decisions:** TD-044, TD-045. **Reused code:** none.
+
+**Not done:** CrewAI/Agno/CAMEL adapters; signed installers and auto-update (blocked); voice input; load testing; independent security review; earlier open items listed in `IMPLEMENTATION_STATUS.md`.
+
+**Next step:** none planned by the specification. Suggested: try a real model (Ollama) and real Tampermonkey, then close the open items.

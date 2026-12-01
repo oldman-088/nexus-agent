@@ -1,0 +1,41 @@
+# Production-style local deployment (Linux): web + backend + PostgreSQL, all on 127.0.0.1.
+#   POSTGRES_PASSWORD=... docker compose up -d --build        then open http://127.0.0.1:4173
+# Host networking keeps the rule that nothing listens on an external interface. The sandbox is NOT available in this
+# profile (the backend gets no Docker socket), and the browser bridge runs on the host.
+name: nexus
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_DB: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:${NEXUS_PG_PORT:-55432}:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "nexus"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  backend:
+    build: {context: ., dockerfile: infrastructure/docker/backend.Dockerfile}
+    network_mode: host
+    depends_on: {postgres: {condition: service_healthy}}
+    environment:
+      NEXUS_DATABASE_URL: postgresql+psycopg://nexus:${POSTGRES_PASSWORD}@127.0.0.1:${NEXUS_PG_PORT:-55432}/nexus
+      NEXUS_BACKEND_PORT: ${NEXUS_BACKEND_PORT:-4318}
+      NEXUS_APP_ORIGINS: http://127.0.0.1:4173,http://localhost:4173
+    volumes: ["state:/data"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  web:
+    build: {context: ., dockerfile: infrastructure/docker/web.Dockerfile}
+    network_mode: host
+    restart: unless-stopped
+volumes:
+  pgdata:
+  state:

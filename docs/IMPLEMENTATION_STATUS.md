@@ -46,4 +46,10 @@
 | Observability metrics | Partial | `app/analytics/` | `test_platform.py`, e2e | No per-agent traces, filterable log table or run-file import; time-waiting and queue depth cover browser waits and the chat queue |
 | Audit log viewer, notifications, agent middleware (guardrails, summarization) | Complete | `features/{audit,notifications}/`, `runtimes/native.py` | `test_platform.py`, e2e | Audit shows the latest 100 entries. Notifications are in-app only and shared by the organization |
 | Knowledge and Memory workflow nodes | Partial | `app/workflows/nodes.py` | — | Added; **not covered by a dedicated test** |
-| Optional adapters, hardening, packaging | Not started | — | — | Phase 7 |
+| Optional runtime adapters | Partial | `workers/adapters/autogen/`, `app/runtimes/adapters/` | `test_hardening.py` | **AutoGen only** (writer + critic; no tools, pause or resume), tested with a scripted model. CrewAI, Agno, CAMEL: not started. Not covered by a browser test |
+| Rate limiting, backup and restore, hot-query indexes, security review | Complete | `core/ratelimit.py`, `backup.py`, migration 0006, `docs/security/REVIEW.md` | `test_hardening.py` | Self-review, not an audit. Backup is SQLite only; the limit is per process; the performance pass is index checks, not load testing |
+| Production compose profile | Partial | `docker-compose.yml`, `infrastructure/docker/` | manual smoke test | Linux only. Smoke-tested by hand once (health, web, auth, API on PostgreSQL; loopback only). No sandbox, no TLS, no bridge inside; not part of `check.sh` |
+| OpenTelemetry export | Complete | `app/telemetry.py` | `test_hardening.py` (in-memory exporter) | Not tested against a real collector |
+| First-run onboarding tour | Complete | `features/onboarding/` | e2e `hardening.spec.ts` (ar/en, axe) | |
+| Signed installers (Windows, macOS, Linux), auto-update | Blocked | — | — | Needs signing certificates, those systems, a release server, and bundling the Python backend |
+| Voice input (optional) | Not started | — | — | No local speech-to-text available |

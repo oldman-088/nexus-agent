@@ -89,7 +89,16 @@ class WorkflowEngine:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+        await self._cancel_missions(run_id)
         await self._finish_cancel(run_id, reason)
+
+    async def _cancel_missions(self, run_id: str) -> None:
+        """Missions started by this run's Team nodes end with it."""
+        async with self.db.session() as s:
+            row = await s.get(WorkflowRun, run_id)
+        for record in (row.nodes if row else {}).values():
+            if record.get("mission_id"):
+                await self.services.cancel_mission(str(record["mission_id"]))
 
     async def cancel_org(self, organization_id: str) -> int:
         async with self.db.session() as s:

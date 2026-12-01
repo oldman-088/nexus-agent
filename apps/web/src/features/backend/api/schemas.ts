@@ -20,7 +20,7 @@ export const AgentSpecSchema = z.object({
   role: z.string(),
   goal: z.string(),
   instructions: z.string(),
-  runtime: z.literal("native"),
+  runtime: z.enum(["native", "autogen"]),
   connection_id: z.string().nullable(),
   model_settings: z.object({ model: z.string().nullable(), max_tokens: z.number().nullable() }),
   tools: z.array(z.string()),

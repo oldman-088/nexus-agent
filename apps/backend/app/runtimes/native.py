@@ -22,6 +22,7 @@ from app.core.ids import new_id
 from app.db.models import Agent, AgentVersion, Conversation, Message, Run
 from app.events.store import publish_ephemeral
 from app.memory.embeddings import normalise
+from app.runtimes.adapters import autogen
 
 from .base import RunHandle, RunSpec, RunState, RuntimeCapabilities, UnsupportedOperation
 from .context import DEFAULT_STATE, RunCtx, RunEnded, RuntimeDeps, tx
@@ -73,6 +74,9 @@ class NativeReActRuntime:
             run = await s.get(Run, run_id)
             if run is None or run.status != "paused":
                 raise UnsupportedOperation("resume: the run is not paused")
+            version = await s.get(AgentVersion, run.agent_version_id)
+            if version is not None and version.spec.get("runtime") == "autogen":
+                raise UnsupportedOperation("resume: the AutoGen adapter cannot resume a run")
             ctx = self._ctx_from(run, None, None)
             ctx.state = {**DEFAULT_STATE, **(run.state or {})}
             pending = ctx.state.get("pending") or {}
@@ -150,7 +154,12 @@ class NativeReActRuntime:
                 row.started_at = time.time()
 
         events = (
-            [("run.started", {}), ("agent.started", {"agent_name": agent.name, "runtime": self.name})] if first else []
+            [
+                ("run.started", {}),
+                ("agent.started", {"agent_name": agent.name, "runtime": ctx.spec.get("runtime", self.name)}),
+            ]
+            if first
+            else []
         )
         await tx(self.deps, ctx, status="running", events=events, extra=mark_started)
         return ctx
@@ -241,6 +250,9 @@ class NativeReActRuntime:
                 await self._fail(ctx, exc.code, exc.message)
                 return
         ctx.connection_kind = conn.kind
+        if ctx.spec.get("runtime") == "autogen":
+            await self._autogen(ctx, conn, limits)
+            return
 
         pending = ctx.state.get("pending") or {}
         while True:
@@ -314,6 +326,42 @@ class NativeReActRuntime:
             return
 
     # ------------------------------------------------------------------ pieces
+    async def _autogen(self, ctx: RunCtx, conn: ModelConnection, limits: dict[str, Any]) -> None:
+        """Optional AutoGen runtime: the framework runs in its own process; NEXUS performs every model call."""
+
+        async def model(_agent: str, messages: list[dict[str, str]]) -> str:
+            if ctx.state["step"] >= int(limits["max_steps"]):
+                await self._fail(ctx, "STEP_LIMIT", f"The agent reached its limit of {limits['max_steps']} steps.")
+            if ctx.active_s > float(limits["timeout_s"]):
+                await self._fail(ctx, "RUN_TIMEOUT", "The run used up its time limit.")
+            ctx.state["step"] += 1
+            _result, text, _id = await self._model_turn(
+                ctx,
+                conn,
+                [ChatMessage.model_validate(m) for m in messages],
+                [],
+                False,
+                float(limits["timeout_s"]),
+            )
+            return text
+
+        async def said(agent: str, content: str) -> None:
+            await self._guardrail(ctx, content, "answer")
+            payload = {"message_id": new_id("msg"), "content": f"[{agent}] {content}", "final": False}
+            await tx(self.deps, ctx, events=[("agent.message", payload)])
+
+        history = await self._history(ctx, conn, 40_000)
+        task = "\n\n".join(f"{m.role}: {m.content}" for m in history)
+        system = system_prompt(ctx.spec, [], False)
+        try:
+            answer = await autogen.converse(
+                task, system, max_messages=autogen.MAX_MESSAGES, model=model, on_message=said
+            )
+        except autogen.AdapterError as exc:
+            await self._fail(ctx, "ADAPTER_ERROR", str(exc))
+            return
+        await self._complete(ctx, new_id("msg"), answer)
+
     async def _caps(self, ctx: RunCtx, conn: ModelConnection) -> Any:
         try:
             return await conn.capabilities()

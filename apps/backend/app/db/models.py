@@ -235,7 +235,10 @@ class Message(Base):
 
 class Run(Base):
     __tablename__ = "runs"
-    __table_args__ = (Index("ix_runs_org_status", "organization_id", "status"),)
+    __table_args__ = (
+        Index("ix_runs_org_status", "organization_id", "status"),
+        Index("ix_runs_org_created", "organization_id", "created_at"),
+    )
     id: Mapped[str] = _id()
     organization_id: Mapped[str] = _org()
     # null for workflow runs: they are not one agent's run
@@ -265,6 +268,7 @@ class Event(Base):
     __table_args__ = (
         Index("ix_events_run_sequence", "run_id", "sequence"),
         Index("ix_events_org_id", "organization_id", "id"),
+        Index("ix_events_org_type_created", "organization_id", "event_type", "created_at"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     event_id: Mapped[str] = mapped_column(String(40), unique=True)

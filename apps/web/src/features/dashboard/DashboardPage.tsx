@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { ErrorState, LoadingRows } from "@/components/ui/States";
 import { formatNumber } from "@/lib/format";
+import { Onboarding } from "../onboarding/Tour";
 import { useDashboard } from "../backend/api/queries";
 
 function Kpi({ icon, label, value, to }: { icon: ReactNode; label: string; value: number; to: string }) {
@@ -39,6 +40,7 @@ export function DashboardPage() {
         <h1 className="text-2xl font-semibold">{t("dashboard.title")}</h1>
         <p className="mt-1 text-sm text-nx-muted">{t("dashboard.subtitle")}</p>
       </header>
+      <Onboarding />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi icon={<Bot className="size-5" />} label={t("dashboard.agents")} value={s.agents} to="/agents" />
         <Kpi icon={<Cable className="size-5" />} label={t("dashboard.connections")} value={s.connections} to="/connections" />

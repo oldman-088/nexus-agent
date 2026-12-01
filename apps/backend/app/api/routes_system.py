@@ -11,6 +11,7 @@ from app.core.rbac import AuthContext
 from app.db.models import Event, Tool
 from app.events.store import events_after, to_wire
 from app.mcp.service import tools_for
+from app.runtimes.adapters import autogen
 from app.services import auth as auth_service
 from app.services import runs as runs_svc
 from app.services.errors import AppError
@@ -45,6 +46,17 @@ async def health(request: Request) -> dict[str, Any]:
 @router.get("/dashboard")
 async def dashboard(ctx: Ctx, session: Session) -> dict[str, Any]:
     return await runs_svc.dashboard(session, ctx)
+
+
+@router.get("/system/runtimes")
+async def runtimes(ctx: Ctx, request: Request) -> dict[str, Any]:
+    native = await request.app.state.c.runtime.capabilities()
+    return {
+        "runtimes": [
+            {"name": "native", "installed": True, "capabilities": native.model_dump()},
+            {"name": "autogen", "installed": autogen.installed(), "capabilities": autogen.CAPABILITIES.model_dump()},
+        ]
+    }
 
 
 @router.get("/tools")

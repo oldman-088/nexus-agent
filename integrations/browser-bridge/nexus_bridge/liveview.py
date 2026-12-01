@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html
 import itertools
 import json
 import logging
@@ -19,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -160,8 +161,35 @@ class CdpSession:
             self._reader.cancel()
 
 
+def write_chrome_profile_name(pdir: Path, name: str | None) -> None:
+    """Write the profile's name into Chrome's own files, so the browser shows it (profile button, profile picker).
+
+    Chrome reads it from ``Local State`` (profile.info_cache) and ``Default/Preferences``. Cosmetic: never blocks a launch.
+    """
+    if not name:
+        return
+    try:
+        local_path = pdir / "Local State"
+        local = json.loads(local_path.read_text(encoding="utf-8")) if local_path.exists() else {}
+        entry = local.setdefault("profile", {}).setdefault("info_cache", {}).setdefault("Default", {})
+        entry["name"] = name
+        entry["is_using_default_name"] = False
+        local_path.write_text(json.dumps(local), encoding="utf-8")
+        prefs_dir = pdir / "Default"
+        prefs_dir.mkdir(parents=True, exist_ok=True)
+        prefs_path = prefs_dir / "Preferences"
+        prefs = json.loads(prefs_path.read_text(encoding="utf-8")) if prefs_path.exists() else {}
+        prefs.setdefault("profile", {})["name"] = name
+        prefs_path.write_text(json.dumps(prefs), encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        logging.getLogger(__name__).warning("Could not write the Chrome profile name for %s: %s", pdir, exc)
+
+
 class ManagedBrowser:
-    def __init__(self, cdp_url: str | None, chrome_path: str | None, cdp_port: int, profile_dir: Path) -> None:
+    def __init__(
+        self, cdp_url: str | None, chrome_path: str | None, cdp_port: int, profile_dir: Path, name: str | None = None
+    ) -> None:
+        self.name = name
         self.cdp_url = cdp_url.rstrip("/") if cdp_url else None
         self.chrome_path = chrome_path
         self.cdp_port = cdp_port
@@ -307,6 +335,7 @@ class ManagedBrowser:
         if chrome is None:
             return {"launched": False, "error": "chrome_not_found"}
         self.profile_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        write_chrome_profile_name(self.profile_dir, self.name)
         args = [
             chrome,
             f"--remote-debugging-port={self.cdp_port}",
@@ -317,6 +346,10 @@ class ManagedBrowser:
         ]
         if url:
             args.append(url)
+        elif self.name:
+            # The window title follows the active page, so a start page titled with the profile's name labels the window.
+            page = f"<title>{html.escape(self.name)}</title><body style='font:24px sans-serif;padding:2em'>{html.escape(self.name)}"
+            args.append("data:text/html;charset=utf-8," + quote(page))
         self.process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603, ASYNC220 - non-blocking spawn
         self.cdp_url = f"http://127.0.0.1:{self.cdp_port}"
         for _ in range(40):

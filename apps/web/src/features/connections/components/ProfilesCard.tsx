@@ -19,6 +19,7 @@ import {
 } from "@/features/bridge/api/queries";
 
 export const GUARD_DEFAULT_URL = "https://arena.ai";
+export const START_URL = "https://arena.ai/agent";
 export const TAMPERMONKEY_STORE_URL = "https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo";
 
 /** One Chrome profile per agent: its own sign-ins, its own userscript, its own tabs. */
@@ -46,6 +47,17 @@ export function ProfilesCard() {
         onError: (e) => toast("danger", e.message),
       },
     );
+
+  const openAll = async () => {
+    const targets = (profiles.data?.profiles ?? []).filter((p) => !p.running);
+    if (targets.length === 0) {
+      toast("info", t("profiles.allRunning"));
+      return;
+    }
+    const results = await Promise.allSettled(targets.map((p) => launch.mutateAsync({ id: p.id, url: START_URL })));
+    const failed = results.filter((r) => r.status === "rejected" || (r.status === "fulfilled" && r.value.error)).length;
+    toast(failed ? "danger" : "success", failed ? t("profiles.openAllFailed", { count: failed }) : t("profiles.openedAll", { count: targets.length }));
+  };
 
   const submit = () => {
     const value = name.trim();
@@ -82,6 +94,15 @@ export function ProfilesCard() {
           <Button type="submit" variant="primary" disabled={!name.trim() || create.isPending} data-testid="profile-create">
             <Plus className="size-4" aria-hidden="true" />
             {t("profiles.create")}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => void openAll()}
+            disabled={launch.isPending || !profiles.data || profiles.data.profiles.length === 0}
+            data-testid="profile-open-all"
+          >
+            <Rocket className="size-4" aria-hidden="true" />
+            {t("profiles.openAll")}
           </Button>
         </form>
 
@@ -130,7 +151,7 @@ export function ProfilesCard() {
                     />
                     {t("profiles.guard")}
                   </label>
-                  <Button size="sm" variant="primary" onClick={() => open(p.id, null)} disabled={launch.isPending}>
+                  <Button size="sm" variant="primary" onClick={() => open(p.id, p.running ? null : START_URL)} disabled={launch.isPending}>
                     <Rocket className="size-3.5" aria-hidden="true" />
                     {p.running ? t("profiles.newWindow") : t("profiles.open")}
                   </Button>

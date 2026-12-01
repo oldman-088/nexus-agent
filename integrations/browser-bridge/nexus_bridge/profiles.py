@@ -106,7 +106,7 @@ class BrowserPool:
     def _make(self, rec: ProfileRecord) -> ManagedBrowser:
         # The debugging URL is known up front, so a Chrome that survived a bridge restart is found again.
         return ManagedBrowser(
-            f"http://127.0.0.1:{rec.port}", self.chrome_path, rec.port, self.dir / "profiles" / rec.id
+            f"http://127.0.0.1:{rec.port}", self.chrome_path, rec.port, self.dir / "profiles" / rec.id, rec.name
         )
 
     def _all(self) -> dict[str, ManagedBrowser]:
@@ -147,6 +147,7 @@ class BrowserPool:
         if not name:
             raise ProfileError("invalid_name", "The profile needs a name.", 422)
         rec.name = name
+        self.browsers[rec.id].name = name
         self._save()
         return rec
 

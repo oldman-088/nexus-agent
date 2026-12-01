@@ -1,6 +1,6 @@
 {
   "name": "@nexus/userscript",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "description": "NEXUS Tampermonkey userscript: connects a provider tab to the local bridge through the visible UI only.",

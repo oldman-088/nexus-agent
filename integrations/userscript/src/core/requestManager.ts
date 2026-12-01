@@ -65,14 +65,18 @@ export async function submitText(ctx: PageContext, active: ActiveRequest, text: 
   }
   const input = firstVisible(adapter.selectors.input);
   if (!input) throw new NexusError("SELECTOR_NOT_FOUND", "The input box was not found (selector: input).");
-  const sendBtn = firstVisible(adapter.selectors.send);
-  if (!sendBtn) throw new NexusError("SELECTOR_NOT_FOUND", "The send button was not found (selector: send).");
 
   const baselineReplies = countVisible(adapter.selectors.reply_container);
   const baselineUsers = countVisible(adapter.selectors.user_message);
   typeInto(input, text);
   await sleep(80);
-  for (let i = 0; i < 10 && (sendBtn as HTMLButtonElement).disabled; i++) await sleep(100);
+  // Some pages (Arena) draw the send button only once the box holds text, so it is looked up after typing.
+  let sendBtn = firstVisible(adapter.selectors.send);
+  for (let i = 0; i < 30 && (!sendBtn || (sendBtn as HTMLButtonElement).disabled); i++) {
+    await sleep(100);
+    sendBtn = firstVisible(adapter.selectors.send);
+  }
+  if (!sendBtn) throw new NexusError("SELECTOR_NOT_FOUND", "The send button was not found (selector: send).");
   click(sendBtn);
 
   const accepted = (): boolean =>

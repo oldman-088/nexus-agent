@@ -873,6 +873,48 @@
         "node_type",
         "label"
       ]
+    },
+    "artifact.created": {
+      "properties": {
+        "artifact_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "name",
+        "path",
+        "size"
+      ]
+    },
+    "workspace.updated": {
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "sandbox.output": {
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
     }
   }
 }

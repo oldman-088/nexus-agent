@@ -20,7 +20,8 @@
     "bridge": "Command Bridge",
     "prs": "Pull requests",
     "orgmap": "Org map",
-    "workflows": "Workflows"
+    "workflows": "Workflows",
+    "workspaces": "Workspaces"
   },
   "common": {
     "back": "Back",
@@ -123,7 +124,8 @@
     "goBridge": "Open the Command Bridge",
     "goPrs": "Go to Pull requests",
     "goOrgMap": "Go to the Org map",
-    "goWorkflows": "Go to Workflows"
+    "goWorkflows": "Go to Workflows",
+    "goWorkspaces": "Go to Workspaces"
   },
   "connections": {
     "title": "Connections",
@@ -1069,7 +1071,9 @@
       "sub_input": "Sub-workflow input",
       "sub_start": "Sub-workflow start",
       "sub_end": "Sub-workflow end",
-      "sub_output": "Sub-workflow result"
+      "sub_output": "Sub-workflow result",
+      "python": "Python",
+      "shell": "Shell"
     },
     "category": {
       "flow": "Flow",
@@ -1126,7 +1130,8 @@
       "message": "Message to the approver",
       "workflow_id": "Workflow",
       "version": "Published version",
-      "input": "Input"
+      "input": "Input",
+      "code": "Code"
     },
     "template": {
       "approval_gate": {
@@ -1147,6 +1152,50 @@
       }
     },
     "problems_one": "{{count}} problem",
-    "problems_other": "{{count}} problems"
+    "problems_other": "{{count}} problems",
+    "codeHint": "Runs in the isolated sandbox. The previous output is in the file input.txt."
+  },
+  "workspace": {
+    "title": "Agent workspaces",
+    "subtitle": "What agents did in their isolated sandboxes.",
+    "emptyTitle": "No workspaces yet",
+    "emptyHelp": "A workspace appears when an agent or a workflow uses a sandbox tool.",
+    "one": "Workspace",
+    "back": "All workspaces",
+    "unavailable": "The sandbox is not available: {{reason}}",
+    "limits": "No network · {{memory}} memory · {{disk}} MB disk · {{timeout}} s per command",
+    "tabs": "Workspace views",
+    "terminal": "Terminal",
+    "files": "Files",
+    "changes": "Changes",
+    "planner": "Planner",
+    "artifacts": "Artifacts",
+    "terminalLabel": "Sandbox terminal (read only)",
+    "noCommands": "No commands yet.",
+    "noFiles": "No files yet.",
+    "pickFile": "Choose a file to view it.",
+    "binary": "This file is not text.",
+    "truncated": "Only the beginning is shown.",
+    "fileContent": "File content",
+    "fileList": "Files",
+    "branch": "Branch",
+    "uncommitted": "Uncommitted changes",
+    "commits": "Commits",
+    "noCommits": "No commits yet.",
+    "clean": "Everything is committed.",
+    "uncommittedDiff": "Uncommitted diff",
+    "history": "Recent commit diffs",
+    "noTodos": "The agent has not written a to-do list.",
+    "todos": "To-do list",
+    "steps": "Commands",
+    "done": "Done",
+    "todo": "To do",
+    "noArtifacts": "No artifacts yet.",
+    "download": "Download",
+    "preview": "Preview",
+    "openRun": "Run timeline",
+    "exit": "exit {{code}}",
+    "openWorkspace": "Open workspace",
+    "noRemote": "Local repository only: there is no remote to pull from or push to."
   }
 }

@@ -17,6 +17,8 @@ from app.core.ids import new_id
 from app.core.rbac import AuthContext, Forbidden
 from app.db.base import Database
 from app.db.models import Agent, AgentVersion, Approval, Mission, OrganizationMember, ProviderConnection
+from app.sandbox.docker import SandboxError
+from app.sandbox.manager import RunRef, SandboxManager, WorkspaceHandle
 from app.services.audit import audit
 from app.services.errors import AppError
 from app.tools.gateway import PreparedCall, ToolGateway
@@ -48,6 +50,7 @@ class NodeServices:
     start_mission: StartMission
     step_timeout_s: float = 180.0
     poll_s: float = 0.5
+    sandbox: SandboxManager | None = None
 
 
 class NodeContext:
@@ -108,6 +111,26 @@ class NodeContext:
         return row.status == "approved"
 
     # ------------------------------------------------------------------ tools
+    def workspace(self) -> WorkspaceHandle | None:
+        if self.s.sandbox is None:
+            return None
+        return WorkspaceHandle(self.s.sandbox, RunRef(self.org, self.run_id, None, "langgraph"))
+
+    async def code(self, tool: str, field: str, code: str, previous: Any, force_approval: bool) -> dict[str, Any]:
+        """A Python or Shell node. The code is literal; data reaches it only through the file ``input.txt``."""
+        workspace = self.workspace()
+        if workspace is None:
+            raise NodeError("sandbox_unavailable", "There is no sandbox.")
+        text = previous if isinstance(previous, str) else json.dumps(previous, ensure_ascii=False)
+        try:
+            await workspace.manager.write(workspace.ref, "input.txt", text)
+        except SandboxError as exc:
+            raise NodeError(exc.code, exc.message) from exc
+        output = await self.tool(tool, {field: code}, [], force_approval)
+        if output["exit_code"] != 0:
+            raise NodeError("command_failed", f"Exit code {output['exit_code']}: {output['output'][-300:]}")
+        return output
+
     async def tool(self, name: str, arguments: Any, hosts: list[str], force_approval: bool) -> dict[str, Any]:
         try:
             call: PreparedCall = self.s.gateway.prepare(
@@ -145,8 +168,8 @@ class NodeContext:
                 await s.commit()
 
         try:
-            async with asyncio.timeout(self.s.step_timeout_s):
-                output = await self.s.gateway.execute(call)
+            async with asyncio.timeout(max(self.s.step_timeout_s, call.tool.timeout_s)):
+                output = await self.s.gateway.execute(call, self.workspace())
         except (ToolError, TimeoutError) as exc:
             code = exc.code if isinstance(exc, ToolError) else "timeout"
             message = exc.message if isinstance(exc, ToolError) else "The tool took too long."
@@ -307,6 +330,10 @@ async def execute_node(ctx: NodeContext, values: dict[str, Any]) -> tuple[Any, s
     if kind == "http_request":
         url = render(cfg["url"], values)
         return await ctx.tool("http_get", {"url": url}, cfg["allowed_hosts"], False), None
+    if kind in ("python", "shell"):
+        tool, field = ("python_exec", "code") if kind == "python" else ("shell", "command")
+        approval = bool(cfg.get("require_approval"))
+        return await ctx.code(tool, field, cfg["code"], previous, approval), None
     if kind == "agent":
         return await ctx.agent(cfg["agent_id"], render(cfg["prompt"], values)), None
     if kind == "team":

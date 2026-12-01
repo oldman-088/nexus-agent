@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { keys } from "../backend/api/queries";
 import { tkeys } from "../backend/api/teamQueries";
 import type { EventWire } from "../backend/api/schemas";
+import { useLiveOutput } from "../workspace/output";
 import { queueChunk, useLiveStreams } from "../chat/store/streams";
 
 const TERMINAL = new Set(["run.completed", "run.failed", "run.cancelled", "run.paused", "run.resumed"]);
@@ -39,7 +40,18 @@ export function applyBackendEvent(qc: QueryClient, ev: EventWire): void {
     queueChunk(ev.agent_id, runId, p.message_id, p.offset, p.text);
     return;
   }
+  if (type === "sandbox.output" && runId) {
+    useLiveOutput.getState().append(runId, String(ev.payload.text ?? ""));
+    return;
+  }
   if (runId) appendToRunEvents(qc, runId, ev);
+  if (type === "workspace.updated" || type === "artifact.created") {
+    // the finished command is now in the stored transcript
+    if (runId && ev.payload.reason !== "todos") useLiveOutput.getState().clear(runId);
+    void qc.invalidateQueries({ queryKey: ["workspace", runId] });
+    void qc.invalidateQueries({ queryKey: ["workspaces"] });
+    return;
+  }
   if (type.startsWith("emergency_stop.")) {
     void qc.invalidateQueries({ queryKey: tkeys.emergency });
     invalidateMission(qc);

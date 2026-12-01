@@ -8,6 +8,7 @@ from typing import Any
 from jsonschema import Draft7Validator
 
 from .registry import BUILTIN_TOOLS, ToolContext, ToolDef, ToolError
+from .sandbox import SANDBOX_TOOLS
 
 
 @dataclass(frozen=True)
@@ -19,7 +20,7 @@ class PreparedCall:
 
 
 class ToolGateway:
-    def __init__(self, tools: tuple[ToolDef, ...] = BUILTIN_TOOLS) -> None:
+    def __init__(self, tools: tuple[ToolDef, ...] = BUILTIN_TOOLS + SANDBOX_TOOLS) -> None:
         self._tools = {t.name: t for t in tools}
         self._validators = {t.name: Draft7Validator(t.input_schema) for t in tools}
 
@@ -48,5 +49,5 @@ class ToolGateway:
             tool, arguments, dict(tool_config.get(name, {})), tool.requires_approval or name in approval_tools
         )
 
-    async def execute(self, call: PreparedCall) -> dict[str, Any]:
-        return await call.tool.handler(call.input, ToolContext(config=call.config))
+    async def execute(self, call: PreparedCall, workspace: Any = None) -> dict[str, Any]:
+        return await call.tool.handler(call.input, ToolContext(config=call.config, workspace=workspace))

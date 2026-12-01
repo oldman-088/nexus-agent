@@ -160,6 +160,16 @@ def test_gateway_checks_allow_list_schema_and_approval_flags() -> None:
 
 async def test_tools_endpoint_lists_the_registry(env) -> None:  # type: ignore[no-untyped-def]
     tools = {t["name"]: t for t in (await env.api("GET", "/tools")).json()["tools"]}
-    assert set(tools) == {"calculator", "current_time", "http_get", "knowledge_search"}
+    sandbox = {
+        "python_exec",
+        "shell",
+        "file_write",
+        "file_read",
+        "file_list",
+        "git_commit",
+        "artifact_save",
+        "todo_update",
+    }
+    assert set(tools) == {"calculator", "current_time", "http_get", "knowledge_search"} | sandbox
     assert tools["http_get"]["requires_approval"] is True and tools["http_get"]["risk"] == "medium"
     assert tools["calculator"]["input_schema"]["required"] == ["expression"]

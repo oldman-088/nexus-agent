@@ -104,3 +104,18 @@ Permissions: `workflows:read` (viewer+), `workflows:write` (member+).
 | `GET /workflow-templates` | built-in templates |
 
 Cancel, resume, events and approvals use the existing run and approval endpoints. A workflow approval has `tool = "workflow_approval"` (or the tool's name) and an empty `agent_id`.
+
+
+---
+
+# Phase 5: sandbox and workspaces (`runs:read`)
+
+| Method and path | What |
+|---|---|
+| `GET /system/sandbox` | availability, reason, limits |
+| `GET /workspaces` | runs that used a sandbox |
+| `GET /workspaces/{run_id}` | terminal transcript, to-do list, git state, files, artifacts |
+| `GET /workspaces/{run_id}/file?path=` | one file as text (`binary`, `truncated`) |
+| `GET /artifacts/{id}/content` | download |
+
+New events: `artifact.created`, and the extensions `workspace.updated` and `sandbox.output` (live, not stored).

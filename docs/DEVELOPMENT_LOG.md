@@ -153,3 +153,19 @@ The first run on 2026-12-01 passed all tests but failed ruff lint, ruff format a
 - Earlier open items remain (real Tampermonkey, real Ollama/API, chat extras, `docker compose up`, CI never run on GitHub).
 
 **Next step:** Phase 5 — sandboxed execution and the Agent Workspace.
+
+## Session 6 — 2026-12-01 — Phase 5 (sandbox and Agent Workspace)
+
+**Environment:** unchanged; Docker 29.1.3 with cgroup v2, seccomp and AppArmor. Branch `phase5` (from `phase4`).
+
+**Delivered:** Docker sandbox, eight sandbox tools, artifacts, workspace API, migration 0004, Python and Shell workflow nodes, Agent Workspace screens in ar/en/fa, a scripted `[sandbox]` behaviour in the demo model.
+
+**Verification (`bash scripts/check.sh`):** the full run on 2026-12-01 passed 15 of 16 steps (ruff, mypy, sandbox image, adapter schema, event types, workflow validators, ESLint, typecheck, unit tests, build, i18n, migrations and checkpointer on SQLite and PostgreSQL 16, startup, **40** Playwright tests). The pytest step failed on one outdated assertion (the tool registry list did not include the new sandbox tools). The test was updated and `uv run pytest` was run again: **262 passed**; ruff and mypy were re-run and pass. Only that test file changed, so the other steps were not repeated. No sandbox containers were left behind.
+
+**Found by tests and fixed:** "kill everything" between commands also stopped the container (the keeper process is now PID 1); a shared e2e helper failed when a second status element appeared in the header.
+
+**Decisions:** TD-040. **Reused code:** none. **Dependencies:** see "Added in Phase 5".
+
+**Not done / partial (honest list):** network allow-list; secret broker; headless Playwright tool; Browser tab in the workspace; git pull/push/open PR (no remote); the software-team runtime still does not execute code; the Definition of Done was verified with the scripted demo model, not a real AI; no vulnerability scan of the image; earlier open items remain.
+
+**Next step:** Phase 6 — memory, knowledge, MCP, schedules and observability.

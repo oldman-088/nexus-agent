@@ -22,9 +22,11 @@ class ToolError(Exception):
 
 @dataclass(frozen=True)
 class ToolContext:
-    """What a tool may know: its per-agent configuration only (no database, no secrets)."""
+    """What a tool may know: its per-agent configuration and, for sandbox tools, the run's workspace.
+    No database and no secrets."""
 
     config: dict[str, Any]
+    workspace: Any = None
 
 
 Handler = Callable[[dict[str, Any], ToolContext], Awaitable[dict[str, Any]]]
@@ -38,6 +40,7 @@ class ToolDef:
     handler: Handler
     requires_approval: bool = False
     risk: str = "low"  # low | medium | high
+    timeout_s: float = 30.0
 
 
 # ---------------------------------------------------------------------------- calculator

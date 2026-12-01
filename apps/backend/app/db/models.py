@@ -532,3 +532,29 @@ class WorkflowRun(Base):
     agent_versions: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
     nodes: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[float] = _created()
+
+
+class Workspace(Base):
+    """The record of a run's sandbox workspace (the files themselves are kept next to the database)."""
+
+    __tablename__ = "workspaces"
+    run_id: Mapped[str] = mapped_column(String(40), ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True)
+    organization_id: Mapped[str] = _org()
+    terminal: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    git: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    todos: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[float] = _created()
+    updated_at: Mapped[float] = _created()
+
+
+class Artifact(Base):
+    __tablename__ = "artifacts"
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    run_id: Mapped[str] = mapped_column(String(40), ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    path: Mapped[str] = mapped_column(String(400))
+    name: Mapped[str] = mapped_column(String(200))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    content_type: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[float] = _created()

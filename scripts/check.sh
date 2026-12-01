@@ -23,6 +23,11 @@ skip() { printf '\n\033[1m▶ %s\033[0m\n  skipped: %s\n' "$1" "$2"; SKIPPED+=("
 step "python: ruff lint"        uv run ruff check .
 step "python: ruff format"      uv run ruff format --check .
 step "python: mypy (strict)"    uv run mypy
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  step "sandbox: image builds" uv run python -c "import asyncio; from app.sandbox.docker import ensure_image; print(asyncio.run(ensure_image()))"
+else
+  skip "sandbox" "Docker is not available: sandbox tests are skipped, Phase 5 cannot be verified"
+fi
 step "python: pytest"           uv run pytest -q
 step "adapters: schema"         uv run python scripts/validate-adapters.py
 step "events: generated types up to date" uv run python scripts/gen-event-types.py --check

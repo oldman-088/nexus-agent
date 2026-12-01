@@ -80,6 +80,8 @@ export function FieldInput(props: Props) {
       return <JsonInput {...props} />;
     case "lines":
       return <Textarea {...common} dir="ltr" rows={2} value={(Array.isArray(value) ? value : []).join("\n")} onChange={(e) => onChange(e.target.value === "" ? [] : e.target.value.split("\n"))} />;
+    case "code":
+      return <Textarea {...common} dir="ltr" rows={8} spellCheck={false} className="font-mono text-xs" value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
     case "template":
       return <Textarea {...common} dir="auto" rows={3} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
   }

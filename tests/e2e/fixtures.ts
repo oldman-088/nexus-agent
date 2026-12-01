@@ -108,7 +108,7 @@ export async function openApp(
   );
   const app = await context.newPage();
   await app.goto(`${APP}/#${opts.route ?? "/connections"}`);
-  if (opts.signedIn !== false && opts.bridgeToken !== false) await expect(app.locator("header [role=status]")).toContainText(opts.language === "en" ? "Connected" : "متصل");
+  if (opts.signedIn !== false && opts.bridgeToken !== false) await expect(app.locator("header [role=status]").first()).toContainText(opts.language === "en" ? "Connected" : "متصل");
   return app;
 }
 

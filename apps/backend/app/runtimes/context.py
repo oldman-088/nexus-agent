@@ -13,6 +13,7 @@ from app.connections.base import ModelConnection, StateHint
 from app.db.base import Database
 from app.db.models import Run
 from app.events.store import EventBus, append_event
+from app.sandbox.manager import SandboxManager
 from app.services.approvals import ApprovalHub
 from app.tools.gateway import ToolGateway
 
@@ -27,6 +28,7 @@ class RuntimeDeps:
     approvals: ApprovalHub
     resolve_connection: ConnectionResolver
     step_timeout_s: float = 180.0
+    sandbox: SandboxManager | None = None
 
 
 class RunEnded(Exception):

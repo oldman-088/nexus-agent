@@ -57,6 +57,7 @@ export function RunDetailPage() {
         {["queued", "running", "waiting_approval", "paused"].includes(r.status) ? (
           <Button variant="danger" size="sm" onClick={() => act.mutate({ id: r.id, action: "cancel" })}>{t("chat.cancel")}</Button>
         ) : null}
+        {(events.data ?? []).some((e) => e.event_type === "workspace.updated") ? <Link className="text-sm text-nx-accent underline" to={`/workspaces/${r.id}`} data-testid="open-workspace">{t("workspace.openWorkspace")}</Link> : null}
         {r.conversation_id ? <Link className="text-sm text-nx-accent underline" to={`/chat?agent=${r.agent_id}&c=${r.conversation_id}`}>{t("runs.openChat")}</Link> : null}
       </header>
       {r.error ? (

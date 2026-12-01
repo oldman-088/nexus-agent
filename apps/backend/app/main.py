@@ -25,6 +25,7 @@ from app.api import (
     routes_system,
     routes_team,
     routes_workflows,
+    routes_workspaces,
 )
 from app.connections.bridge_client import BridgeClient
 from app.connections.factory import ConnectionFactory
@@ -37,6 +38,7 @@ from app.db.migrate import upgrade_to_head
 from app.events.store import EventBus, install_publisher
 from app.runtimes.context import RuntimeDeps
 from app.runtimes.native import NativeReActRuntime, shutdown_tasks
+from app.sandbox.manager import SandboxManager
 from app.services.approvals import ApprovalHub
 from app.services.auth import seed_rbac
 from app.services.errors import AppError
@@ -65,6 +67,7 @@ class Container:
     pool: WorkerPool
     workforce: WorkforceEngine
     workflows: WorkflowEngine
+    sandbox: SandboxManager
     repos_dir: Path
     cancel_org_runs: Any
     cancel_agent_runs: Any
@@ -106,6 +109,8 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
     bridge = bridge or BridgeClient(settings)
     secrets = SecretBox(settings.state_dir / "secret.key")
     factory = ConnectionFactory(bridge, secrets)
+    sandbox = SandboxManager(db, bus, settings.state_dir / "sandbox")
+    bus.listeners.append(sandbox.on_event)
     deps = RuntimeDeps(
         db=db,
         bus=bus,
@@ -113,6 +118,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         approvals=approvals,
         resolve_connection=factory.for_run,
         step_timeout_s=settings.step_timeout_s,
+        sandbox=sandbox,
     )
     runtime = NativeReActRuntime(deps)
     pool = WorkerPool(db, runtime, size=2, heartbeat_s=settings.worker_heartbeat_s)
@@ -137,6 +143,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
             build_connection=build,
             start_mission=start_mission,
             step_timeout_s=settings.step_timeout_s,
+            sandbox=sandbox,
         ),
         approvals,
     )
@@ -173,6 +180,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         pool,
         engine,
         workflows,
+        sandbox,
         repos_dir,
         cancel_org,
         cancel_agent,
@@ -200,6 +208,7 @@ def create_app(
         async with open_checkpointer(settings.db_url) as checkpointer:
             container.workflows.checkpointer = checkpointer
             if start_workers:
+                await container.sandbox.cleanup_leftovers()
                 await container.pool.start()
                 await container.workforce.recover()
                 await container.workflows.recover()
@@ -214,6 +223,7 @@ def create_app(
                     with contextlib.suppress(BaseException):
                         await t
                 await container.pool.stop()
+                await container.sandbox.shutdown()
                 await container.bridge.aclose()
                 await container.db.dispose()
 
@@ -246,6 +256,7 @@ def create_app(
         routes_system,
         routes_team,
         routes_workflows,
+        routes_workspaces,
     ):
         app.include_router(module.router, prefix="/api/v1")
     return app

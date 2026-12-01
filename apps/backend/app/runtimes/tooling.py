@@ -11,12 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ids import new_id
 from app.db.models import Approval
+from app.sandbox.manager import RunRef, WorkspaceHandle
 from app.services.audit import audit
 from app.tools.registry import ToolError
 
 from .context import RunCtx, RunEnded, RuntimeDeps, tx
-
-TOOL_TIMEOUT_S = 30.0
 
 
 async def run_tool_call(
@@ -136,7 +135,12 @@ async def run_tool_call(
         extra=lambda s: _audit(s, ctx, "tool.execute", name, {"risk": prepared.tool.risk}),
     )
     try:
-        output = await asyncio.wait_for(deps.gateway.execute(prepared), TOOL_TIMEOUT_S)
+        workspace = (
+            WorkspaceHandle(deps.sandbox, RunRef(ctx.organization_id, ctx.run_id, ctx.agent_id))
+            if deps.sandbox is not None
+            else None
+        )
+        output = await asyncio.wait_for(deps.gateway.execute(prepared, workspace), prepared.tool.timeout_s)
     except ToolError as exc:
         ms = int((time.monotonic() - started) * 1000)
         await tx(

@@ -11,3 +11,5 @@ export const parallel: Validator;
 export const merge: Validator;
 export const human_approval: Validator;
 export const subworkflow: Validator;
+export const python: Validator;
+export const shell: Validator;

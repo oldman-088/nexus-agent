@@ -39,7 +39,7 @@ export function ConfigPanel({ definition, nodeId, onChange, onBlur, issues, reco
         {(id) => <Input id={id} dir="auto" maxLength={80} disabled={disabled} value={node.label ?? ""} onChange={(e) => update({ label: e.target.value }, "label")} />}
       </Field>
       {Object.entries(spec?.config.properties ?? {}).map(([name, schema]) => (
-        <Field key={`${nodeId}.${name}`} label={`${t(`studio.field.${schema.title}`)}${spec?.config.required.includes(name) ? " *" : ""}`} hint={schema["x-widget"] === "template" ? t("studio.templateHint", { braces: "{{input}}" }) : undefined}>
+        <Field key={`${nodeId}.${name}`} label={`${t(`studio.field.${schema.title}`)}${spec?.config.required.includes(name) ? " *" : ""}`} hint={schema["x-widget"] === "template" ? t("studio.templateHint", { braces: "{{input}}" }) : schema["x-widget"] === "code" ? t("studio.codeHint") : undefined}>
           {(id) => <FieldInput id={id} schema={schema} value={node.config[name]} onChange={(v) => setField(name, v)} workflowId={workflowId} disabled={disabled} />}
         </Field>
       ))}

@@ -178,3 +178,13 @@ Pinned exactly in `integrations/browser-bridge/pyproject.toml`; `uv.lock` is com
 - Transitive Python packages include langchain-core, langsmith, langgraph-sdk, orjson, ormsgpack, sqlite-vec, xxhash, zstandard (MIT/Apache-2.0/BSD) and **psycopg-pool (LGPL-3.0, unmodified package use, like psycopg)**.
 - LangSmith tracing is a library feature that is off unless its environment variables are set; NEXUS sets none. A user who sets them in the environment would send traces to LangSmith.
 - `npm audit` (2026-12-01): **1 critical advisory** in `cross-spawn` 7.0.6 (GHSA-ghv9-86vm-4v8m, Windows batch files), pulled in by ESLint, a development tool only. It was already in the lock file before this phase and is **not fixed** here. Python advisories are still not scanned.
+
+## Added in Phase 5 (2026-12-01)
+
+| Package | Version | License | Use |
+|---|---|---|---|
+| @xterm/xterm | 6.0.0 | MIT | read-only sandbox terminal |
+| @xterm/addon-fit | 0.11.0 | MIT | terminal sizing |
+
+- Container image: `python:3.12-slim` (PSF and Debian package licences) plus Debian `git` (GPL-2.0), used as separate programs inside the sandbox; not linked or distributed with NEXUS. The image was **not** scanned for vulnerabilities.
+- No new Python dependency: Docker is driven through its command-line client.

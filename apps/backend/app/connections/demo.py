@@ -29,6 +29,23 @@ from .base import (
 
 MARKERS = ("[fail-once]", "[fail-always]", "[conflict]", "[request-changes]", "[bad-verdict]")
 CHUNK = 24
+_SCRIPT = (
+    "values = [3, 5, 7, 11]\n"
+    "report = f'# Report\\n\\nSum: {sum(values)}\\n'\n"
+    "open('report.md', 'w').write(report)\n"
+    "print('sum =', sum(values))\n"
+)
+SANDBOX_SCRIPT: tuple[tuple[str, dict[str, Any]], ...] = (
+    ("todo_update", {"items": [{"text": "Write the script"}, {"text": "Run it"}, {"text": "Publish the report"}]}),
+    ("file_write", {"path": "analyze.py", "content": _SCRIPT}),
+    ("shell", {"command": "python3 analyze.py"}),
+    ("artifact_save", {"path": "report.md"}),
+    ("git_commit", {"message": "Add the analysis script and report"}),
+    (
+        "todo_update",
+        {"items": [{"text": t, "done": True} for t in ("Write the script", "Run it", "Publish the report")]},
+    ),
+)
 
 
 def _slug(text: str) -> str:
@@ -69,7 +86,7 @@ class DemoConnection:
         started = time.monotonic()
         user = next((m.content for m in reversed(request.messages) if m.role == "user"), "")
         system = request.messages[0].content if request.messages and request.messages[0].role == "system" else ""
-        text = self._reply(user, system)
+        text = self._sandbox_step(request, system) or self._reply(user, system)
         for i in range(0, len(text), CHUNK):
             if self.delay:
                 await asyncio.sleep(self.delay)
@@ -79,6 +96,21 @@ class DemoConnection:
         )
 
     # ------------------------------------------------------------------ scripted behaviour
+    def _sandbox_step(self, request: GenerationRequest, system: str) -> str | None:
+        """For a chat message containing ``[sandbox]``: a fixed sequence of sandbox tool calls (no AI)."""
+        if "[NEXUS-ACTION-PROTOCOL v1]" not in system or "- python_exec:" not in system:
+            return None
+        asked = [i for i, m in enumerate(request.messages) if m.role == "user" and "[sandbox]" in m.content]
+        if not asked:
+            return None
+        done = sum(
+            1 for m in request.messages[asked[-1] :] if m.role == "assistant" and m.content.startswith("ACTION:")
+        )
+        if done >= len(SANDBOX_SCRIPT):
+            return "FINAL: Demo: the script ran in the sandbox and report.md is saved as an artifact."
+        tool, args = SANDBOX_SCRIPT[done]
+        return "ACTION: " + json.dumps({"tool": tool, "input": args})
+
     def _reply(self, user: str, system: str) -> str:
         first = user.splitlines()[0].strip() if user else ""
         if first == P.PLANNER:

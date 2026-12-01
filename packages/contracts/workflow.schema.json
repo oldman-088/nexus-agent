@@ -40,7 +40,9 @@
        "parallel",
        "merge",
        "human_approval",
-       "subworkflow"
+       "subworkflow",
+       "python",
+       "shell"
       ]
      },
      "label": {
@@ -410,6 +412,56 @@
     "required": [
      "workflow_id",
      "version"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "python": {
+   "category": "action",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "string",
+      "title": "code",
+      "x-widget": "code",
+      "minLength": 1,
+      "maxLength": 20000
+     },
+     "require_approval": {
+      "type": "boolean",
+      "title": "require_approval",
+      "default": false
+     }
+    },
+    "required": [
+     "code"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "shell": {
+   "category": "action",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "string",
+      "title": "code",
+      "x-widget": "code",
+      "minLength": 1,
+      "maxLength": 20000
+     },
+     "require_approval": {
+      "type": "boolean",
+      "title": "require_approval",
+      "default": false
+     }
+    },
+    "required": [
+     "code"
     ],
     "additionalProperties": false
    }

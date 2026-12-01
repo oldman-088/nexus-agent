@@ -51,6 +51,9 @@ export const EVENT_PAYLOADS = {
   "workflow.node.failed": z.object({ node_id: z.string(), node_type: z.string(), label: z.string(), code: z.string(), message: z.string() }),
   "workflow.node.waiting": z.object({ node_id: z.string(), node_type: z.string(), label: z.string(), approval_id: z.string().nullable().optional(), reason: z.string() }),
   "workflow.node.skipped": z.object({ node_id: z.string(), node_type: z.string(), label: z.string() }),
+  "artifact.created": z.object({ artifact_id: z.string(), name: z.string(), path: z.string(), size: z.number().int() }),
+  "workspace.updated": z.object({ reason: z.string() }),
+  "sandbox.output": z.object({ text: z.string() }),
 } as const;
 
 export type EventType = keyof typeof EVENT_PAYLOADS;

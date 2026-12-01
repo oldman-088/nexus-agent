@@ -170,3 +170,11 @@ Format: context → options → decision → consequences. Decisions fixed by SP
 
 ## TD-039 Studio forms
 - Node config schemas live in `workflow.schema.json` (`x-node-types`); forms are generated from them. Ajv validators are **precompiled** (`scripts/gen-workflow-validators.mjs`) because the desktop CSP forbids `eval`. Graph-level and data-dependent checks come from the server (`/workflows/validate`).
+
+## TD-040 Sandbox: a disposable container per run, files copied out (Phase 5)
+- `/workspace` and `/tmp` are size-limited **tmpfs** mounts, so the disk limit is enforced by the kernel and there is **no host mount at all** (stricter than the spec's per-workspace volume). Root file system read-only, `--network none`, all capabilities dropped, `no-new-privileges`, non-root user, memory (no swap), CPU, process and open-file limits, per-command time and output limits.
+- PID 1 is a waiting shell. After every command all other processes are killed, then the files are streamed out as a tar and unpacked into the host copy, keeping **regular files and folders only** (links, devices, escaping paths dropped; count and size bounded). If that fails, the container is destroyed and the previous copy is kept.
+- **Git runs only inside the sandbox.** A repository from a sandbox can carry hostile configuration; the host never runs git on it. The UI shows status, commits and diffs collected inside.
+- The container is removed when the run completes, fails, is cancelled or pauses, and on shutdown; leftovers of the same installation are removed at startup. At most 4 containers; idle ones are recreated on demand.
+- The image (`python:3.12-slim` + git) is built on first use (needs the network once; about two minutes here) and tagged by the Dockerfile's hash. The base tag is not pinned by digest.
+- Sandbox tools do not require approval by default; an agent's `approval_tools` or a node's `require_approval` can demand it.

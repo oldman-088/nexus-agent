@@ -352,6 +352,24 @@ class WorkflowNodeSkippedPayload(BaseModel):
     label: str
 
 
+class ArtifactCreatedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    artifact_id: str
+    name: str
+    path: str
+    size: int
+
+
+class WorkspaceUpdatedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str
+
+
+class SandboxOutputPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str
+
+
 PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "run.created": RunCreatedPayload,
     "run.started": RunStartedPayload,
@@ -402,6 +420,9 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "workflow.node.failed": WorkflowNodeFailedPayload,
     "workflow.node.waiting": WorkflowNodeWaitingPayload,
     "workflow.node.skipped": WorkflowNodeSkippedPayload,
+    "artifact.created": ArtifactCreatedPayload,
+    "workspace.updated": WorkspaceUpdatedPayload,
+    "sandbox.output": SandboxOutputPayload,
 }
 
 EVENT_TYPES = tuple(PAYLOAD_MODELS)

@@ -26,6 +26,8 @@ import { TeamsPage } from "@/features/teams/TeamsPage";
 const MissionDetailPage = lazy(() => import("@/features/missions/MissionDetailPage").then((m) => ({ default: m.MissionDetailPage })));
 const StudioPage = lazy(() => import("@/features/workflows/StudioPage").then((m) => ({ default: m.StudioPage })));
 const WorkflowsPage = lazy(() => import("@/features/workflows/WorkflowsPage").then((m) => ({ default: m.WorkflowsPage })));
+const WorkspacePage = lazy(() => import("@/features/workspace/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
+const WorkspacesPage = lazy(() => import("@/features/workspace/WorkspacesPage").then((m) => ({ default: m.WorkspacesPage })));
 const OrgMapPage = lazy(() => import("@/features/orgmap/OrgMapPage").then((m) => ({ default: m.OrgMapPage })));
 const later = (el: ReactElement): ReactElement => <Suspense fallback={<LoadingRows />}>{el}</Suspense>;
 
@@ -51,6 +53,8 @@ const router = createHashRouter([
       { path: "org-map", element: later(<OrgMapPage />) },
       { path: "workflows", element: later(<WorkflowsPage />) },
       { path: "workflows/:id", element: later(<StudioPage />) },
+      { path: "workspaces", element: later(<WorkspacesPage />) },
+      { path: "workspaces/:id", element: later(<WorkspacePage />) },
       { path: "chat", element: <ChatPage /> },
       { path: "runs", element: <RunsPage /> },
       { path: "runs/:id", element: <RunDetailPage /> },

@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime as dt
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -56,6 +56,7 @@ def to_wire(ev: Event) -> dict[str, Any]:
 class EventBus:
     def __init__(self) -> None:
         self._subs: set[tuple[str, asyncio.Queue[dict[str, Any] | None]]] = set()
+        self.listeners: list[Callable[[dict[str, Any]], None]] = []  # in-process reactions to published events
 
     @asynccontextmanager
     async def subscribe(self, organization_id: str) -> AsyncIterator[asyncio.Queue[dict[str, Any] | None]]:
@@ -68,6 +69,8 @@ class EventBus:
             self._subs.discard(entry)
 
     def publish(self, organization_id: str, wire: dict[str, Any]) -> None:
+        for listener in self.listeners:
+            listener(wire)
         for org, queue in list(self._subs):
             if org != organization_id:
                 continue

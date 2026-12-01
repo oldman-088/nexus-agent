@@ -1,15 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/Badge";
 import { Dialog } from "@/components/ui/Dialog";
+import { DiffView } from "@/components/ui/DiffView";
 import { Ltr } from "@/components/ui/Ltr";
 import { LoadingRows } from "@/components/ui/States";
 import { formatDateTime } from "@/lib/format";
 import { usePullRequest } from "../backend/api/teamQueries";
-
-function DiffLine({ line }: { line: string }) {
-  const cls = line.startsWith("+") && !line.startsWith("+++") ? "bg-nx-success-bg text-nx-success" : line.startsWith("-") && !line.startsWith("---") ? "bg-nx-danger-bg text-nx-danger" : line.startsWith("@@") ? "text-nx-info" : "text-nx-muted";
-  return <div className={`px-2 ${cls}`}>{line || " "}</div>;
-}
 
 /** One pull request: description, review verdicts and the diff (always left-to-right). */
 export function PrDialog({ id, onClose }: { id: string; onClose(): void }) {
@@ -47,9 +43,7 @@ export function PrDialog({ id, onClose }: { id: string; onClose(): void }) {
             </section>
             <section aria-labelledby="diff">
               <h3 id="diff" className="mb-2 text-sm font-semibold">{t("prs.diff")}</h3>
-              <pre dir="ltr" className="max-h-[50vh] overflow-auto rounded-nx-md border border-nx-border bg-nx-surface-2 py-2 font-mono text-xs" data-testid="pr-diff">
-                {d.diff ? d.diff.split("\n").map((l, i) => <DiffLine key={i} line={l} />) : t("prs.noDiff")}
-              </pre>
+              <DiffView diff={d.diff || t("prs.noDiff")} label={t("prs.diff")} testId="pr-diff" />
             </section>
           </>
         )}

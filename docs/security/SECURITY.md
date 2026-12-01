@@ -115,3 +115,23 @@ The managed browser is started with `--remote-debugging-port` and `--remote-debu
 | Cancel and the emergency stop end workflow runs and expire their approvals | `test_cancel_expires_the_approval_and_emergency_stop_blocks_new_runs` |
 
 Known limitations: the allowed hosts of an HTTP or Tool node are chosen by whoever edits the workflow (the call still needs an approval); a Team node with automatic plan approval still requires approval for every merge; node outputs are stored in checkpoints and node state without encryption, like other run data.
+
+---
+
+# Phase 5 additions: sandbox
+
+| Rule | Where / test |
+|---|---|
+| Agent code runs only in the container, never in the API process | `app/sandbox/` |
+| No network, no host mounts, read-only root, no capabilities, non-root | `docker.run_args`; `test_network_is_off`, `test_host_files_are_not_reachable` |
+| Fork bomb, memory, disk, time and output limits | `test_a_fork_bomb_is_contained…`, `test_time_memory_disk_and_output_limits` |
+| Nothing keeps running between commands; cancel and emergency stop destroy the container | `test_background_processes_do_not_outlive…`, `test_cancel_kills_the_running_command` |
+| Files from the sandbox are unpacked as regular files only | `mirror.py`; `test_links_from_the_sandbox_are_dropped`, `test_an_archive_that_escapes_is_rejected…` |
+| Artifacts are served as downloads (`nosniff`, octet-stream); previews show text or bitmap images only | `routes_workspaces.py`, `ArtifactsTab.tsx` |
+| Terminal output keeps colour codes only; other escape sequences are removed | `output.ts`, `output.test.ts` |
+
+Limitations:
+- A container is **not a virtual machine**: a kernel or Docker vulnerability could be used to escape. User-namespace remapping, gVisor and a custom seccomp profile are not configured (Docker's default seccomp and AppArmor apply).
+- The backend needs permission to use Docker, which on a typical Linux installation is **equivalent to root** on the host. Only fixed argument lists are passed to it.
+- Workspace copies and artifacts are stored unencrypted in the backend's state folder and are not expired automatically.
+- A single huge workspace is held in memory while it is copied (bounded by the 128 MB workspace limit).

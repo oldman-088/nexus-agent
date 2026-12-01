@@ -22,6 +22,7 @@ from app.api import (
     routes_auth,
     routes_chat,
     routes_connections,
+    routes_platform,
     routes_system,
     routes_team,
     routes_workflows,
@@ -36,15 +37,22 @@ from app.db import models
 from app.db.base import Database
 from app.db.migrate import upgrade_to_head
 from app.events.store import EventBus, install_publisher
+from app.mcp.service import check as mcp_check
+from app.mcp.service import tools_for
+from app.memory import service as memory_service
 from app.runtimes.context import RuntimeDeps
 from app.runtimes.native import NativeReActRuntime, shutdown_tasks
 from app.sandbox.manager import SandboxManager
+from app.schedules.runner import Scheduler
+from app.services import chat as chat_service
+from app.services import workflows as workflow_service
 from app.services.approvals import ApprovalHub
 from app.services.auth import seed_rbac
 from app.services.errors import AppError
 from app.services.missions import MissionBody, create_mission
 from app.services.workers import WorkerPool
 from app.tools.gateway import ToolGateway
+from app.tools.registry import ToolDef
 from app.workflows.engine import WorkflowEngine, open_checkpointer
 from app.workflows.nodes import NodeServices
 from app.workforce.context import WorkforceDeps
@@ -68,6 +76,7 @@ class Container:
     workforce: WorkforceEngine
     workflows: WorkflowEngine
     sandbox: SandboxManager
+    scheduler: Scheduler
     repos_dir: Path
     cancel_org_runs: Any
     cancel_agent_runs: Any
@@ -120,6 +129,12 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         step_timeout_s=settings.step_timeout_s,
         sandbox=sandbox,
     )
+
+    async def extra_tools(organization_id: str) -> dict[str, ToolDef]:
+        async with db.session() as s:
+            return await tools_for(s, db, organization_id)
+
+    deps.extra_tools = extra_tools
     runtime = NativeReActRuntime(deps)
     pool = WorkerPool(db, runtime, size=2, heartbeat_s=settings.worker_heartbeat_s)
     repos_dir = settings.state_dir / "repos"
@@ -144,6 +159,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
             start_mission=start_mission,
             step_timeout_s=settings.step_timeout_s,
             sandbox=sandbox,
+            extra_tools=extra_tools,
         ),
         approvals,
     )
@@ -167,6 +183,48 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
     async def cancel_agent(agent: str) -> int:
         return await cancel_runs(None, agent) + await workflows.cancel_agent(agent)
 
+    async def launch(schedule: models.Schedule) -> str:
+        """Start a scheduled target on behalf of the person who created the schedule."""
+        async with db.session() as s:
+            role = (
+                await s.execute(
+                    select(models.OrganizationMember.role).where(
+                        models.OrganizationMember.organization_id == schedule.organization_id,
+                        models.OrganizationMember.user_id == schedule.created_by,
+                    )
+                )
+            ).scalar_one_or_none()
+            if role is None:
+                raise AppError("forbidden", "The person who created this schedule is no longer a member.", 403)
+            ctx = AuthContext(schedule.created_by, schedule.organization_id, role, "")
+            if schedule.target_type == "workflow":
+                workflow = await workflow_service.get(s, ctx, schedule.target_id)
+                body = workflow_service.RunBody(input=schedule.input, version=workflow.latest_version)
+                run = await workflow_service.start_run(s, ctx, workflow.id, body, gateway)
+                workflows.kick(run.id)
+            else:
+                conv = await chat_service.create_conversation(s, ctx, schedule.target_id, schedule.name)
+                run = await chat_service.start_run(s, ctx, conv.id, schedule.input)
+                pool.enqueue(run.id, run.organization_id)
+            return run.id
+
+    scheduler = Scheduler(db, launch)
+
+    async def sweep_memory() -> None:
+        async with db.session() as s:
+            await memory_service.sweep(s)
+            await s.commit()
+
+    async def check_servers() -> None:
+        async with db.session() as s:
+            ids = list(
+                (await s.execute(select(models.McpServer.id).where(models.McpServer.enabled.is_(True)))).scalars()
+            )
+        for server_id in ids:
+            await mcp_check(db, server_id)
+
+    scheduler.periodic = [(600.0, sweep_memory), (300.0, check_servers)]
+
     return Container(
         settings,
         db,
@@ -181,6 +239,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         engine,
         workflows,
         sandbox,
+        scheduler,
         repos_dir,
         cancel_org,
         cancel_agent,
@@ -212,10 +271,12 @@ def create_app(
                 await container.pool.start()
                 await container.workforce.recover()
                 await container.workflows.recover()
+                container.scheduler.start()
             log.info("backend ready")
             try:
                 yield
             finally:
+                await container.scheduler.stop()
                 await container.workflows.shutdown()
                 await container.workforce.shutdown()
                 tasks = shutdown_tasks(container.runtime)
@@ -257,6 +318,7 @@ def create_app(
         routes_team,
         routes_workflows,
         routes_workspaces,
+        routes_platform,
     ):
         app.include_router(module.router, prefix="/api/v1")
     return app

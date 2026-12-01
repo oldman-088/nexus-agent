@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ids import new_id
 from app.core.rbac import AuthContext, require
-from app.db.models import Agent, AgentVersion, ProviderConnection
+from app.db.models import Agent, AgentVersion, KnowledgeBase, McpServer, ProviderConnection
+from app.mcp.service import tool_name
 from app.tools.gateway import ToolGateway
 
 from .audit import audit
@@ -30,6 +31,11 @@ class ModelSettings(BaseModel):
     max_tokens: int | None = Field(default=None, ge=1, le=200_000)
 
 
+class Middleware(BaseModel):
+    blocked_terms: list[str] = Field(default_factory=list, max_length=50)
+    summarize_after_chars: int | None = Field(default=None, ge=500, le=200_000)
+
+
 class AgentSpec(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=2000)
@@ -44,6 +50,7 @@ class AgentSpec(BaseModel):
     approval_tools: list[str] = Field(default_factory=list)
     limits: Limits = Field(default_factory=Limits)
     permissions: dict[str, Any] = Field(default_factory=dict)
+    middleware: Middleware = Field(default_factory=Middleware)
     avatar_color: str = Field(default="#6aa6ff", pattern=r"^#[0-9a-fA-F]{6}$")
 
     @field_validator("tools", "approval_tools")
@@ -62,7 +69,15 @@ def _canon(spec: dict[str, Any]) -> str:
 
 
 async def _check_refs(session: AsyncSession, org: str, spec: AgentSpec, gateway: ToolGateway) -> None:
-    unknown = [t for t in spec.tools if gateway.get(t) is None]
+    extra = {n for n in spec.tools if n.startswith("mcp__")}
+    if extra:
+        servers = (await session.execute(select(McpServer).where(McpServer.organization_id == org))).scalars()
+        extra -= {tool_name(v.slug, str(t.get("name", ""))) for v in servers for t in v.tools}
+    unknown = sorted(extra) or [t for t in spec.tools if not t.startswith("mcp__") and gateway.get(t) is None]
+    for base_id in spec.tool_config.get("knowledge_search", {}).get("knowledge_bases", []):
+        base = await session.get(KnowledgeBase, str(base_id))
+        if base is None or base.organization_id != org:
+            raise AppError("unknown_knowledge_base", "Unknown knowledge base.", 422)
     if unknown:
         raise AppError("unknown_tool", f"Unknown tool: {unknown[0]}", 422)
     if any(t not in spec.tools for t in spec.approval_tools):

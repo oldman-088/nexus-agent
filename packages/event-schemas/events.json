@@ -915,6 +915,16 @@
       "required": [
         "text"
       ]
+    },
+    "notification.created": {
+      "properties": {
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ]
     }
   }
 }

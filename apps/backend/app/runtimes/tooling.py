@@ -13,6 +13,7 @@ from app.core.ids import new_id
 from app.db.models import Approval
 from app.sandbox.manager import RunRef, WorkspaceHandle
 from app.services.audit import audit
+from app.tools.platform import PlatformContext
 from app.tools.registry import ToolError
 
 from .context import RunCtx, RunEnded, RuntimeDeps, tx
@@ -29,6 +30,7 @@ async def run_tool_call(
     def failed(code: str, message: str) -> dict[str, Any]:
         return {"ok": False, "error": {"code": code, "message": message}}
 
+    extra = await deps.extra_tools(ctx.organization_id) if deps.extra_tools else {}
     try:
         prepared = deps.gateway.prepare(
             allowed=list(spec.get("tools", [])),
@@ -36,6 +38,7 @@ async def run_tool_call(
             approval_tools=list(spec.get("approval_tools", [])),
             name=name,
             arguments=arguments,
+            extra=extra,
         )
     except ToolError as exc:
         denied_code = exc.code
@@ -140,7 +143,8 @@ async def run_tool_call(
             if deps.sandbox is not None
             else None
         )
-        output = await asyncio.wait_for(deps.gateway.execute(prepared, workspace), prepared.tool.timeout_s)
+        platform = PlatformContext(deps.db, ctx.organization_id, ctx.agent_id, ctx.conversation_id, ctx.user_id)
+        output = await asyncio.wait_for(deps.gateway.execute(prepared, workspace, platform), prepared.tool.timeout_s)
     except ToolError as exc:
         ms = int((time.monotonic() - started) * 1000)
         await tx(

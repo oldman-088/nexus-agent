@@ -178,3 +178,14 @@ Format: context → options → decision → consequences. Decisions fixed by SP
 - The container is removed when the run completes, fails, is cancelled or pauses, and on shutdown; leftovers of the same installation are removed at startup. At most 4 containers; idle ones are recreated on demand.
 - The image (`python:3.12-slim` + git) is built on first use (needs the network once; about two minutes here) and tagged by the Dockerfile's hash. The base tag is not pinned by digest.
 - Sandbox tools do not require approval by default; an agent's `approval_tools` or a node's `require_approval` can demand it.
+
+## TD-041 Vectors without a vector extension (Phase 6)
+- The spec names sqlite-vec and pgvector. This version stores embeddings as JSON and compares them in Python, so the same code runs on both databases without installing database extensions. Searches are capped (5,000 memories, 20,000 chunks) and will not scale beyond that. Moving to the extensions stays open work.
+- The default embedder is built-in and **lexical** (hashed words and trigrams, with Arabic/Persian letter folding), because no embedding model is available out of the box. The UI says so. A local Ollama model can be selected; vectors are tagged with their embedder and never compared across embedders.
+
+## TD-042 MCP
+- Official `mcp` SDK 2.3.0. HTTP servers are contacted from the backend (owner/admin configures the URL). A stdio server is a Python program run with the sandbox restrictions (no network, no mounts) and `docker run -i`; the sandbox image therefore includes the `mcp` package.
+- MCP tools are per organization, appear in the registry as `mcp__<server>__<tool>` and **always require approval**.
+
+## TD-043 Scheduler
+- A one-second in-process loop over database state. A due schedule is claimed with a conditional update; attempts are rows, so retries and outcomes survive restarts. A run starts with the permissions of the schedule's creator. Occurrences missed while the application was off fire once.

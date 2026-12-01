@@ -1,4 +1,4 @@
-import { Activity, Bot, Cable, CheckCheck, Command, GitPullRequest, LayoutDashboard, Languages, LogOut, MessageSquare, Moon, Network, Rocket, Settings, Sun, SquareTerminal, Users, Waypoints, Workflow } from "lucide-react";
+import { Activity, BarChart3, BookOpen, Bot, Brain, CalendarClock, Plug, ScrollText, Cable, CheckCheck, Command, GitPullRequest, LayoutDashboard, Languages, LogOut, MessageSquare, Moon, Network, Rocket, Settings, Sun, SquareTerminal, Users, Waypoints, Workflow } from "lucide-react";
 import { NavLink, Outlet } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/Button";
@@ -13,6 +13,7 @@ import { logout } from "@/features/auth/api";
 import { useApprovals } from "@/features/backend/api/queries";
 import { useSession } from "@/features/backend/store/session";
 import { EmergencyBanner, EmergencyStop } from "@/features/safety/EmergencyStop";
+import { NotificationBell } from "@/features/notifications/NotificationBell";
 import { BridgeStatusChip } from "./BridgeStatusChip";
 
 const NAV = [
@@ -27,6 +28,12 @@ const NAV = [
   { to: "/chat", key: "nav.chat", icon: MessageSquare },
   { to: "/runs", key: "nav.runs", icon: Activity },
   { to: "/approvals", key: "nav.approvals", icon: CheckCheck, badge: true },
+  { to: "/knowledge", key: "nav.knowledge", icon: BookOpen },
+  { to: "/memory", key: "nav.memory", icon: Brain },
+  { to: "/mcp", key: "nav.mcp", icon: Plug },
+  { to: "/schedules", key: "nav.schedules", icon: CalendarClock },
+  { to: "/observability", key: "nav.observability", icon: BarChart3 },
+  { to: "/audit", key: "nav.audit", icon: ScrollText },
   { to: "/connections", key: "nav.connections", icon: Cable },
   { to: "/org-map", key: "nav.orgmap", icon: Network },
   { to: "/settings", key: "nav.settings", icon: Settings },
@@ -80,6 +87,7 @@ export function Layout() {
           <BridgeStatusChip />
           <div className="flex items-center gap-2">
             <EmergencyStop compact />
+            <NotificationBell />
             <Button size="sm" variant="ghost" onClick={() => openPalette(true)} aria-keyshortcuts="Control+K Meta+K">
               <Command className="size-4" aria-hidden="true" />
               <span>{t("palette.open")}</span>

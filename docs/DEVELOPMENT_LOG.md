@@ -169,3 +169,17 @@ The first run on 2026-12-01 passed all tests but failed ruff lint, ruff format a
 **Not done / partial (honest list):** network allow-list; secret broker; headless Playwright tool; Browser tab in the workspace; git pull/push/open PR (no remote); the software-team runtime still does not execute code; the Definition of Done was verified with the scripted demo model, not a real AI; no vulnerability scan of the image; earlier open items remain.
 
 **Next step:** Phase 6 — memory, knowledge, MCP, schedules and observability.
+
+## Session 7 — 2026-12-01 — Phase 6 (memory, knowledge, MCP, schedules, observability)
+
+**Environment:** unchanged. Branch `phase6` (from `phase5`).
+
+**Delivered:** scoped memory, knowledge bases, MCP (HTTP and sandboxed stdio) with playground, scheduler with calendar and notifications, metrics, audit viewer, guardrail and summarization middleware, Knowledge and Memory workflow nodes, migration 0005, screens in ar/en/fa.
+
+**Verification (`bash scripts/check.sh`):** all 17 steps passed on 2026-12-01 in one run: ruff, mypy strict (108 files), sandbox image, pytest **279**, adapter schema, event types, workflow validators, ESLint, typecheck, vitest (web 32, desktop 5, userscript 38), builds, i18n parity (1201 keys × ar/en/fa), migrations and checkpointer on SQLite and PostgreSQL 16, startup check, **41** Playwright tests.
+
+**Decisions:** TD-041…TD-043. **Reused code:** none. **Dependencies:** see "Added in Phase 6".
+
+**Not done / partial:** sqlite-vec/pgvector (TD-041); PDF/Office documents; real embedding model untested; MCP HTTP authentication; schedules for missions; per-agent traces, log table and run import (spec 8.3-G); Knowledge/Memory nodes without dedicated tests; kanban/org-map items were delivered earlier; earlier open items remain.
+
+**Next step:** Phase 7 — optional adapters, hardening and packaging.

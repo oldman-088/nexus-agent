@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
 import { Input, Select, Textarea } from "@/components/ui/Field";
+import { BaseSchema, usePlatform } from "../backend/api/platformQueries";
 import { useAgents, useTools } from "../backend/api/queries";
 import { useTeams } from "../backend/api/teamQueries";
 import { useWorkflows } from "./api";
@@ -66,6 +68,7 @@ export function FieldInput(props: Props) {
   const teams = useTeams().data ?? [];
   const tools = useTools().data ?? [];
   const workflows = useWorkflows().data ?? [];
+  const bases = usePlatform("/knowledge-bases", z.object({ knowledge_bases: z.array(BaseSchema) })).data?.knowledge_bases ?? [];
   const common = { id, disabled, "data-testid": `field-${schema.title}` };
   switch (schema["x-widget"]) {
     case "agent":
@@ -76,6 +79,8 @@ export function FieldInput(props: Props) {
       return <RefSelect {...props} options={tools.map((x) => [x.name, x.name])} />;
     case "workflow":
       return <RefSelect {...props} options={workflows.filter((w) => w.id !== workflowId && w.latest_version > 0).map((w) => [w.id, `${w.name} (v${w.latest_version})`])} />;
+    case "knowledge":
+      return <RefSelect {...props} options={bases.map((b) => [b.id, b.name])} />;
     case "json":
       return <JsonInput {...props} />;
     case "lines":

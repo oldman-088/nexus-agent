@@ -52,6 +52,10 @@ export function applyBackendEvent(qc: QueryClient, ev: EventWire): void {
     void qc.invalidateQueries({ queryKey: ["workspaces"] });
     return;
   }
+  if (type === "notification.created") {
+    void qc.invalidateQueries({ queryKey: ["platform"] });
+    return;
+  }
   if (type.startsWith("emergency_stop.")) {
     void qc.invalidateQueries({ queryKey: tkeys.emergency });
     invalidateMission(qc);

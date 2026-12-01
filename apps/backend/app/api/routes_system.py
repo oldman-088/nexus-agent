@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from app.core.rbac import AuthContext
 from app.db.models import Event, Tool
 from app.events.store import events_after, to_wire
+from app.mcp.service import tools_for
 from app.services import auth as auth_service
 from app.services import runs as runs_svc
 from app.services.errors import AppError
@@ -47,8 +48,9 @@ async def dashboard(ctx: Ctx, session: Session) -> dict[str, Any]:
 
 
 @router.get("/tools")
-async def tools(ctx: Ctx, session: Session) -> dict[str, Any]:
-    rows = (await session.execute(select(Tool).order_by(Tool.name))).scalars().all()
+async def tools(ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
+    rows: list[Any] = list((await session.execute(select(Tool).order_by(Tool.name))).scalars())
+    rows += (await tools_for(session, request.app.state.c.db, ctx.organization_id)).values()
     return {
         "tools": [
             {

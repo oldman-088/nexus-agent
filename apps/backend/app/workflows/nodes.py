@@ -22,7 +22,8 @@ from app.sandbox.manager import RunRef, SandboxManager, WorkspaceHandle
 from app.services.audit import audit
 from app.services.errors import AppError
 from app.tools.gateway import PreparedCall, ToolGateway
-from app.tools.registry import ToolError
+from app.tools.platform import PlatformContext, PlatformError
+from app.tools.registry import ToolDef, ToolError
 
 from .definition import render, render_deep
 
@@ -51,6 +52,7 @@ class NodeServices:
     step_timeout_s: float = 180.0
     poll_s: float = 0.5
     sandbox: SandboxManager | None = None
+    extra_tools: Callable[[str], Awaitable[dict[str, ToolDef]]] | None = None
 
 
 class NodeContext:
@@ -132,8 +134,10 @@ class NodeContext:
         return output
 
     async def tool(self, name: str, arguments: Any, hosts: list[str], force_approval: bool) -> dict[str, Any]:
+        extra = await self.s.extra_tools(self.org) if self.s.extra_tools else {}
         try:
             call: PreparedCall = self.s.gateway.prepare(
+                extra=extra,
                 allowed=[name],
                 tool_config={name: {"allowed_hosts": hosts}},
                 approval_tools=[name] if force_approval else [],
@@ -169,7 +173,8 @@ class NodeContext:
 
         try:
             async with asyncio.timeout(max(self.s.step_timeout_s, call.tool.timeout_s)):
-                output = await self.s.gateway.execute(call, self.workspace())
+                platform = PlatformContext(self.s.db, self.org, None, None, self.user_id)
+                output = await self.s.gateway.execute(call, self.workspace(), platform)
         except (ToolError, TimeoutError) as exc:
             code = exc.code if isinstance(exc, ToolError) else "timeout"
             message = exc.message if isinstance(exc, ToolError) else "The tool took too long."
@@ -334,6 +339,19 @@ async def execute_node(ctx: NodeContext, values: dict[str, Any]) -> tuple[Any, s
         tool, field = ("python_exec", "code") if kind == "python" else ("shell", "command")
         approval = bool(cfg.get("require_approval"))
         return await ctx.code(tool, field, cfg["code"], previous, approval), None
+    if kind in ("knowledge", "memory"):
+        platform = PlatformContext(ctx.s.db, ctx.org, None, None, ctx.user_id)
+        try:
+            if kind == "knowledge":
+                found = await platform.retrieve([cfg["knowledge_base_id"]], render(cfg["query"], values))
+                return found, None
+            scope = (cfg["scope"], ctx.org if cfg["scope"] == "organization" else ctx.user_id or "")
+            text = render(cfg["content"], values)
+            if cfg["operation"] == "save":
+                return await platform.save(scope[0], text, scope[1]), None
+            return await platform.recall(text, [scope]), None
+        except PlatformError as exc:
+            raise NodeError(exc.code, exc.message) from exc
     if kind == "agent":
         return await ctx.agent(cfg["agent_id"], render(cfg["prompt"], values)), None
     if kind == "team":

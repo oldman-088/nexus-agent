@@ -14,6 +14,7 @@ from app.core.rbac import AuthContext, require
 from app.db.models import (
     Agent,
     AgentVersion,
+    KnowledgeBase,
     Organization,
     Run,
     Team,
@@ -240,7 +241,11 @@ async def check(
             team = await session.get(Team, cfg["team_id"])
             if team is None or team.organization_id != ctx.organization_id:
                 issues.append(Issue("unknown_team", "Choose an existing team.", top))
-        elif kind == "tool" and gateway.get(cfg["tool"]) is None:
+        elif kind == "knowledge":
+            base = await session.get(KnowledgeBase, cfg["knowledge_base_id"])
+            if base is None or base.organization_id != ctx.organization_id:
+                issues.append(Issue("unknown_knowledge_base", "Choose an existing knowledge base.", top))
+        elif kind == "tool" and gateway.get(cfg["tool"]) is None and not cfg["tool"].startswith("mcp__"):
             issues.append(Issue("unknown_tool", f"There is no tool named {cfg['tool']}.", top))
     return issues, graph, agent_versions
 

@@ -370,6 +370,11 @@ class SandboxOutputPayload(BaseModel):
     text: str
 
 
+class NotificationCreatedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: str
+
+
 PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "run.created": RunCreatedPayload,
     "run.started": RunStartedPayload,
@@ -423,6 +428,7 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "artifact.created": ArtifactCreatedPayload,
     "workspace.updated": WorkspaceUpdatedPayload,
     "sandbox.output": SandboxOutputPayload,
+    "notification.created": NotificationCreatedPayload,
 }
 
 EVENT_TYPES = tuple(PAYLOAD_MODELS)

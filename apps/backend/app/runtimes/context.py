@@ -16,6 +16,7 @@ from app.events.store import EventBus, append_event
 from app.sandbox.manager import SandboxManager
 from app.services.approvals import ApprovalHub
 from app.tools.gateway import ToolGateway
+from app.tools.registry import ToolDef
 
 ConnectionResolver = Callable[[AsyncSession, Run, StateHint], Awaitable[ModelConnection]]
 
@@ -29,6 +30,8 @@ class RuntimeDeps:
     resolve_connection: ConnectionResolver
     step_timeout_s: float = 180.0
     sandbox: SandboxManager | None = None
+    # the organization's own tools (MCP), looked up per run
+    extra_tools: Callable[[str], Awaitable[dict[str, ToolDef]]] | None = None
 
 
 class RunEnded(Exception):

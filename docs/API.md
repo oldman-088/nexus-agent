@@ -119,3 +119,18 @@ Cancel, resume, events and approvals use the existing run and approval endpoints
 | `GET /artifacts/{id}/content` | download |
 
 New events: `artifact.created`, and the extensions `workspace.updated` and `sandbox.output` (live, not stored).
+
+
+---
+
+# Phase 6: platform
+
+| Area | Endpoints |
+|---|---|
+| Memory | `GET/POST /memories`, `PUT/DELETE /memories/{id}`, `POST /memories/search`, `GET/PUT /memory-settings` |
+| Knowledge | `GET/POST /knowledge-bases`, `DELETE /knowledge-bases/{id}`, `GET/POST /knowledge-bases/{id}/documents`, `POST /knowledge-bases/{id}/search`, `GET /documents/{id}/chunks`, `DELETE /documents/{id}` |
+| MCP | `GET/POST /mcp/servers`, `POST /mcp/servers/{id}/{check,toggle,call,resource,prompt}`, `DELETE /mcp/servers/{id}` |
+| Schedules | `GET/POST /schedules`, `POST /schedules/{id}/toggle`, `DELETE /schedules/{id}`, `GET /schedule-calendar?start=&end=` |
+| Other | `GET /notifications`, `POST /notifications/read`, `GET /metrics?days=` |
+
+New event: `notification.created`.

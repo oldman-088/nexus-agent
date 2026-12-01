@@ -28,6 +28,12 @@ const StudioPage = lazy(() => import("@/features/workflows/StudioPage").then((m)
 const WorkflowsPage = lazy(() => import("@/features/workflows/WorkflowsPage").then((m) => ({ default: m.WorkflowsPage })));
 const WorkspacePage = lazy(() => import("@/features/workspace/WorkspacePage").then((m) => ({ default: m.WorkspacePage })));
 const WorkspacesPage = lazy(() => import("@/features/workspace/WorkspacesPage").then((m) => ({ default: m.WorkspacesPage })));
+const KnowledgePage = lazy(() => import("@/features/knowledge/KnowledgePage").then((m) => ({ default: m.KnowledgePage })));
+const MemoryPage = lazy(() => import("@/features/memory/MemoryPage").then((m) => ({ default: m.MemoryPage })));
+const McpPage = lazy(() => import("@/features/mcp/McpPage").then((m) => ({ default: m.McpPage })));
+const SchedulesPage = lazy(() => import("@/features/schedules/SchedulesPage").then((m) => ({ default: m.SchedulesPage })));
+const ObservabilityPage = lazy(() => import("@/features/observability/ObservabilityPage").then((m) => ({ default: m.ObservabilityPage })));
+const AuditPage = lazy(() => import("@/features/audit/AuditPage").then((m) => ({ default: m.AuditPage })));
 const OrgMapPage = lazy(() => import("@/features/orgmap/OrgMapPage").then((m) => ({ default: m.OrgMapPage })));
 const later = (el: ReactElement): ReactElement => <Suspense fallback={<LoadingRows />}>{el}</Suspense>;
 
@@ -55,6 +61,12 @@ const router = createHashRouter([
       { path: "workflows/:id", element: later(<StudioPage />) },
       { path: "workspaces", element: later(<WorkspacesPage />) },
       { path: "workspaces/:id", element: later(<WorkspacePage />) },
+      { path: "knowledge", element: later(<KnowledgePage />) },
+      { path: "memory", element: later(<MemoryPage />) },
+      { path: "mcp", element: later(<McpPage />) },
+      { path: "schedules", element: later(<SchedulesPage />) },
+      { path: "observability", element: later(<ObservabilityPage />) },
+      { path: "audit", element: later(<AuditPage />) },
       { path: "chat", element: <ChatPage /> },
       { path: "runs", element: <RunsPage /> },
       { path: "runs/:id", element: <RunDetailPage /> },

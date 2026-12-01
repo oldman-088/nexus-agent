@@ -54,6 +54,7 @@ export const EVENT_PAYLOADS = {
   "artifact.created": z.object({ artifact_id: z.string(), name: z.string(), path: z.string(), size: z.number().int() }),
   "workspace.updated": z.object({ reason: z.string() }),
   "sandbox.output": z.object({ text: z.string() }),
+  "notification.created": z.object({ kind: z.string() }),
 } as const;
 
 export type EventType = keyof typeof EVENT_PAYLOADS;

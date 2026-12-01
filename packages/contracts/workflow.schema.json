@@ -42,7 +42,9 @@
        "human_approval",
        "subworkflow",
        "python",
-       "shell"
+       "shell",
+       "knowledge",
+       "memory"
       ]
      },
      "label": {
@@ -462,6 +464,75 @@
     },
     "required": [
      "code"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "knowledge": {
+   "category": "ai",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "knowledge_base_id": {
+      "type": "string",
+      "title": "knowledge_base_id",
+      "x-widget": "knowledge",
+      "minLength": 1
+     },
+     "query": {
+      "type": "string",
+      "title": "query",
+      "x-widget": "template",
+      "minLength": 1,
+      "maxLength": 8000,
+      "default": "{{previous}}"
+     }
+    },
+    "required": [
+     "knowledge_base_id",
+     "query"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "memory": {
+   "category": "ai",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "operation": {
+      "type": "string",
+      "title": "operation",
+      "enum": [
+       "search",
+       "save"
+      ],
+      "default": "search"
+     },
+     "scope": {
+      "type": "string",
+      "title": "scope",
+      "enum": [
+       "organization",
+       "user"
+      ],
+      "default": "organization"
+     },
+     "content": {
+      "type": "string",
+      "title": "content",
+      "x-widget": "template",
+      "minLength": 1,
+      "maxLength": 4000,
+      "default": "{{previous}}"
+     }
+    },
+    "required": [
+     "operation",
+     "scope",
+     "content"
     ],
     "additionalProperties": false
    }

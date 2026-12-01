@@ -27,6 +27,7 @@ class ToolContext:
 
     config: dict[str, Any]
     workspace: Any = None
+    platform: Any = None
 
 
 Handler = Callable[[dict[str, Any], ToolContext], Awaitable[dict[str, Any]]]
@@ -137,14 +138,38 @@ async def http_get(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------- knowledge search (stub)
-async def knowledge_search(args: dict[str, Any], _ctx: ToolContext) -> dict[str, Any]:
-    return {
-        "configured": False,
-        "query": str(args["query"]),
-        "results": [],
-        "message": "Knowledge search is not configured.",
-    }
+# ---------------------------------------------------------------------------- knowledge and memory
+async def _platform(ctx: ToolContext, method: str, *args: Any) -> dict[str, Any]:
+    from .platform import PlatformError
+
+    try:
+        return await getattr(ctx.platform, method)(*args)  # type: ignore[no-any-return]
+    except PlatformError as exc:
+        raise ToolError(exc.code, exc.message) from exc
+
+
+async def knowledge_search(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    bases = [str(x) for x in ctx.config.get("knowledge_bases", [])]
+    if ctx.platform is None or not bases:
+        return {
+            "configured": False,
+            "query": str(args["query"]),
+            "results": [],
+            "message": "Knowledge search is not configured.",
+        }
+    return await _platform(ctx, "retrieve", bases, str(args["query"]))
+
+
+async def memory_save(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    if ctx.platform is None:
+        raise ToolError("unavailable", "Memory is not available here.")
+    return await _platform(ctx, "save", str(args["scope"]), str(args["content"]))
+
+
+async def memory_search(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    if ctx.platform is None:
+        raise ToolError("unavailable", "Memory is not available here.")
+    return await _platform(ctx, "recall", str(args["query"]))
 
 
 BUILTIN_TOOLS: tuple[ToolDef, ...] = (
@@ -184,7 +209,7 @@ BUILTIN_TOOLS: tuple[ToolDef, ...] = (
     ),
     ToolDef(
         "knowledge_search",
-        "Search the knowledge base (not configured in this version).",
+        "Search the knowledge bases granted to you. Cite the source document of what you use.",
         {
             "type": "object",
             "properties": {"query": {"type": "string", "maxLength": 500}},
@@ -192,5 +217,30 @@ BUILTIN_TOOLS: tuple[ToolDef, ...] = (
             "additionalProperties": False,
         },
         knowledge_search,
+    ),
+    ToolDef(
+        "memory_save",
+        "Remember a short fact for later (for this conversation, for yourself, or about the user).",
+        {
+            "type": "object",
+            "properties": {
+                "scope": {"type": "string", "enum": ["conversation", "agent", "user"]},
+                "content": {"type": "string", "minLength": 1, "maxLength": 4000},
+            },
+            "required": ["scope", "content"],
+            "additionalProperties": False,
+        },
+        memory_save,
+    ),
+    ToolDef(
+        "memory_search",
+        "Search what has been remembered and that you are allowed to see.",
+        {
+            "type": "object",
+            "properties": {"query": {"type": "string", "minLength": 1, "maxLength": 500}},
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+        memory_search,
     ),
 )

@@ -29,6 +29,8 @@ export const AgentSpecSchema = z.object({
   limits: LimitsSchema,
   permissions: z.record(z.string(), z.unknown()),
   avatar_color: z.string(),
+  // versions saved before Phase 6 have no middleware
+  middleware: z.object({ blocked_terms: z.array(z.string()), summarize_after_chars: z.number().nullable() }).default({ blocked_terms: [], summarize_after_chars: null }),
 });
 export type AgentSpec = z.infer<typeof AgentSpecSchema>;
 

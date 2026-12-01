@@ -170,6 +170,9 @@ async def test_tools_endpoint_lists_the_registry(env) -> None:  # type: ignore[n
         "artifact_save",
         "todo_update",
     }
-    assert set(tools) == {"calculator", "current_time", "http_get", "knowledge_search"} | sandbox
+    assert set(tools) == {"calculator", "current_time", "http_get", "knowledge_search"} | sandbox | {
+        "memory_save",
+        "memory_search",
+    }
     assert tools["http_get"]["requires_approval"] is True and tools["http_get"]["risk"] == "medium"
     assert tools["calculator"]["input_schema"]["required"] == ["expression"]

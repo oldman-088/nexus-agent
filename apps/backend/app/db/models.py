@@ -558,3 +558,121 @@ class Artifact(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     content_type: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[float] = _created()
+
+
+class Memory(Base):
+    __tablename__ = "memories"
+    __table_args__ = (Index("ix_memories_org_scope", "organization_id", "scope", "scope_id"),)
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    scope: Mapped[str] = mapped_column(String(20))  # conversation | agent | team | user | organization
+    scope_id: Mapped[str] = mapped_column(String(40))
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(JSON, default=list)
+    embedder: Mapped[str] = mapped_column(String(120))
+    source: Mapped[str] = mapped_column(String(20), default="owner")
+    created_at: Mapped[float] = _created()
+    updated_at: Mapped[float] = _created()
+    expires_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class KnowledgeBase(Base):
+    __tablename__ = "knowledge_bases"
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[float] = _created()
+
+
+class Document(Base):
+    __tablename__ = "documents"
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    knowledge_base_id: Mapped[str] = mapped_column(
+        String(40), ForeignKey("knowledge_bases.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    chars: Mapped[int] = mapped_column(Integer)
+    chunk_count: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[float] = _created()
+
+
+class Chunk(Base):
+    __tablename__ = "chunks"
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    knowledge_base_id: Mapped[str] = mapped_column(String(40), index=True)
+    document_id: Mapped[str] = mapped_column(String(40), ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(JSON, default=list)
+    embedder: Mapped[str] = mapped_column(String(120))
+
+
+class McpServer(Base):
+    __tablename__ = "mcp_servers"
+    __table_args__ = (UniqueConstraint("organization_id", "slug"),)
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    name: Mapped[str] = mapped_column(String(120))
+    slug: Mapped[str] = mapped_column(String(20))
+    transport: Mapped[str] = mapped_column(String(10))  # http | stdio
+    url: Mapped[str] = mapped_column(String(500), default="")
+    code: Mapped[str] = mapped_column(Text, default="")  # stdio: a Python program run inside the sandbox
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(12), default="unknown")
+    detail: Mapped[str] = mapped_column(String(300), default="")
+    tools: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    checked_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[float] = _created()
+
+
+class Schedule(Base):
+    __tablename__ = "schedules"
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(10))  # once | interval | cron
+    cron: Mapped[str] = mapped_column(String(120), default="")
+    interval_s: Mapped[int] = mapped_column(Integer, default=0)
+    timezone: Mapped[str] = mapped_column(String(60), default="UTC")
+    start_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    end_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_runs: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    retry_max: Mapped[int] = mapped_column(Integer, default=0)
+    retry_delay_s: Mapped[int] = mapped_column(Integer, default=60)
+    notify_on_failure: Mapped[bool] = mapped_column(Boolean, default=True)
+    target_type: Mapped[str] = mapped_column(String(10))  # agent | workflow
+    target_id: Mapped[str] = mapped_column(String(40))
+    input: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    run_count: Mapped[int] = mapped_column(Integer, default=0)
+    next_run_at: Mapped[float | None] = mapped_column(Float, nullable=True, index=True)
+    created_by: Mapped[str] = mapped_column(String(40))
+    created_at: Mapped[float] = _created()
+
+
+class ScheduleRun(Base):
+    __tablename__ = "schedule_runs"
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    schedule_id: Mapped[str] = mapped_column(String(40), ForeignKey("schedules.id", ondelete="CASCADE"), index=True)
+    run_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(12), index=True)  # running | completed | failed | retry
+    error: Mapped[str] = mapped_column(String(500), default="")
+    due_at: Mapped[float] = mapped_column(Float)  # when this attempt should start (retries wait)
+    created_at: Mapped[float] = _created()
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (Index("ix_notifications_org_created", "organization_id", "created_at"),)
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    kind: Mapped[str] = mapped_column(String(40))
+    params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    link: Mapped[str] = mapped_column(String(200), default="")
+    read_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[float] = _created()

@@ -9,6 +9,7 @@ import { useConnections, useSaveAgent } from "../../backend/api/queries";
 import { ApiError } from "../../backend/api/client";
 import type { Agent, AgentSpec } from "../../backend/api/schemas";
 import { DEFAULT_AVATAR } from "../avatarColors";
+import { PlatformField } from "./PlatformField";
 import { ToolsField } from "./ToolsField";
 
 export const BLANK_SPEC: AgentSpec = {
@@ -26,6 +27,7 @@ export const BLANK_SPEC: AgentSpec = {
   limits: { max_steps: 8, timeout_s: 300, max_tool_calls: 8 },
   permissions: {},
   avatar_color: DEFAULT_AVATAR,
+  middleware: { blocked_terms: [], summarize_after_chars: null },
 };
 
 export function AgentForm({ agent }: { agent?: Agent }) {
@@ -41,7 +43,7 @@ export function AgentForm({ agent }: { agent?: Agent }) {
 
   const submit = (): void =>
     save.mutate(
-      { spec, note },
+      { spec: { ...spec, middleware: { ...spec.middleware, blocked_terms: spec.middleware.blocked_terms.map((x) => x.trim()).filter(Boolean) } }, note },
       {
         onSuccess: (a) => {
           toast("success", t(agent ? "agents.savedVersion" : "agents.created", { version: a.current_version }));
@@ -110,6 +112,13 @@ export function AgentForm({ agent }: { agent?: Agent }) {
         <CardHeader title={t("agents.toolsTitle")} description={t("agents.toolsHelp")} />
         <CardBody>
           <ToolsField spec={spec} onChange={setSpec} />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title={t("agents.platformTitle")} />
+        <CardBody>
+          <PlatformField spec={spec} onChange={setSpec} />
         </CardBody>
       </Card>
 

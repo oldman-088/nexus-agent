@@ -188,3 +188,13 @@ Pinned exactly in `integrations/browser-bridge/pyproject.toml`; `uv.lock` is com
 
 - Container image: `python:3.12-slim` (PSF and Debian package licences) plus Debian `git` (GPL-2.0), used as separate programs inside the sandbox; not linked or distributed with NEXUS. The image was **not** scanned for vulnerabilities.
 - No new Python dependency: Docker is driven through its command-line client.
+
+## Added in Phase 6 (2026-12-01)
+
+| Package | Version | License | Use |
+|---|---|---|---|
+| mcp (and mcp-types) | 2.3.0 | MIT | MCP client; also installed in the sandbox image for stdio servers |
+| croniter | 7.0.0 | MIT | cron evaluation |
+| types-croniter (dev) | 6.2.4.20261122 | Apache-2.0 | typing |
+
+Transitive dependencies of `mcp` were not individually re-audited here, and Python advisories are still not scanned.

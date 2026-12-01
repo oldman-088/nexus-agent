@@ -21,6 +21,7 @@ from app.connections.base import (
 from app.core.ids import new_id
 from app.db.models import Agent, AgentVersion, Conversation, Message, Run
 from app.events.store import publish_ephemeral
+from app.memory.embeddings import normalise
 
 from .base import RunHandle, RunSpec, RunState, RuntimeCapabilities, UnsupportedOperation
 from .context import DEFAULT_STATE, RunCtx, RunEnded, RuntimeDeps, tx
@@ -29,6 +30,8 @@ from .textproto import MAX_REPAIRS, REPAIR_PROMPT, StreamRouter, parse
 from .tooling import run_tool_call
 
 log = logging.getLogger("nexus.runtime")
+KEEP_RECENT = 4
+SUMMARY_PROMPT = "Summarize this conversation briefly, keeping facts, decisions and open requests.\n\n"
 
 # Connection errors after which the owner can fix something and resume (the run is paused, not failed).
 RECOVERABLE = {"SESSION_EXPIRED", "RATE_LIMITED", "USER_ACTION_REQUIRED", "bridge_unavailable", "SELECTOR_NOT_FOUND"}
@@ -185,15 +188,23 @@ class NativeReActRuntime:
         await self._end(ctx, "paused", [("run.paused", {"reason": reason})])
         raise RunEnded
 
+    async def _last_input(self, ctx: RunCtx) -> str:
+        async with self.deps.db.session() as s:
+            run = await s.get(Run, ctx.run_id)
+            return run.input if run else ""
+
     # ------------------------------------------------------------------ the loop
     async def _execute(self, ctx: RunCtx) -> None:
         d = self.deps
         limits = {"max_steps": 8, "timeout_s": 300, "max_tool_calls": 8, **dict(ctx.spec.get("limits", {}))}
         tool_specs = [
             ToolSpec(name=t.name, description=t.description, input_schema=t.input_schema)
-            for t in d.gateway.all()
+            for t in d.gateway.all(await d.extra_tools(ctx.organization_id) if d.extra_tools else None)
             if t.name in ctx.spec.get("tools", [])
         ]
+
+        if ctx.state["step"] == 0:
+            await self._guardrail(ctx, await self._last_input(ctx), "request")
 
         async def hint(kind: str, value: Any) -> None:
             # Called by a connection while it waits. Waiting for a person is not counted against the time limit.
@@ -324,7 +335,39 @@ class NativeReActRuntime:
                 )
             ).scalars()
             msgs = [ChatMessage(role="user" if m.role == "user" else "assistant", content=m.content) for m in rows]
+        msgs = await self._summarized(ctx, conn, msgs)
         return fit(msgs, int(max_chars * 0.7))
+
+    async def _summarized(self, ctx: RunCtx, conn: ModelConnection, msgs: list[ChatMessage]) -> list[ChatMessage]:
+        """Middleware: replace older messages by a model-written summary once the history grows past the limit."""
+        limit = (ctx.spec.get("middleware") or {}).get("summarize_after_chars")
+        if not limit or len(msgs) <= KEEP_RECENT or sum(len(m.content) for m in msgs) <= int(limit):
+            return msgs
+        summary = ctx.state.get("summary")
+        if summary is None:
+            older = "\n".join(f"{m.role}: {m.content}" for m in msgs[:-KEEP_RECENT])
+            request = GenerationRequest(
+                messages=[ChatMessage(role="user", content=SUMMARY_PROMPT + older[-60_000:])],
+                timeout_s=self.deps.step_timeout_s,
+                idempotency_key=f"{ctx.run_id}:summary",
+            )
+            try:
+                summary = (await conn.generate(request)).content[:6000]
+            except ConnectionFailure as exc:
+                await self._connection_failed(ctx, exc)
+                raise
+            ctx.state["summary"] = summary
+        return [
+            ChatMessage(role="user", content="Summary of the earlier conversation:\n" + summary),
+            *msgs[-KEEP_RECENT:],
+        ]
+
+    async def _guardrail(self, ctx: RunCtx, text: str, where: str) -> None:
+        """Middleware: stop the run when a blocked term appears. The term itself is not logged."""
+        terms = (ctx.spec.get("middleware") or {}).get("blocked_terms") or []
+        folded = normalise(text)
+        if any(normalise(term) in folded for term in terms if term.strip()):
+            await self._fail(ctx, "GUARDRAIL_BLOCKED", f"A guardrail blocked the {where}: it contains a blocked term.")
 
     async def _model_turn(
         self,
@@ -364,7 +407,10 @@ class NativeReActRuntime:
                 if chunk.text:
                     full += chunk.text
                     shown = router.feed(chunk.text) if text_mode else chunk.text
-                    if shown and not (tools and not text_mode):  # with native tools, text before a call is narration
+                    guarded = bool((ctx.spec.get("middleware") or {}).get("blocked_terms"))
+                    if (
+                        shown and not guarded and not (tools and not text_mode)
+                    ):  # with native tools, text before a call is narration
                         publish_ephemeral(
                             d.bus,
                             organization_id=ctx.organization_id,
@@ -449,6 +495,8 @@ class NativeReActRuntime:
         await tx(self.deps, ctx, events=[("checkpoint.created", {"step": int(ctx.state["step"])})])
 
     async def _complete(self, ctx: RunCtx, message_id: str, text: str) -> None:
+        await self._guardrail(ctx, text, "answer")
+
         async def save(s: Any) -> None:
             s.add(
                 Message(

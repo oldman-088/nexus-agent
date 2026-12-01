@@ -13,3 +13,5 @@ export const human_approval: Validator;
 export const subworkflow: Validator;
 export const python: Validator;
 export const shell: Validator;
+export const knowledge: Validator;
+export const memory: Validator;

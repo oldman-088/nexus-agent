@@ -21,7 +21,13 @@
     "prs": "Pull requests",
     "orgmap": "Org map",
     "workflows": "Workflows",
-    "workspaces": "Workspaces"
+    "workspaces": "Workspaces",
+    "knowledge": "Knowledge",
+    "memory": "Memory",
+    "mcp": "MCP servers",
+    "schedules": "Schedules",
+    "observability": "Observability",
+    "audit": "Audit log"
   },
   "common": {
     "back": "Back",
@@ -125,7 +131,13 @@
     "goPrs": "Go to Pull requests",
     "goOrgMap": "Go to the Org map",
     "goWorkflows": "Go to Workflows",
-    "goWorkspaces": "Go to Workspaces"
+    "goWorkspaces": "Go to Workspaces",
+    "goKnowledge": "Go to Knowledge",
+    "goMemory": "Go to Memory",
+    "goMcp": "Go to MCP servers",
+    "goSchedules": "Go to Schedules",
+    "goObservability": "Go to Observability",
+    "goAudit": "Go to the Audit log"
   },
   "connections": {
     "title": "Connections",
@@ -524,7 +536,15 @@
       "invalid_approval_tool": "Approval can only be set for ticked tools.",
       "validation": "Check the fields and try again.",
       "forbidden": "You do not have permission to change agents."
-    }
+    },
+    "platformTitle": "Knowledge and safeguards",
+    "knowledge": "Knowledge bases",
+    "knowledgeHint": "Used by the knowledge_search tool.",
+    "noKnowledge": "No knowledge bases exist yet.",
+    "blockedTerms": "Blocked terms (one per line)",
+    "blockedTermsHint": "A run stops if a request or answer contains one. Answers are then not streamed.",
+    "summarize": "Summarize history beyond (characters)",
+    "summarizeHint": "Empty turns it off. It uses one extra model call."
   },
   "chat": {
     "title": "Chat",
@@ -1073,7 +1093,9 @@
       "sub_end": "Sub-workflow end",
       "sub_output": "Sub-workflow result",
       "python": "Python",
-      "shell": "Shell"
+      "shell": "Shell",
+      "knowledge": "Knowledge search",
+      "memory": "Memory"
     },
     "category": {
       "flow": "Flow",
@@ -1106,7 +1128,11 @@
       "is_empty": "is empty",
       "is_not_empty": "is not empty",
       "object": "Object (by node)",
-      "text": "Text"
+      "text": "Text",
+      "search": "Search",
+      "save": "Save",
+      "organization": "Organization",
+      "user": "Personal"
     },
     "field": {
       "label": "Label",
@@ -1131,7 +1157,12 @@
       "workflow_id": "Workflow",
       "version": "Published version",
       "input": "Input",
-      "code": "Code"
+      "code": "Code",
+      "knowledge_base_id": "Knowledge base",
+      "query": "Query",
+      "operation": "Operation",
+      "scope": "Scope",
+      "content": "Content or query"
     },
     "template": {
       "approval_gate": {
@@ -1197,5 +1228,204 @@
     "exit": "exit {{code}}",
     "openWorkspace": "Open workspace",
     "noRemote": "Local repository only: there is no remote to pull from or push to."
+  },
+  "knowledge": {
+    "title": "Knowledge",
+    "subtitle": "Text documents your agents can search, with the source of every result.",
+    "search": "Search",
+    "query": "Search this knowledge base",
+    "noHits": "Nothing matched.",
+    "source": "Source",
+    "chunk": "part {{n}}",
+    "score": "score {{score}}",
+    "documents": "Documents",
+    "noDocuments": "No documents yet.",
+    "deleteNamed": "Delete {{name}}",
+    "upload": "Text file",
+    "textOnly": "Text, Markdown, CSV, JSON and YAML only (no PDF or Office files).",
+    "documentName": "Document name",
+    "text": "Text",
+    "add": "Add document",
+    "newName": "New knowledge base name",
+    "create": "Create",
+    "emptyTitle": "No knowledge bases yet",
+    "emptyHelp": "Create one, add documents, then grant it to an agent.",
+    "choose": "Knowledge base",
+    "deleteBase": "Delete knowledge base",
+    "deleteConfirm": "Delete {{name}} and its documents?",
+    "chunks_one": "{{count}} part",
+    "chunks_other": "{{count}} parts"
+  },
+  "memory": {
+    "title": "Memory",
+    "subtitle": "Facts kept for later, each inside one scope.",
+    "lexical": "Search is built-in and lexical: it matches words and word parts, not meaning.",
+    "embedder": "Embedding model: {{name}}",
+    "addOrSearch": "Add or search",
+    "scope": "Scope",
+    "target": "Which one",
+    "content": "Memory text",
+    "add": "Remember",
+    "query": "Search in this scope",
+    "search": "Search",
+    "showAll": "Show all",
+    "emptyTitle": "Nothing remembered yet",
+    "emptyHelp": "Agents with the memory tools write here, and so can you.",
+    "expires": "expires {{date}}",
+    "edit": "Edit memory",
+    "delete": "Delete memory",
+    "retention": "Retention and embeddings",
+    "retentionHelp": "Days to keep memory of each scope. Empty keeps it.",
+    "embeddingConnection": "Embedding connection",
+    "embeddingHint": "Changing it hides memory embedded with the previous one until it is saved again.",
+    "builtin": "Built-in lexical",
+    "embeddingModel": "Embedding model",
+    "scopes": {
+      "conversation": "Conversation",
+      "agent": "Agent",
+      "team": "Team",
+      "user": "Personal",
+      "organization": "Organization"
+    }
+  },
+  "mcp": {
+    "title": "MCP servers",
+    "subtitle": "External tools through the Model Context Protocol. Their tools always ask for approval.",
+    "add": "Add server",
+    "addHelp": "HTTP servers are contacted directly. Local programs run inside the isolated sandbox without network.",
+    "name": "Name",
+    "slug": "Short name",
+    "slugHint": "Lower-case Latin letters, digits, underscore. Used in tool names.",
+    "transport": "Connection type",
+    "stdio": "Python program (stdio, sandboxed)",
+    "url": "Server URL",
+    "code": "Server program",
+    "codeHint": "Python using the mcp package; it must call run(\"stdio\").",
+    "emptyTitle": "No servers yet",
+    "emptyHelp": "Add a server to offer its tools to agents and workflows.",
+    "disabled": "Disabled",
+    "check": "Check now",
+    "disable": "Disable",
+    "enable": "Enable",
+    "deleteNamed": "Delete {{name}}",
+    "deleteConfirm": "Delete the server {{name}}?",
+    "tools": "Tools",
+    "playground": "Playground",
+    "pick": "What to try",
+    "tool": "Tool",
+    "resource": "Resource",
+    "prompt": "Prompt",
+    "arguments": "Arguments (JSON)",
+    "run": "Run",
+    "result": "Result",
+    "status": {
+      "ok": "Healthy",
+      "error": "Unreachable",
+      "unknown": "Not checked"
+    },
+    "http": "HTTP"
+  },
+  "schedules": {
+    "title": "Schedules",
+    "subtitle": "Run an agent or a published workflow at set times.",
+    "emptyTitle": "No schedules yet",
+    "emptyHelp": "Create one below.",
+    "active": "Active",
+    "inactive": "Stopped",
+    "runCount": "Runs: {{n}}",
+    "nextRun": "Next: {{date}}",
+    "pause": "Pause",
+    "resume": "Resume",
+    "deleteNamed": "Delete {{name}}",
+    "deleteConfirm": "Delete the schedule {{name}}?",
+    "new": "New schedule",
+    "missed": "If the application was off at a due time, the schedule runs once when it starts again.",
+    "name": "Name",
+    "targetType": "What to run",
+    "workflow": "Workflow",
+    "agent": "Agent",
+    "target": "Target",
+    "input": "Input or message",
+    "kind": "Timing",
+    "cron": "Cron expression",
+    "cronHint": "Five fields: minute hour day month weekday.",
+    "minutes": "Every (minutes)",
+    "timezone": "Time zone",
+    "start": "Start",
+    "end": "End",
+    "maxRuns": "Maximum runs",
+    "retries": "Retries after failure",
+    "retryDelay": "Seconds between retries",
+    "notify": "Notify me if it finally fails",
+    "create": "Create schedule",
+    "calendar": "Calendar",
+    "previous": "Previous month",
+    "next": "Next month",
+    "more": "+{{n}} more",
+    "kinds": {
+      "once": "Once",
+      "interval": "Interval",
+      "cron": "Cron"
+    },
+    "status": {
+      "planned": "Planned",
+      "running": "Running",
+      "retry": "Waiting",
+      "completed": "Completed",
+      "failed": "Failed"
+    }
+  },
+  "metrics": {
+    "title": "Observability",
+    "subtitle": "Computed from stored runs and events.",
+    "period": "Period",
+    "days": "Last {{n}} days",
+    "runs": "Runs",
+    "success": "Success rate",
+    "duration": "Median run duration",
+    "waiting": "Time waiting for you",
+    "queue": "Queue depth now",
+    "approvals": "Pending approvals",
+    "truncated": "Only the most recent events are included.",
+    "perDay": "Runs per day (UTC, last 14 shown)",
+    "tools": "Tool durations",
+    "toolAverage": "Average duration by tool",
+    "none": "No data in this period.",
+    "connections": "Connections",
+    "usageNote": "Token usage appears only when the connection reports it. Costs are not estimated.",
+    "notReported": "Not reported",
+    "col": {
+      "tool": "Tool",
+      "calls": "Calls",
+      "failed": "Failed",
+      "p95": "95th percentile",
+      "p50": "Median",
+      "connection": "Connection",
+      "tokens": "Tokens"
+    }
+  },
+  "audit": {
+    "title": "Audit log",
+    "subtitle": "Who changed or ran what (latest 100 entries).",
+    "forbidden": "Your role cannot read the audit log.",
+    "filter": "Filter by action or target",
+    "empty": "No matching entries",
+    "col": {
+      "when": "When",
+      "action": "Action",
+      "target": "Target",
+      "actor": "Actor",
+      "details": "Details"
+    }
+  },
+  "notifications": {
+    "title": "Notifications",
+    "empty": "No notifications.",
+    "kind": {
+      "schedule_failed": "Schedule {{name}} failed after {{attempts}} attempt(s): {{error}}",
+      "mcp_unhealthy": "MCP server {{name}} stopped answering"
+    },
+    "open_one": "Notifications: {{count}} unread",
+    "open_other": "Notifications: {{count}} unread"
   }
 }

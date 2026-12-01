@@ -135,3 +135,22 @@ Limitations:
 - The backend needs permission to use Docker, which on a typical Linux installation is **equivalent to root** on the host. Only fixed argument lists are passed to it.
 - Workspace copies and artifacts are stored unencrypted in the backend's state folder and are not expired automatically.
 - A single huge workspace is held in memory while it is copied (bounded by the 128 MB workspace limit).
+
+---
+
+# Phase 6 additions
+
+| Rule | Where / test |
+|---|---|
+| Memory is always searched inside named scopes taken from the run, never from model input; personal memory is private even inside an organization | `tools/platform.py`; `test_memory_scopes_are_isolated`, `test_personal_memory_is_private…` |
+| Knowledge bases must be granted to an agent; retrieval is filtered by organization | `test_documents_are_retrieved…` |
+| MCP tools always need approval; managing servers and the playground need `connections:write`; playground calls are audited | `test_http_mcp_server…` |
+| stdio MCP servers have no network and no host files | `test_stdio_mcp_server_runs_inside_the_sandbox` |
+| Scheduled runs use the creator's current role and respect the emergency stop | `test_the_emergency_stop_blocks_scheduled_runs…` |
+| Guardrails: blocked terms stop a run; answers are not streamed while terms are configured | `test_guardrails_block_requests_and_answers` |
+
+Limitations:
+- **An HTTP MCP URL is requested by the backend as entered** (including private addresses): only administrators can add one.
+- Retrieved documents, memory and MCP results are untrusted text that reaches the model (prompt injection); approvals on sensitive tools are the main mitigation.
+- Guardrails are plain substring matching (after case and letter folding) and are easy to evade; they are not a safety system.
+- Memory and documents are stored unencrypted.

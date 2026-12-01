@@ -13,6 +13,7 @@ dev = [
   "pytest-asyncio==1.5.0",
   "types-PyYAML",
   "types-jsonschema",
+  "types-croniter==6.2.4.20261122",
 ]
 
 [tool.uv]
@@ -37,6 +38,7 @@ ignore = ["S101"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S105", "S106"]
 "**/backend_tests/**" = ["S105", "S106"]
+"apps/backend/app/memory/embeddings.py" = ["RUF001"]  # folds Arabic and Persian letter variants
 "apps/backend/app/workforce/prompts.py" = ["E501"]  # prompt text: long lines are the content
 
 [tool.mypy]

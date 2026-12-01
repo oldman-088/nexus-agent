@@ -29,6 +29,9 @@ export const useLiveStreams = create<State>()((set) => ({
         if (c.offset > prev.text.length) continue; // a gap cannot be applied
         messages[key] = { ...prev, text: prev.text.slice(0, c.offset) + c.text };
       }
+      // A long mission streams many messages; keep the newest ones only.
+      const keys = Object.keys(messages);
+      if (keys.length > 120) for (const k of keys.slice(0, keys.length - 120)) delete messages[k];
       return { messages };
     }),
   clearRun: (runId) => set((state) => ({ messages: Object.fromEntries(Object.entries(state.messages).filter(([, m]) => m.runId !== runId)) })),

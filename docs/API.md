@@ -47,3 +47,38 @@ delivered (`uncertain_submission`) it refuses until the caller sends `resend: tr
 `WS /events/ws`: send `{"type":"auth","token"}`, then `{"type":"subscribe","after":<last seq>}` (`-1` = from now, `run_id` optional).
 The server replays persisted events after `after`, sends `{"type":"ready"}`, then live events. High-frequency `agent.stream` chunks are live only (`seq: null`).
 See `docs/EVENTS.md`.
+
+---
+
+# Phase 3: teams, missions, pull requests, message bus, safety
+
+Same base URL, auth and error format as above. New permissions: `missions:read` (viewer+), `missions:write` (member+), `system:emergency_stop` (admin, owner).
+
+## Teams
+`GET/POST /teams`, `GET/PUT/DELETE /teams/{id}`. A team has a `pattern` (`sequential | hierarchical | parallel | selector`), `limits`
+(`max_workers, max_concurrency, max_retries, max_replans, timeout_s`, each with a hard cap) and ordered `members` `{agent_id, role, capabilities}`.
+A team that has missions cannot be deleted (409).
+
+## Missions
+`GET/POST /missions` (`{team_id, title, objective, auto_approve_plan, limits}`; 422 if the team lacks a manager, reviewer or worker, a member is disabled or has no connection; 423 while the emergency stop is engaged),
+`GET /missions/{id}` (mission, tasks with `depends_on`, pull requests, `live`).
+Owner actions: `POST /missions/{id}/approve-plan | reject-plan {reason} | answer {answer} | pause | resume | cancel`,
+`POST /missions/{id}/tasks/{task}/retry | reassign {agent_id}`.
+
+Mission states: `planning → (awaiting_clarification) → (awaiting_plan_approval) → running → aggregating → completed`, plus `paused`, `failed`, `cancelled`.
+Task states: `pending, running, completed, failed, replaced, cancelled`. A mission is also a run (`run_id`): its timeline is `GET /runs/{run_id}/events`.
+
+## Pull requests
+`GET /pull-requests?mission_id=&status=`, `GET /pull-requests/{id}` (the diff, shortened at 40,000 characters, and the reviews).
+PR states: `open` (in review), `approved`, `changes_requested`, `merged`, `closed`, `conflict`. Merge approvals appear in `/approvals` with `tool = "merge_pr"` (an unreadable reviewer verdict: `review_verdict`).
+
+## Message bus
+`POST /messages {kind, content, recipient_agent_id?, topic?, mission_id?, correlation_id?}` (as the owner side; the engine posts as agents) and
+`GET /messages?mission_id=&agent_id=&topic=&after=&limit=`. See TD-033 for the authorization rules.
+
+## Safety
+`GET/POST /system/emergency-stop {engaged, reason}`, `POST /agents/{id}/stop` (returns how many tasks and runs were interrupted), `GET /org-map`.
+`GET /dashboard` now also returns `missions_total`, `missions_by_status`, `pull_requests_open`, `pull_requests_merged`.
+
+## Connections
+`kind: "custom"` with `config: {"engine": "demo", "delay_ms": 0..2000}` creates the scripted demo model (TD-035).

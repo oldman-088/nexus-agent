@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import AuthContext, require
-from app.db.models import Agent, Approval, AuditLog, Event, ProviderConnection, Run
+from app.db.models import Agent, Approval, AuditLog, Event, Mission, ProviderConnection, PullRequest, Run
 from app.events.store import events_after, to_wire
 
 from .errors import AppError, NotFound
@@ -80,6 +80,11 @@ async def dashboard(session: AsyncSession, ctx: AuthContext) -> dict[str, Any]:
     status_rows = (
         await session.execute(select(Run.status, func.count()).where(Run.organization_id == org).group_by(Run.status))
     ).all()
+    mission_rows = (
+        await session.execute(
+            select(Mission.status, func.count()).where(Mission.organization_id == org).group_by(Mission.status)
+        )
+    ).all()
     return {
         "agents": await count(
             select(func.count()).select_from(Agent).where(Agent.organization_id == org, Agent.deleted_at.is_(None))
@@ -100,6 +105,20 @@ async def dashboard(session: AsyncSession, ctx: AuthContext) -> dict[str, Any]:
             .where(Approval.organization_id == org, Approval.status == "pending")
         ),
         "events": await count(select(func.count()).select_from(Event).where(Event.organization_id == org)),
+        "missions_total": sum(n for _s, n in mission_rows),
+        "missions_by_status": {s: n for s, n in mission_rows},
+        "pull_requests_open": await count(
+            select(func.count())
+            .select_from(PullRequest)
+            .where(
+                PullRequest.organization_id == org, PullRequest.status.in_(("open", "approved", "changes_requested"))
+            )
+        ),
+        "pull_requests_merged": await count(
+            select(func.count())
+            .select_from(PullRequest)
+            .where(PullRequest.organization_id == org, PullRequest.status == "merged")
+        ),
     }
 
 

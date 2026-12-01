@@ -59,7 +59,7 @@ export const DiffSchema = z.object({
   changes: z.array(z.object({ field: z.string(), before: z.unknown(), after: z.unknown() })),
 });
 
-export const ConnectionKind = z.enum(["browser_session", "local", "api"]);
+export const ConnectionKind = z.enum(["browser_session", "local", "api", "custom"]);
 export const ConnectionSchema = z.object({
   id: z.string(),
   kind: ConnectionKind,
@@ -175,6 +175,10 @@ export const DashboardSchema = z.object({
   runs_by_status: z.record(z.string(), z.number()),
   pending_approvals: z.number(),
   events: z.number(),
+  missions_total: z.number(),
+  missions_by_status: z.record(z.string(), z.number()),
+  pull_requests_open: z.number(),
+  pull_requests_merged: z.number(),
 });
 
 export const ToolSchema = z.object({ name: z.string(), description: z.string(), input_schema: z.record(z.string(), z.unknown()), requires_approval: z.boolean(), risk: z.string() });

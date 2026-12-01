@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { keys } from "../backend/api/queries";
+import { tkeys } from "../backend/api/teamQueries";
 import type { EventWire } from "../backend/api/schemas";
 import { queueChunk, useLiveStreams } from "../chat/store/streams";
 
@@ -13,6 +14,22 @@ function appendToRunEvents(qc: QueryClient, runId: string, ev: EventWire): void 
   });
 }
 
+const MISSION_PREFIXES = [["missions"], ["mission"], ["prs"], ["pr"], ["messages"], ["org-map"], ["approvals"]] as const;
+const pendingInvalidations = new Map<QueryClient, ReturnType<typeof setTimeout>>();
+
+/** Mission events arrive in bursts; refetch once per 150 ms instead of once per event. */
+function invalidateMission(qc: QueryClient): void {
+  if (pendingInvalidations.has(qc)) return;
+  pendingInvalidations.set(
+    qc,
+    setTimeout(() => {
+      pendingInvalidations.delete(qc);
+      for (const k of MISSION_PREFIXES) void qc.invalidateQueries({ queryKey: [...k] });
+      void qc.invalidateQueries({ queryKey: keys.dashboard });
+    }, 150),
+  );
+}
+
 /** Each event updates only the queries it affects. High-frequency stream chunks never enter the query cache. */
 export function applyBackendEvent(qc: QueryClient, ev: EventWire): void {
   const type = ev.event_type;
@@ -23,6 +40,16 @@ export function applyBackendEvent(qc: QueryClient, ev: EventWire): void {
     return;
   }
   if (runId) appendToRunEvents(qc, runId, ev);
+  if (type.startsWith("emergency_stop.")) {
+    void qc.invalidateQueries({ queryKey: tkeys.emergency });
+    invalidateMission(qc);
+    return;
+  }
+  if (ev.source_runtime === "software_team" || type === "message.sent") {
+    invalidateMission(qc);
+    if (type === "run.completed" || type === "run.failed" || type === "run.cancelled") useLiveStreams.getState().clearRun(runId ?? "");
+    return;
+  }
 
   if (type === "run.created") {
     void qc.invalidateQueries({ queryKey: ["conversations"] });

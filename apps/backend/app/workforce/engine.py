@@ -1,0 +1,681 @@
+"""Workforce engine: mission -> plan (task DAG) -> concurrent execution -> replan on failure -> summary.
+
+All progress lives in the database (mission and task rows), so the engine can be started again at any time: it reads the
+state and continues. Waiting for the owner (clarification, plan approval, pause) ends the engine task; an API action
+changes the state and starts it again.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.connections.base import ConnectionFailure
+from app.core.ids import new_id
+from app.db.models import Agent, Approval, Mission, PullRequest, Run, Task, TaskDependency, Team, TeamMember
+
+from . import prompts as P
+from .context import (
+    TERMINAL,
+    Member,
+    MissionCtx,
+    WorkforceDeps,
+    call_role,
+    emergency_engaged,
+    load_member_spec,
+    mtx,
+    post_message,
+)
+from .plan import PlanError, PlanTask, parse_planner_reply
+from .task_runner import TaskRunner
+
+log = logging.getLogger("nexus.workforce")
+TICK_S = 0.2
+
+
+class WorkforceEngine:
+    def __init__(self, deps: WorkforceDeps) -> None:
+        self.d = deps
+        self.live: dict[str, MissionCtx] = {}
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._cancel_requested: set[str] = set()
+
+    # ------------------------------------------------------------------ public control
+    def kick(self, mission_id: str) -> None:
+        """Start (or continue) the engine for a mission unless it is already running."""
+        t = self._tasks.get(mission_id)
+        if t is not None and not t.done():
+            return
+        task = asyncio.create_task(self._guard(mission_id))
+        self._tasks[mission_id] = task
+        task.add_done_callback(
+            lambda _t: self._tasks.pop(mission_id, None) if self._tasks.get(mission_id) is task else None
+        )
+
+    def is_live(self, mission_id: str) -> bool:
+        t = self._tasks.get(mission_id)
+        return t is not None and not t.done()
+
+    async def cancel(self, mission_id: str) -> None:
+        """Cancel the whole engine task (planning, running tasks, approval waits); _guard then closes the mission."""
+        self._cancel_requested.add(mission_id)
+        ctx = self.live.get(mission_id)
+        if ctx:
+            for _agent, at in list(ctx.live.values()):
+                at.cancel()
+        engine_task = self._tasks.get(mission_id)
+        if engine_task is not None and not engine_task.done():
+            engine_task.cancel()
+
+    def stop_agent(self, agent_id: str) -> int:
+        """Per-agent stop: cancel what the agent is doing now (the task goes back to the pool for another worker)."""
+        n = 0
+        for ctx in self.live.values():
+            for task_id, (aid, at) in list(ctx.live.items()):
+                if aid == agent_id:
+                    ctx.stop_reason[task_id] = "agent_stop"
+                    at.cancel()
+                    n += 1
+        return n
+
+    def stop_all(self, organization_id: str) -> None:
+        for ctx in self.live.values():
+            if ctx.organization_id == organization_id:
+                for task_id, (_aid, at) in list(ctx.live.items()):
+                    ctx.stop_reason[task_id] = "emergency_stop"
+                    at.cancel()
+
+    async def shutdown(self) -> None:
+        tasks = list(self._tasks.values())
+        for t in tasks:
+            t.cancel()
+        for t in tasks:
+            with contextlib.suppress(BaseException):  # shutting down
+                await t
+
+    # ------------------------------------------------------------------ lifecycle
+    async def _guard(self, mission_id: str) -> None:
+        ctx: MissionCtx | None = None
+        try:
+            ctx = await self._load(mission_id)
+            self.live[mission_id] = ctx
+            await self._loop(ctx)
+        except asyncio.CancelledError:
+            if mission_id in self._cancel_requested and ctx is not None:
+                await asyncio.shield(self._finish_cancel(ctx))
+                return
+            raise  # process shutdown: startup recovery pauses the mission
+        except Exception:
+            log.exception("mission engine crashed", extra={"run_id": mission_id})
+            if ctx is not None:
+                await self._fail(ctx, "INTERNAL_ERROR", "The mission stopped because of an internal error.")
+        finally:
+            self.live.pop(mission_id, None)
+            self._cancel_requested.discard(mission_id)
+
+    async def _load(self, mission_id: str) -> MissionCtx:
+        from app.software_team.gitrepo import Repo
+
+        async with self.d.db.session() as s:
+            m = await s.get(Mission, mission_id)
+            assert m is not None
+            team = await s.get(Team, m.team_id)
+            assert team is not None
+            rows = (
+                (await s.execute(select(TeamMember).where(TeamMember.team_id == team.id).order_by(TeamMember.position)))
+                .scalars()
+                .all()
+            )
+            members: list[Member] = []
+            for r in rows:
+                agent = await s.get(Agent, r.agent_id)
+                if agent is None or agent.deleted_at is not None:
+                    continue
+                members.append(
+                    Member(
+                        agent.id,
+                        agent.name,
+                        r.role,
+                        list(r.capabilities or []),
+                        agent.enabled,
+                        await load_member_spec(s, agent),
+                        agent.avatar_color,
+                    )
+                )
+            assert m.run_id is not None
+            return MissionCtx(m.id, m.organization_id, m.run_id, team.pattern, Repo(self.d.repos_dir / m.id), members)
+
+    async def _mission(self, ctx: MissionCtx) -> Mission:
+        async with self.d.db.session() as s:
+            m = await s.get(Mission, ctx.mission_id)
+            assert m is not None
+            return m
+
+    async def _loop(self, ctx: MissionCtx) -> None:
+        while True:
+            m = await self._mission(ctx)
+            if m.status in TERMINAL or m.status in ("awaiting_clarification", "awaiting_plan_approval", "paused"):
+                return
+            if await emergency_engaged(self.d, ctx.organization_id):
+                await self._pause(ctx, "emergency_stop")
+                return
+            if m.status == "planning":
+                await self._plan(ctx, m)
+            elif m.status == "running":
+                await self._execute(ctx)
+            elif m.status == "aggregating":
+                await self._aggregate(ctx, m)
+            else:
+                return
+
+    # ------------------------------------------------------------------ status helpers
+    async def _pause(self, ctx: MissionCtx, reason: str) -> None:
+        async def reset(s: AsyncSession) -> None:
+            for t in (
+                await s.execute(
+                    select(Task).where(Task.mission_id == ctx.mission_id, Task.status.in_(("running", "assigned")))
+                )
+            ).scalars():
+                t.status, t.assigned_agent_id = "pending", None
+
+        await mtx(
+            self.d,
+            ctx,
+            mission={"status": "paused", "pause_reason": reason},
+            run_status="paused",
+            extra=reset,
+            events=[("run.paused", {"reason": reason}, None, None)],
+        )
+
+    async def _fail(self, ctx: MissionCtx, code: str, message: str) -> None:
+        await mtx(
+            self.d,
+            ctx,
+            mission={"status": "failed", "error": {"code": code, "message": message}, "finished_at": time.time()},
+            run_status="failed",
+            error={"code": code, "message": message},
+            finished=True,
+            events=[("run.failed", {"code": code, "message": message}, None, None)],
+        )
+
+    async def _finish_cancel(self, ctx: MissionCtx) -> None:
+        async def upd(s: AsyncSession) -> None:
+            for t in (
+                await s.execute(
+                    select(Task).where(
+                        Task.mission_id == ctx.mission_id, Task.status.in_(("pending", "running", "assigned"))
+                    )
+                )
+            ).scalars():
+                t.status = "cancelled"
+            for pr in (
+                await s.execute(
+                    select(PullRequest).where(
+                        PullRequest.mission_id == ctx.mission_id, PullRequest.status.in_(("open", "approved"))
+                    )
+                )
+            ).scalars():
+                pr.status = "closed"
+            for a in (
+                await s.execute(select(Approval).where(Approval.run_id == ctx.run_id, Approval.status == "pending"))
+            ).scalars():
+                a.status = "expired"
+
+        await mtx(
+            self.d,
+            ctx,
+            mission={"status": "cancelled", "finished_at": time.time()},
+            run_status="cancelled",
+            finished=True,
+            extra=upd,
+            events=[("run.cancelled", {"reason": "cancelled by the owner"}, None, None)],
+        )
+
+    # ------------------------------------------------------------------ planning
+    async def _plan(self, ctx: MissionCtx, m: Mission) -> None:
+        manager = ctx.manager
+        if manager is None:
+            await self._fail(ctx, "NO_MANAGER", "The team has no manager.")
+            return
+        replan = (m.state or {}).get("replan")
+        existing_tasks = await self._tasks_of(ctx)
+        done_keys = [t.key for t in existing_tasks if t.status == "completed"]
+        if replan:
+            failed = next((t for t in existing_tasks if t.id == replan["task_id"]), None)
+            if failed is None:
+                await self._fail(ctx, "REPLAN_FAILED", "The failed task disappeared.")
+                return
+            prompt = P.replan_prompt(
+                m.objective,
+                (failed.key, failed.title, failed.role, str((failed.error or {}).get("message", "failed"))),
+                done_keys,
+                ctx.team_roster(),
+            )
+        else:
+            prompt = P.planner_prompt(m.objective, list(m.clarifications or []), ctx.team_roster(), 12)
+        tasks: list[PlanTask] = []
+        warnings: list[str] = []
+        question: str | None = None
+        problems: list[str] = []
+        for _try in (1, 2):
+            text = await self._ask(
+                ctx,
+                manager,
+                prompt
+                + (f"\nYour previous plan was invalid: {'; '.join(problems)}. Fix these problems." if problems else ""),
+                m.id,
+            )
+            if text is None:
+                return
+            try:
+                question, tasks, warnings = parse_planner_reply(
+                    text, ctx.roles(), existing={t.key for t in existing_tasks}
+                )
+                break
+            except PlanError as e:
+                problems = e.problems
+        else:
+            await self._fail(ctx, "PLAN_INVALID", "The planner could not produce a valid plan: " + "; ".join(problems))
+            return
+        if question:
+            await mtx(
+                self.d,
+                ctx,
+                mission={"status": "awaiting_clarification", "clarification": question},
+                run_status="paused",
+                events=[("agent.waiting", {"reason": "clarification", "position": None}, manager.agent_id, None)],
+            )
+            return
+        await self._store_plan(ctx, m, tasks, warnings, replan)
+
+    async def _ask(self, ctx: MissionCtx, member: Member, prompt: str, mission_id: str) -> str | None:
+        try:
+            return await call_role(self.d, ctx, member, prompt)
+        except ConnectionFailure as exc:
+            await self._fail(ctx, "PLANNER_FAILED", f"{member.name}: {exc.message}")
+            return None
+
+    async def _store_plan(
+        self, ctx: MissionCtx, m: Mission, tasks: list[PlanTask], warnings: list[str], replan: dict[str, Any] | None
+    ) -> None:
+        revision = m.plan_revision + 1
+        ids = {t.key: new_id("task") for t in tasks}
+        generation = revision - 1
+        events: list[tuple[str, dict[str, Any], str | None, str | None]] = []
+
+        async def save(s: AsyncSession) -> None:
+            existing = {
+                t.key: t.id for t in (await s.execute(select(Task).where(Task.mission_id == ctx.mission_id))).scalars()
+            }
+            base_pos = len(existing)
+            for i, t in enumerate(tasks):
+                s.add(
+                    Task(
+                        id=ids[t.key],
+                        organization_id=ctx.organization_id,
+                        mission_id=ctx.mission_id,
+                        key=t.key,
+                        title=t.title,
+                        description=t.description,
+                        role=t.role,
+                        status="pending",
+                        generation=generation,
+                        position=base_pos + i,
+                    )
+                )
+            await s.flush()
+            lookup = {**existing, **ids}
+            for t in tasks:
+                for d in t.depends_on:
+                    s.add(
+                        TaskDependency(
+                            task_id=ids[t.key], depends_on_task_id=lookup[d], organization_id=ctx.organization_id
+                        )
+                    )
+            if replan:
+                failed_id = replan["task_id"]
+                failed = await s.get(Task, failed_id)
+                assert failed is not None
+                failed.status = "replaced"
+                # whatever waited for the failed task now waits for its replacements
+                dependents = (
+                    (await s.execute(select(TaskDependency).where(TaskDependency.depends_on_task_id == failed_id)))
+                    .scalars()
+                    .all()
+                )
+                for dep in dependents:
+                    await s.delete(dep)
+                    for t in tasks:
+                        s.add(
+                            TaskDependency(
+                                task_id=dep.task_id, depends_on_task_id=ids[t.key], organization_id=ctx.organization_id
+                            )
+                        )
+            mm = await s.get(Mission, ctx.mission_id)
+            assert mm is not None
+            mm.plan = {
+                "revision": revision,
+                "tasks": [{"id": t.key, "title": t.title, "role": t.role, "depends_on": t.depends_on} for t in tasks],
+            }
+            mm.plan_warnings, mm.plan_revision = warnings, revision
+
+        for t in tasks:
+            events.append(
+                (
+                    "task.created",
+                    {
+                        "task_id": ids[t.key],
+                        "key": t.key,
+                        "title": t.title,
+                        "role": t.role,
+                        "depends_on": list(t.depends_on),
+                    },
+                    None,
+                    ids[t.key],
+                )
+            )
+        events.append(
+            (
+                "plan.proposed",
+                {"mission_id": ctx.mission_id, "task_count": len(tasks), "warnings": warnings, "revision": revision},
+                ctx.manager.agent_id if ctx.manager else None,
+                None,
+            )
+        )
+        auto = m.auto_approve_plan
+        new_state = {k: v for k, v in (m.state or {}).items() if k != "replan"}
+        if auto:
+            events.append(
+                ("plan.approved", {"mission_id": ctx.mission_id, "auto": True, "revision": revision}, None, None)
+            )
+        await mtx(
+            self.d,
+            ctx,
+            extra=save,
+            events=events,
+            mission={
+                "status": "running" if auto else "awaiting_plan_approval",
+                "state": new_state,
+                "pause_reason": None,
+            },
+            run_status="running" if auto else "waiting_approval",
+        )
+
+    # ------------------------------------------------------------------ execution
+    async def _tasks_of(self, ctx: MissionCtx) -> list[Task]:
+        async with self.d.db.session() as s:
+            return list(
+                (
+                    await s.execute(select(Task).where(Task.mission_id == ctx.mission_id).order_by(Task.position))
+                ).scalars()
+            )
+
+    async def _deps_of(self, ctx: MissionCtx) -> dict[str, list[str]]:
+        async with self.d.db.session() as s:
+            rows = (
+                await s.execute(
+                    select(TaskDependency).where(
+                        TaskDependency.organization_id == ctx.organization_id,
+                        TaskDependency.task_id.in_(select(Task.id).where(Task.mission_id == ctx.mission_id)),
+                    )
+                )
+            ).scalars()
+            out: dict[str, list[str]] = {}
+            for r in rows:
+                out.setdefault(r.task_id, []).append(r.depends_on_task_id)
+            return out
+
+    def _concurrency(self, ctx: MissionCtx, limits: dict[str, Any]) -> int:
+        n = min(int(limits.get("max_concurrency", 3)), int(limits.get("max_workers", 3)), max(1, len(ctx.workers)))
+        return 1 if ctx.team_pattern == "sequential" else max(1, n)
+
+    async def _execute(self, ctx: MissionCtx) -> None:
+        started_mark = time.monotonic()
+        m0 = await self._mission(ctx)
+        if m0.started_at is None:
+            await mtx(self.d, ctx, mission={"started_at": time.time()}, events=[("run.started", {}, None, None)])
+        runner = TaskRunner(self.d, ctx)
+        running: dict[str, asyncio.Task[None]] = {}
+        load: dict[str, int] = {}
+        try:
+            while True:
+                m = await self._mission(ctx)
+                active = (
+                    float((m.state or {}).get("active_s", 0.0)) + (time.monotonic() - started_mark) - ctx.excluded_s
+                )
+                if m.status != "running" or ctx.mission_id in self._cancel_requested:
+                    break
+                if await emergency_engaged(self.d, ctx.organization_id):
+                    await self._drain_for_stop(ctx, running, "emergency_stop")
+                    await self._pause(ctx, "emergency_stop")
+                    return
+                if active > float(m.limits.get("timeout_s", 1800)):
+                    await self._drain_for_stop(ctx, running, "timeout")
+                    await self._fail(ctx, "MISSION_TIMEOUT", "The mission used up its time limit.")
+                    return
+                tasks = await self._tasks_of(ctx)
+                deps = await self._deps_of(ctx)
+                by_id = {t.id: t for t in tasks}
+                failed = [t for t in tasks if t.status == "failed"]
+                ready = [
+                    t
+                    for t in tasks
+                    if t.status == "pending"
+                    and t.id not in running
+                    and all(by_id[d].status == "completed" for d in deps.get(t.id, []) if d in by_id)
+                ]
+                limit = self._concurrency(ctx, m.limits)
+                if not failed:
+                    for t in ready:
+                        if len(running) >= limit:
+                            break
+                        running[t.id] = asyncio.create_task(self._run_one(ctx, runner, t.id, load))
+                if not running:
+                    if failed:
+                        if await self._maybe_replan(ctx, m, failed[0]):
+                            return
+                        return
+                    if not ready:
+                        if all(t.status in ("completed", "replaced", "cancelled") for t in tasks):
+                            await mtx(
+                                self.d,
+                                ctx,
+                                mission={"status": "aggregating", "state": {**(m.state or {}), "active_s": active}},
+                            )
+                            return
+                        await self._fail(
+                            ctx, "DEADLOCK", "No task can run: some tasks wait for work that cannot finish."
+                        )
+                        return
+                if running:
+                    done, _ = await asyncio.wait(
+                        list(running.values()), timeout=TICK_S, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    for tid in [k for k, v in running.items() if v in done]:
+                        exc = running.pop(tid).exception()
+                        if exc is not None and not isinstance(exc, asyncio.CancelledError):
+                            raise exc
+                else:
+                    await asyncio.sleep(TICK_S)
+            await self._drain_for_stop(ctx, running, "stop")
+            m = await self._mission(ctx)
+            await self._save_active(ctx, started_mark)
+            del m
+        except asyncio.CancelledError:
+            for pending_task in running.values():
+                pending_task.cancel()
+            raise
+
+    async def _save_active(self, ctx: MissionCtx, started_mark: float) -> None:
+        m = await self._mission(ctx)
+        spent = float((m.state or {}).get("active_s", 0.0)) + (time.monotonic() - started_mark) - ctx.excluded_s
+        await mtx(self.d, ctx, mission={"state": {**(m.state or {}), "active_s": spent}})
+
+    async def _drain_for_stop(self, ctx: MissionCtx, running: dict[str, asyncio.Task[None]], reason: str) -> None:
+        """Pause/cancel/emergency: running work is cancelled (or, for a pause, allowed to finish its current step)."""
+        if reason in ("emergency_stop", "timeout"):
+            for task_id, t in list(running.items()):
+                ctx.stop_reason[task_id] = reason
+                t.cancel()
+        if running:
+            await asyncio.gather(*running.values(), return_exceptions=True)
+            running.clear()
+
+    async def _run_one(self, ctx: MissionCtx, runner: TaskRunner, task_id: str, load: dict[str, int]) -> None:
+        try:
+            await runner.run(task_id, load)
+        except asyncio.CancelledError:
+            reason = ctx.stop_reason.pop(task_id, None)
+            if reason is None and ctx.mission_id in self._cancel_requested:
+                raise
+            await asyncio.shield(self._requeue(ctx, task_id, reason or "stopped"))
+
+    async def _requeue(self, ctx: MissionCtx, task_id: str, reason: str) -> None:
+        """A task stopped on purpose goes back to the pool; an agent stop also excludes that agent."""
+
+        async def upd(s: AsyncSession) -> None:
+            t = await s.get(Task, task_id)
+            if t is None or t.status in ("completed", "cancelled"):
+                return
+            if reason == "agent_stop" and t.assigned_agent_id:
+                t.excluded_agents = [*(t.excluded_agents or []), t.assigned_agent_id]
+            t.status, t.assigned_agent_id = "pending", None
+
+        async with self.d.db.session() as s:
+            t = await s.get(Task, task_id)
+            agent_id = t.assigned_agent_id if t else None
+            attempt = t.attempts if t else 0
+        await mtx(
+            self.d,
+            ctx,
+            extra=upd,
+            events=[
+                (
+                    "task.failed",
+                    {
+                        "task_id": task_id,
+                        "code": reason.upper(),
+                        "message": f"The task was stopped ({reason}).",
+                        "attempt": attempt,
+                        "will_retry": True,
+                    },
+                    agent_id,
+                    task_id,
+                )
+            ],
+        )
+        # a stopped attempt does not count against the retry budget
+        async with self.d.db.session() as s:
+            t2 = await s.get(Task, task_id)
+            if t2 is not None and t2.attempts > 0 and t2.status == "pending":
+                t2.attempts -= 1
+                await s.commit()
+
+    async def _maybe_replan(self, ctx: MissionCtx, m: Mission, failed: Task) -> bool:
+        if m.replans >= int(m.limits.get("max_replans", 1)):
+            await self._fail(
+                ctx,
+                "TASK_FAILED",
+                f"Task {failed.key} failed and the replan limit was reached: {(failed.error or {}).get('message', '')}",
+            )
+            return True
+        await mtx(
+            self.d,
+            ctx,
+            mission={
+                "status": "planning",
+                "replans": m.replans + 1,
+                "state": {**(m.state or {}), "replan": {"task_id": failed.id}},
+            },
+            events=[
+                (
+                    "agent.delegated",
+                    {
+                        "task_id": failed.id,
+                        "from_agent_id": ctx.manager.agent_id if ctx.manager else "",
+                        "to_agent_id": ctx.manager.agent_id if ctx.manager else "",
+                        "role": "replan",
+                    },
+                    ctx.manager.agent_id if ctx.manager else None,
+                    failed.id,
+                )
+            ],
+        )
+        return True
+
+    # ------------------------------------------------------------------ summary
+    async def _aggregate(self, ctx: MissionCtx, m: Mission) -> None:
+        tasks = await self._tasks_of(ctx)
+        results = [f"{t.key}: {t.title}" for t in tasks if t.status == "completed"]
+        summary = f"{len(results)} task(s) completed: " + "; ".join(results)
+        if ctx.manager is not None:
+            with contextlib.suppress(ConnectionFailure):  # otherwise the deterministic summary above is used
+                reply = await call_role(self.d, ctx, ctx.manager, P.aggregator_prompt(m.objective, results))
+                summary = reply or summary
+        if ctx.manager:  # announce before the run is closed, so nothing follows run.completed
+            await post_message(
+                self.d,
+                ctx,
+                kind="broadcast",
+                sender=ctx.manager.agent_id,
+                recipient=None,
+                content=f"Mission finished: {summary[:300]}",
+            )
+        await mtx(
+            self.d,
+            ctx,
+            mission={"status": "completed", "summary": summary, "finished_at": time.time()},
+            run_status="completed",
+            output=summary,
+            finished=True,
+            events=[("run.completed", {"output_chars": len(summary), "steps": len(results)}, None, None)],
+        )
+
+    # ------------------------------------------------------------------ restart recovery
+    async def recover(self) -> int:
+        """After a restart active missions are paused (resumable) and approvals nobody can use expire."""
+        n = 0
+        async with self.d.db.session() as s:
+            ms = (
+                (await s.execute(select(Mission).where(Mission.status.in_(("planning", "running", "aggregating")))))
+                .scalars()
+                .all()
+            )
+            for m in ms:
+                m.status, m.pause_reason = "paused", "worker_restart"
+                run = await s.get(Run, m.run_id) if m.run_id else None
+                if run is not None:
+                    run.status = "paused"
+                from app.events.store import append_event
+
+                if m.run_id:
+                    await append_event(
+                        s,
+                        organization_id=m.organization_id,
+                        event_type="run.paused",
+                        run_id=m.run_id,
+                        source_runtime="software_team",
+                        payload={"reason": "worker_restart"},
+                    )
+                for t in (
+                    await s.execute(
+                        select(Task).where(Task.mission_id == m.id, Task.status.in_(("running", "assigned")))
+                    )
+                ).scalars():
+                    t.status, t.assigned_agent_id = "pending", None
+                if m.run_id:
+                    for a in (
+                        await s.execute(
+                            select(Approval).where(Approval.run_id == m.run_id, Approval.status == "pending")
+                        )
+                    ).scalars():
+                        a.status = "expired"
+                n += 1
+            await s.commit()
+        return n

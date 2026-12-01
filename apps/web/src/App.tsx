@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { lazy, type ReactElement, Suspense } from "react";
 import { createHashRouter, Navigate, RouterProvider } from "react-router";
 import { Layout } from "@/app/Layout";
 import { RouteError } from "@/app/RouteError";
+import { LoadingRows } from "@/components/ui/States";
 import { useDocumentLocale } from "@/app/useDocumentLocale";
 import { AgentEditPage } from "@/features/agents/AgentEditPage";
 import { AgentsPage } from "@/features/agents/AgentsPage";
@@ -15,6 +17,15 @@ import { useEventSocket } from "@/features/events/useEventSocket";
 import { RunDetailPage } from "@/features/runs/RunDetailPage";
 import { RunsPage } from "@/features/runs/RunsPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
+import { CommandBridgePage } from "@/features/bridge-room/CommandBridgePage";
+import { MissionsPage } from "@/features/missions/MissionsPage";
+import { PrsPage } from "@/features/prs/PrsPage";
+import { TeamsPage } from "@/features/teams/TeamsPage";
+
+// The graph libraries (xyflow, dagre) are only needed on these two screens.
+const MissionDetailPage = lazy(() => import("@/features/missions/MissionDetailPage").then((m) => ({ default: m.MissionDetailPage })));
+const OrgMapPage = lazy(() => import("@/features/orgmap/OrgMapPage").then((m) => ({ default: m.OrgMapPage })));
+const later = (el: ReactElement): ReactElement => <Suspense fallback={<LoadingRows />}>{el}</Suspense>;
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false } },
@@ -30,6 +41,12 @@ const router = createHashRouter([
       { path: "agents", element: <AgentsPage /> },
       { path: "agents/new", element: <AgentEditPage /> },
       { path: "agents/:id", element: <AgentEditPage /> },
+      { path: "teams", element: <TeamsPage /> },
+      { path: "missions", element: <MissionsPage /> },
+      { path: "missions/:id", element: later(<MissionDetailPage />) },
+      { path: "bridge", element: <CommandBridgePage /> },
+      { path: "pull-requests", element: <PrsPage /> },
+      { path: "org-map", element: later(<OrgMapPage />) },
       { path: "chat", element: <ChatPage /> },
       { path: "runs", element: <RunsPage /> },
       { path: "runs/:id", element: <RunDetailPage /> },

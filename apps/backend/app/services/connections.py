@@ -32,7 +32,7 @@ from .errors import AppError, NotFound
 
 
 class ConnectionBody(BaseModel):
-    kind: str = Field(pattern="^(browser_session|local|api)$")
+    kind: str = Field(pattern="^(browser_session|local|api|custom)$")
     name: str = Field(min_length=1, max_length=120)
     config: dict[str, Any] = Field(default_factory=dict)
     api_key: str | None = Field(default=None, max_length=500)
@@ -166,6 +166,16 @@ async def create_connection(
             "native_tools": bool(body.config.get("native_tools")),
         }
         provider_name = "Ollama"
+    elif body.kind == "custom":
+        if body.config.get("engine") != "demo":
+            raise AppError(
+                "unsupported_engine", "Only the scripted demo model is available as a custom connection.", 422
+            )
+        delay = int(body.config.get("delay_ms", 60))
+        if not 0 <= delay <= 2000:
+            raise AppError("invalid_delay", "delay_ms must be between 0 and 2000.", 422)
+        cfg = {"engine": "demo", "delay_ms": delay}
+        provider_name = "Demo model (scripted, no AI)"
     else:  # api
         if not await api_enabled(session, org):
             raise AppError("api_disabled", "Turn on API connections in Settings first.", 409)
@@ -254,7 +264,7 @@ async def update_connection(
         row.name = patch.name.strip()
     if patch.enabled is not None:
         row.enabled = patch.enabled
-    if patch.config is not None and row.kind != "browser_session":
+    if patch.config is not None and row.kind in ("local", "api"):
         merged = {**row.config, **{k: v for k, v in patch.config.items() if k in ("base_url", "model", "native_tools")}}
         if "base_url" in patch.config:
             merged["base_url"] = _http_url(merged["base_url"], "The address")

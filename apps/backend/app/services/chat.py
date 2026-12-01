@@ -117,6 +117,11 @@ async def start_run(session: AsyncSession, ctx: AuthContext, conversation_id: st
         raise AppError("empty_message", "Write a message first.", 422)
     if len(text) > 50_000:
         raise AppError("message_too_long", "The message is too long.", 413)
+    from app.db.models import Organization
+
+    org = await session.get(Organization, ctx.organization_id)
+    if org and (org.settings or {}).get("emergency_stop"):
+        raise AppError("emergency_stop_engaged", "The emergency stop is engaged. Clear it first.", 423)
     conv = await _conv(session, ctx, conversation_id)
     agent = await session.get(Agent, conv.agent_id)
     if agent is None or agent.deleted_at is not None:

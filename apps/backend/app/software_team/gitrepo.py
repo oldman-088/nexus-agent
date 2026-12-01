@@ -1,0 +1,202 @@
+"""A local git repository owned by NEXUS for one mission.
+
+Workers never get a shell: they return file contents, and *this module* writes them on a task branch
+(in its own worktree) and commits. ``main`` is protected: it changes only through ``merge``, which the caller
+runs after the owner approved. Only a fixed set of git commands is run, without a shell, with hooks and global
+configuration disabled and no network access.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+MAX_FILES = 20
+MAX_FILE_BYTES = 100_000
+MAX_TOTAL_BYTES = 400_000
+MAX_DIFF_CHARS = 40_000
+_PATH_OK = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$")
+_BRANCH_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$")
+
+
+class GitError(Exception):
+    pass
+
+
+class UnsafePath(GitError):
+    pass
+
+
+class MergeConflict(GitError):
+    def __init__(self, files: list[str]) -> None:
+        super().__init__("merge conflict")
+        self.files = files
+
+
+@dataclass(frozen=True)
+class DiffStat:
+    additions: int
+    deletions: int
+    files: list[str]
+
+
+def safe_path(path: str) -> str:
+    """A relative path inside the repository: no absolute paths, no `..`, nothing under `.git`."""
+    p = path.strip().replace("\\", "/")
+    parts = p.split("/")
+    if not _PATH_OK.match(p) or any(part in ("", ".", "..") or part.startswith(".git") for part in parts):
+        raise UnsafePath(f"unsafe file path: {path!r}")
+    return p
+
+
+def validate_files(files: list[dict[str, str]]) -> list[tuple[str, str]]:
+    if not files or len(files) > MAX_FILES:
+        raise GitError(f"a change needs 1 to {MAX_FILES} files")
+    out: list[tuple[str, str]] = []
+    total = 0
+    seen: set[str] = set()
+    for f in files:
+        path, content = safe_path(str(f.get("path", ""))), f.get("content")
+        if not isinstance(content, str):
+            raise GitError("file content must be text")
+        size = len(content.encode())
+        if size > MAX_FILE_BYTES or "\x00" in content:
+            raise GitError(f"{path}: file too large or not text")
+        total += size
+        if path in seen:
+            raise GitError(f"{path}: listed twice")
+        seen.add(path)
+        out.append((path, content))
+    if total > MAX_TOTAL_BYTES:
+        raise GitError("the change is too large")
+    return out
+
+
+class Repo:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._home = Path(tempfile.gettempdir()) / "nexus-git-home"
+
+    def _env(self) -> dict[str, str]:
+        self._home.mkdir(exist_ok=True)
+        return {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": str(self._home),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_TERMINAL_PROMPT": "0",
+            "LC_ALL": "C",
+        }
+
+    def _git_sync(self, args: list[str], cwd: Path | None = None, ok: tuple[int, ...] = (0,)) -> str:
+        base = [
+            "git",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "user.name=NEXUS",
+            "-c",
+            "user.email=nexus@localhost",
+            "-c",
+            "commit.gpgsign=false",
+        ]
+        proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            [*base, *args],
+            cwd=cwd or self.path,
+            env=self._env(),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if proc.returncode not in ok:
+            raise GitError(f"git {args[0]} failed: {proc.stderr.strip()[:300] or proc.stdout.strip()[:300]}")
+        return proc.stdout
+
+    async def git(self, args: list[str], cwd: Path | None = None, ok: tuple[int, ...] = (0,)) -> str:
+        return await asyncio.to_thread(self._git_sync, args, cwd, ok)
+
+    # ------------------------------------------------------------------ lifecycle
+    async def init(self, readme: str) -> None:
+        self.path.mkdir(parents=True, exist_ok=True)
+        await self.git(["init", "-q", "-b", "main"])
+        (self.path / "README.md").write_text(readme, encoding="utf-8")
+        await self.git(["add", "--", "README.md"])
+        await self.git(["commit", "-q", "-m", "Initial commit"])
+
+    async def files(self, ref: str = "main") -> list[str]:
+        out = await self.git(["ls-tree", "-r", "--name-only", ref])
+        return [line for line in out.splitlines() if line]
+
+    async def read(self, path: str, ref: str = "main") -> str:
+        return await self.git(["show", f"{ref}:{safe_path(path)}"])
+
+    async def head(self, ref: str = "main") -> str:
+        return (await self.git(["rev-parse", ref])).strip()
+
+    # ------------------------------------------------------------------ branches
+    async def commit_branch(self, branch: str, files: list[tuple[str, str]], message: str) -> str:
+        """Create (or reset) ``branch`` from main in a private worktree, write the files, commit, clean up."""
+        if not _BRANCH_OK.match(branch) or branch == "main":
+            raise GitError("bad branch name")
+        wt = Path(tempfile.mkdtemp(prefix="nexus-wt-"))
+        shutil.rmtree(wt)  # git wants to create it
+        try:
+            await self.git(["worktree", "add", "-q", "-B", branch, str(wt), "main"])
+            for rel, content in files:
+                target = wt / safe_path(rel)  # safe_path already rules out absolute paths and ".."
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+            await self.git(["add", "--all"], cwd=wt)
+            subject = message.strip().replace("\n", " ")[:120].lstrip("-") or "change"
+            await self.git(["commit", "-q", "-m", subject], cwd=wt, ok=(0, 1))
+            return (await self.git(["rev-parse", "HEAD"], cwd=wt)).strip()
+        finally:
+            await self.git(["worktree", "remove", "--force", str(wt)], ok=(0, 128))
+            shutil.rmtree(wt, ignore_errors=True)
+
+    async def stat(self, branch: str, base: str = "main") -> DiffStat:
+        out = await self.git(["diff", "--numstat", f"{base}...{branch}"])
+        adds = dels = 0
+        names: list[str] = []
+        for line in out.splitlines():
+            a, d, name = line.split("\t", 2)
+            adds += int(a) if a.isdigit() else 0
+            dels += int(d) if d.isdigit() else 0
+            names.append(name)
+        return DiffStat(adds, dels, names)
+
+    async def diff(self, branch: str, base: str = "main") -> str:
+        text = await self.git(["diff", f"{base}...{branch}"])
+        return text if len(text) <= MAX_DIFF_CHARS else text[:MAX_DIFF_CHARS] + "\n… (diff shortened)\n"
+
+    # ------------------------------------------------------------------ the protected branch
+    async def merge(self, branch: str, message: str) -> str:
+        """Merge into main (no fast-forward). On a conflict the merge is aborted and ``MergeConflict`` is raised."""
+        try:
+            await self.git(["merge", "--no-ff", "-q", "-m", message.replace("\n", " ")[:200], branch])
+        except GitError as exc:
+            conflicted = (await self.git(["diff", "--name-only", "--diff-filter=U"], ok=(0, 128))).split()
+            await self.git(["merge", "--abort"], ok=(0, 128))
+            if conflicted:
+                raise MergeConflict(conflicted) from exc
+            raise
+        return await self.head("main")
+
+    async def merge_diff(self, sha: str) -> str:
+        """The change a merge commit brought into main (used after its branch was deleted)."""
+        text = await self.git(["diff", f"{sha}^1", sha])
+        return text if len(text) <= MAX_DIFF_CHARS else text[:MAX_DIFF_CHARS] + "\n… (diff shortened)\n"
+
+    async def delete_branch(self, branch: str) -> None:
+        await self.git(["branch", "-D", branch], ok=(0, 1))
+
+    async def log(self, limit: int = 20) -> list[str]:
+        out = await self.git(["log", f"-{limit}", "--pretty=%h %s"])
+        return out.splitlines()

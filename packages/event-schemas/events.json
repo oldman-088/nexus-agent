@@ -2,33 +2,751 @@
   "$comment": "Source of truth for event payloads (spec section 7). Only events that exist in the product are listed: add one when its feature ships. Run `uv run python scripts/gen-event-types.py` after editing.",
   "envelope_version": 1,
   "events": {
-    "run.created":   {"properties": {"input_chars": {"type": "integer"}, "conversation_id": {"type": "string", "nullable": true}, "agent_version": {"type": "integer"}, "connection_id": {"type": "string", "nullable": true}}, "required": ["input_chars", "agent_version"]},
-    "run.started":   {"properties": {}, "required": []},
-    "run.paused":    {"properties": {"reason": {"type": "string"}}, "required": ["reason"]},
-    "run.resumed":   {"properties": {"resend": {"type": "boolean"}}, "required": ["resend"]},
-    "run.completed": {"properties": {"output_chars": {"type": "integer"}, "steps": {"type": "integer"}}, "required": ["output_chars", "steps"]},
-    "run.failed":    {"properties": {"code": {"type": "string"}, "message": {"type": "string"}}, "required": ["code", "message"]},
-    "run.cancelled": {"properties": {"reason": {"type": "string"}}, "required": ["reason"]},
-    "agent.started": {"properties": {"agent_name": {"type": "string"}, "runtime": {"type": "string"}}, "required": ["agent_name", "runtime"]},
-    "agent.message": {"properties": {"message_id": {"type": "string"}, "content": {"type": "string"}, "final": {"type": "boolean"}}, "required": ["message_id", "content", "final"]},
-    "agent.stream":  {"properties": {"message_id": {"type": "string"}, "offset": {"type": "integer"}, "text": {"type": "string"}}, "required": ["message_id", "offset", "text"]},
-    "agent.waiting": {"properties": {"reason": {"type": "string"}, "position": {"type": "integer", "nullable": true}}, "required": ["reason"]},
-    "agent.completed": {"properties": {}, "required": []},
-    "agent.failed":  {"properties": {"code": {"type": "string"}, "message": {"type": "string"}}, "required": ["code", "message"]},
-    "tool.execution.started":   {"properties": {"call_id": {"type": "string"}, "tool": {"type": "string"}, "input": {"type": "object"}}, "required": ["call_id", "tool", "input"]},
-    "tool.execution.completed": {"properties": {"call_id": {"type": "string"}, "tool": {"type": "string"}, "output": {"type": "object"}, "duration_ms": {"type": "integer"}}, "required": ["call_id", "tool", "output", "duration_ms"]},
-    "tool.execution.failed":    {"properties": {"call_id": {"type": "string"}, "tool": {"type": "string"}, "code": {"type": "string"}, "message": {"type": "string"}, "duration_ms": {"type": "integer"}}, "required": ["call_id", "tool", "code", "message", "duration_ms"]},
-    "approval.requested": {"properties": {"approval_id": {"type": "string"}, "call_id": {"type": "string"}, "tool": {"type": "string"}, "input": {"type": "object"}}, "required": ["approval_id", "call_id", "tool", "input"]},
-    "approval.approved":  {"properties": {"approval_id": {"type": "string"}, "tool": {"type": "string"}, "reason": {"type": "string"}}, "required": ["approval_id", "tool", "reason"]},
-    "approval.rejected":  {"properties": {"approval_id": {"type": "string"}, "tool": {"type": "string"}, "reason": {"type": "string"}}, "required": ["approval_id", "tool", "reason"]},
-    "checkpoint.created": {"properties": {"step": {"type": "integer"}}, "required": ["step"]},
-    "connection.state_changed": {"properties": {"connection_id": {"type": "string"}, "state": {"type": "string"}}, "required": ["connection_id", "state"]},
-    "browser.connected":         {"properties": {"connection_id": {"type": "string", "nullable": true}, "tab_id": {"type": "string"}}, "required": ["tab_id"]},
-    "browser.disconnected":      {"properties": {"connection_id": {"type": "string", "nullable": true}, "tab_id": {"type": "string"}}, "required": ["tab_id"]},
-    "browser.session.expired":   {"properties": {"connection_id": {"type": "string", "nullable": true}, "tab_id": {"type": "string"}}, "required": ["tab_id"]},
-    "browser.waiting_for_user":  {"properties": {"connection_id": {"type": "string", "nullable": true}, "tab_id": {"type": "string"}, "reason": {"type": "string", "nullable": true}}, "required": ["tab_id"]},
-    "browser.resumed":           {"properties": {"connection_id": {"type": "string", "nullable": true}, "tab_id": {"type": "string"}}, "required": ["tab_id"]},
-    "provider.response.received": {"properties": {"connection_id": {"type": "string"}, "kind": {"type": "string"}, "chars": {"type": "integer"}, "duration_ms": {"type": "integer"}, "usage": {"type": "object", "nullable": true}}, "required": ["connection_id", "kind", "chars", "duration_ms"]},
-    "system.health": {"properties": {"component": {"type": "string"}, "status": {"type": "string"}}, "required": ["component", "status"]}
+    "run.created": {
+      "properties": {
+        "input_chars": {
+          "type": "integer"
+        },
+        "conversation_id": {
+          "type": "string",
+          "nullable": true
+        },
+        "agent_version": {
+          "type": "integer"
+        },
+        "connection_id": {
+          "type": "string",
+          "nullable": true
+        }
+      },
+      "required": [
+        "input_chars",
+        "agent_version"
+      ]
+    },
+    "run.started": {
+      "properties": {},
+      "required": []
+    },
+    "run.paused": {
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "run.resumed": {
+      "properties": {
+        "resend": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "resend"
+      ]
+    },
+    "run.completed": {
+      "properties": {
+        "output_chars": {
+          "type": "integer"
+        },
+        "steps": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "output_chars",
+        "steps"
+      ]
+    },
+    "run.failed": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "run.cancelled": {
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "agent.started": {
+      "properties": {
+        "agent_name": {
+          "type": "string"
+        },
+        "runtime": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_name",
+        "runtime"
+      ]
+    },
+    "agent.message": {
+      "properties": {
+        "message_id": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "final": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "message_id",
+        "content",
+        "final"
+      ]
+    },
+    "agent.stream": {
+      "properties": {
+        "message_id": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "offset",
+        "text"
+      ]
+    },
+    "agent.waiting": {
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "position": {
+          "type": "integer",
+          "nullable": true
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "agent.completed": {
+      "properties": {},
+      "required": []
+    },
+    "agent.failed": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "tool.execution.started": {
+      "properties": {
+        "call_id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "input": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "call_id",
+        "tool",
+        "input"
+      ]
+    },
+    "tool.execution.completed": {
+      "properties": {
+        "call_id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "output": {
+          "type": "object"
+        },
+        "duration_ms": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "call_id",
+        "tool",
+        "output",
+        "duration_ms"
+      ]
+    },
+    "tool.execution.failed": {
+      "properties": {
+        "call_id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "duration_ms": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "call_id",
+        "tool",
+        "code",
+        "message",
+        "duration_ms"
+      ]
+    },
+    "approval.requested": {
+      "properties": {
+        "approval_id": {
+          "type": "string"
+        },
+        "call_id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "input": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "approval_id",
+        "call_id",
+        "tool",
+        "input"
+      ]
+    },
+    "approval.approved": {
+      "properties": {
+        "approval_id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "approval_id",
+        "tool",
+        "reason"
+      ]
+    },
+    "approval.rejected": {
+      "properties": {
+        "approval_id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "approval_id",
+        "tool",
+        "reason"
+      ]
+    },
+    "checkpoint.created": {
+      "properties": {
+        "step": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step"
+      ]
+    },
+    "connection.state_changed": {
+      "properties": {
+        "connection_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id",
+        "state"
+      ]
+    },
+    "browser.connected": {
+      "properties": {
+        "connection_id": {
+          "type": "string",
+          "nullable": true
+        },
+        "tab_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tab_id"
+      ]
+    },
+    "browser.disconnected": {
+      "properties": {
+        "connection_id": {
+          "type": "string",
+          "nullable": true
+        },
+        "tab_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tab_id"
+      ]
+    },
+    "browser.session.expired": {
+      "properties": {
+        "connection_id": {
+          "type": "string",
+          "nullable": true
+        },
+        "tab_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tab_id"
+      ]
+    },
+    "browser.waiting_for_user": {
+      "properties": {
+        "connection_id": {
+          "type": "string",
+          "nullable": true
+        },
+        "tab_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "nullable": true
+        }
+      },
+      "required": [
+        "tab_id"
+      ]
+    },
+    "browser.resumed": {
+      "properties": {
+        "connection_id": {
+          "type": "string",
+          "nullable": true
+        },
+        "tab_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tab_id"
+      ]
+    },
+    "provider.response.received": {
+      "properties": {
+        "connection_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "chars": {
+          "type": "integer"
+        },
+        "duration_ms": {
+          "type": "integer"
+        },
+        "usage": {
+          "type": "object",
+          "nullable": true
+        }
+      },
+      "required": [
+        "connection_id",
+        "kind",
+        "chars",
+        "duration_ms"
+      ]
+    },
+    "system.health": {
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "component",
+        "status"
+      ]
+    },
+    "plan.proposed": {
+      "properties": {
+        "mission_id": {
+          "type": "string"
+        },
+        "task_count": {
+          "type": "integer"
+        },
+        "warnings": {
+          "type": "array"
+        },
+        "revision": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mission_id",
+        "task_count",
+        "warnings",
+        "revision"
+      ]
+    },
+    "plan.approved": {
+      "properties": {
+        "mission_id": {
+          "type": "string"
+        },
+        "auto": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mission_id",
+        "auto",
+        "revision"
+      ]
+    },
+    "plan.rejected": {
+      "properties": {
+        "mission_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mission_id",
+        "reason"
+      ]
+    },
+    "task.created": {
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "depends_on": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "task_id",
+        "key",
+        "title",
+        "role",
+        "depends_on"
+      ]
+    },
+    "task.assigned": {
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "agent_id",
+        "agent_name",
+        "role"
+      ]
+    },
+    "task.started": {
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "task_id",
+        "attempt"
+      ]
+    },
+    "task.completed": {
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "pr_number": {
+          "type": "integer",
+          "nullable": true
+        }
+      },
+      "required": [
+        "task_id"
+      ]
+    },
+    "task.failed": {
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer"
+        },
+        "will_retry": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "task_id",
+        "code",
+        "message",
+        "attempt",
+        "will_retry"
+      ]
+    },
+    "agent.delegated": {
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "from_agent_id": {
+          "type": "string"
+        },
+        "to_agent_id": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "from_agent_id",
+        "to_agent_id",
+        "role"
+      ]
+    },
+    "pr.opened": {
+      "properties": {
+        "pr_id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "additions": {
+          "type": "integer"
+        },
+        "deletions": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pr_id",
+        "number",
+        "task_id",
+        "branch",
+        "title",
+        "additions",
+        "deletions"
+      ]
+    },
+    "pr.reviewed": {
+      "properties": {
+        "pr_id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "verdict": {
+          "type": "string"
+        },
+        "reviewer_agent_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pr_id",
+        "number",
+        "verdict",
+        "reviewer_agent_id"
+      ]
+    },
+    "pr.merged": {
+      "properties": {
+        "pr_id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "merge_commit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pr_id",
+        "number",
+        "merge_commit"
+      ]
+    },
+    "pr.closed": {
+      "properties": {
+        "pr_id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pr_id",
+        "number",
+        "reason"
+      ]
+    },
+    "emergency_stop.engaged": {
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "emergency_stop.cleared": {
+      "properties": {},
+      "required": []
+    },
+    "message.sent": {
+      "properties": {
+        "message_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "sender": {
+          "type": "string"
+        },
+        "recipient": {
+          "type": "string",
+          "nullable": true
+        },
+        "topic": {
+          "type": "string",
+          "nullable": true
+        },
+        "mission_id": {
+          "type": "string",
+          "nullable": true
+        },
+        "correlation_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "kind",
+        "sender",
+        "correlation_id"
+      ]
+    }
   }
 }

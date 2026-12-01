@@ -1,0 +1,163 @@
+"""Plan parsing and validation (pure functions, no I/O)."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+MAX_TASKS = 20
+KEY_OK = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,19}$")
+_FRONT = re.compile(r"\b(frontend|front-end|ui|react|css|web page|component|screen)\b", re.I)
+_BACK = re.compile(r"\b(backend|back-end|api|server|database|endpoint|service)\b", re.I)
+_CONTRACT = re.compile(r"\b(contract|schema|interface|openapi|spec(ification)?)\b", re.I)
+
+
+class PlanError(Exception):
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+@dataclass
+class PlanTask:
+    key: str
+    title: str
+    description: str
+    role: str
+    depends_on: list[str] = field(default_factory=list)
+
+
+def extract_json(text: str) -> Any:
+    """First JSON value in a model reply (tolerates code fences and surrounding prose)."""
+    body = text.strip()
+    fence = re.search(r"```(?:json)?\s*(.*?)```", body, re.S | re.I)
+    if fence:
+        body = fence.group(1).strip()
+    start = min((i for i in (body.find("{"), body.find("[")) if i != -1), default=-1)
+    if start == -1:
+        raise ValueError("no JSON found")
+    value, _end = json.JSONDecoder().raw_decode(body[start:])
+    return value
+
+
+def find_cycle(deps: dict[str, list[str]]) -> list[str] | None:
+    """Kahn's algorithm. Returns the keys left in a cycle, or None when the graph is acyclic."""
+    indegree = {k: 0 for k in deps}
+    children: dict[str, list[str]] = {k: [] for k in deps}
+    for k, ds in deps.items():
+        for d in ds:
+            if d in deps:
+                indegree[k] += 1
+                children[d].append(k)
+    queue = [k for k, n in indegree.items() if n == 0]
+    seen = 0
+    while queue:
+        k = queue.pop()
+        seen += 1
+        for c in children[k]:
+            indegree[c] -= 1
+            if indegree[c] == 0:
+                queue.append(c)
+    if seen == len(deps):
+        return None
+    return sorted(k for k, n in indegree.items() if n > 0)
+
+
+def _reachable(deps: dict[str, list[str]], start: str) -> set[str]:
+    out: set[str] = set()
+    stack = [start]
+    while stack:
+        k = stack.pop()
+        for d in deps.get(k, []):
+            if d not in out:
+                out.add(d)
+                stack.append(d)
+    return out
+
+
+def contract_warning(tasks: list[PlanTask]) -> bool:
+    """True when frontend and backend tasks exist, none is about a contract and none depends on the other side."""
+    text = {t.key: f"{t.role} {t.title} {t.description}" for t in tasks}
+    front = [t.key for t in tasks if t.role == "frontend" or _FRONT.search(text[t.key])]
+    back = [t.key for t in tasks if t.role == "backend" or _BACK.search(text[t.key])]
+    front, back = [k for k in front if k not in back], [k for k in back if k not in front]
+    if not front or not back:
+        return False
+    if any(_CONTRACT.search(f"{t.title} {t.description}") for t in tasks):
+        return False
+    deps = {t.key: t.depends_on for t in tasks}
+    linked = any(_reachable(deps, f) & set(back) for f in front) or any(_reachable(deps, b) & set(front) for b in back)
+    return not linked
+
+
+def validate_tasks(
+    raw: Any, roles: set[str], *, existing: set[str] | None = None, max_tasks: int = MAX_TASKS
+) -> tuple[list[PlanTask], list[str]]:
+    """Validate a list of task dicts. ``existing`` are keys of tasks already in the mission (for replans)."""
+    problems: list[str] = []
+    if not isinstance(raw, list) or not raw:
+        raise PlanError(["the plan needs a non-empty list of tasks"])
+    if len(raw) > max_tasks:
+        raise PlanError([f"too many tasks ({len(raw)} > {max_tasks})"])
+    existing = existing or set()
+    tasks: list[PlanTask] = []
+    keys: set[str] = set()
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict):
+            problems.append(f"task {i + 1} is not an object")
+            continue
+        key = str(item.get("id") or item.get("key") or "")
+        title = str(item.get("title") or "").strip()
+        if not KEY_OK.match(key):
+            problems.append(f"task {i + 1}: bad id {key!r}")
+            continue
+        if key in keys or key in existing:
+            problems.append(f"duplicate task id {key}")
+            continue
+        if not title or len(title) > 200:
+            problems.append(f"{key}: a title of 1 to 200 characters is required")
+            continue
+        role = str(item.get("role") or "").strip().lower()
+        deps = item.get("depends_on") or []
+        if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
+            problems.append(f"{key}: depends_on must be a list of task ids")
+            continue
+        if role not in roles:
+            problems.append(
+                f"{key}: no team member has the role or capability {role!r} (available: {', '.join(sorted(roles))})"
+            )
+        keys.add(key)
+        tasks.append(PlanTask(key, title, str(item.get("description") or "")[:4000], role, list(dict.fromkeys(deps))))
+    for t in tasks:
+        for d in t.depends_on:
+            if d == t.key:
+                problems.append(f"{t.key} depends on itself")
+            elif d not in keys and d not in existing:
+                problems.append(f"{t.key} depends on unknown task {d}")
+    if not problems:
+        cycle = find_cycle({t.key: [d for d in t.depends_on if d in keys] for t in tasks})
+        if cycle:
+            problems.append(f"the task graph has a cycle involving: {', '.join(cycle)}")
+    if problems:
+        raise PlanError(problems)
+    warnings = ["missing_shared_contract"] if contract_warning(tasks) else []
+    return tasks, warnings
+
+
+def parse_planner_reply(
+    text: str, roles: set[str], *, existing: set[str] | None = None
+) -> tuple[str | None, list[PlanTask], list[str]]:
+    """Returns (clarification question, tasks, warnings). A clarification means: ask the owner before planning."""
+    try:
+        data = extract_json(text)
+    except ValueError as exc:
+        raise PlanError(["the reply was not valid JSON"]) from exc
+    if not isinstance(data, dict):
+        raise PlanError(["the reply must be a JSON object"])
+    question = data.get("clarification")
+    if isinstance(question, str) and question.strip():
+        return question.strip()[:1000], [], []
+    tasks, warnings = validate_tasks(data.get("tasks", data.get("replacements")), roles, existing=existing)
+    return None, tasks, warnings

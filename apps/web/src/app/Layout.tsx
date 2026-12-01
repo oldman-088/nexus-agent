@@ -1,4 +1,4 @@
-import { Activity, Bot, Cable, CheckCheck, Command, LayoutDashboard, Languages, LogOut, MessageSquare, Moon, Settings, Sun } from "lucide-react";
+import { Activity, Bot, Cable, CheckCheck, Command, GitPullRequest, LayoutDashboard, Languages, LogOut, MessageSquare, Moon, Network, Rocket, Settings, Sun, Users, Workflow } from "lucide-react";
 import { NavLink, Outlet } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/Button";
@@ -12,15 +12,21 @@ import { type Language, usePreferences } from "@/stores/preferences";
 import { logout } from "@/features/auth/api";
 import { useApprovals } from "@/features/backend/api/queries";
 import { useSession } from "@/features/backend/store/session";
+import { EmergencyBanner, EmergencyStop } from "@/features/safety/EmergencyStop";
 import { BridgeStatusChip } from "./BridgeStatusChip";
 
 const NAV = [
   { to: "/", key: "nav.dashboard", icon: LayoutDashboard, end: true },
   { to: "/agents", key: "nav.agents", icon: Bot },
+  { to: "/teams", key: "nav.teams", icon: Users },
+  { to: "/missions", key: "nav.missions", icon: Rocket },
+  { to: "/bridge", key: "nav.bridge", icon: Workflow },
+  { to: "/pull-requests", key: "nav.prs", icon: GitPullRequest },
   { to: "/chat", key: "nav.chat", icon: MessageSquare },
   { to: "/runs", key: "nav.runs", icon: Activity },
   { to: "/approvals", key: "nav.approvals", icon: CheckCheck, badge: true },
   { to: "/connections", key: "nav.connections", icon: Cable },
+  { to: "/org-map", key: "nav.orgmap", icon: Network },
   { to: "/settings", key: "nav.settings", icon: Settings },
 ] as const;
 
@@ -67,9 +73,11 @@ export function Layout() {
         </nav>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
+        <EmergencyBanner />
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-nx-border bg-nx-surface px-4 py-2">
           <BridgeStatusChip />
           <div className="flex items-center gap-2">
+            <EmergencyStop compact />
             <Button size="sm" variant="ghost" onClick={() => openPalette(true)} aria-keyshortcuts="Control+K Meta+K">
               <Command className="size-4" aria-hidden="true" />
               <span>{t("palette.open")}</span>

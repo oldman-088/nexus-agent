@@ -59,3 +59,14 @@ started by the bridge). You sign in there yourself. Tabs in your normal browser 
 
 A browser connection answers one message at a time per tab, reports no token usage, and uses NEXUS's text action format for tools.
 If Ollama is not running, the connection shows *Unavailable*; NEXUS does not pretend it works.
+
+## Try a team without a real model (demo model)
+
+1. **Connections → Add a connection → Demo model (scripted, no AI).** It lets you see the whole flow without a model; it does no AI work.
+2. Create four agents that use it: a *Planner*, two *Coders* and a *Reviewer* (**Agents → New agent**).
+3. **Teams → New team:** add the four with the roles `manager`, `coder`, `coder`, `reviewer`.
+4. **Missions → New mission** with an objective such as “Build a greeting module”. Approve the plan, then watch the **Command Bridge**; approve each merge in its console.
+5. To see failures handled, add a marker to the objective: `[fail-always]` (retries, then replans), `[fail-once]`, `[conflict]`, `[request-changes]`, `[bad-verdict]` (an unreadable reviewer answer goes to you), `[ambiguous]` (the manager asks a question).
+
+With a real model connection the same flow works, but the plan, code and verdicts are only as good as that model's JSON; nothing is run, so review diffs yourself.
+

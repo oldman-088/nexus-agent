@@ -1,4 +1,4 @@
-import { Bot, Cable, CheckCheck, Activity } from "lucide-react";
+import { Activity, Bot, Cable, CheckCheck, GitPullRequest, Rocket } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -44,6 +44,10 @@ export function DashboardPage() {
         <Kpi icon={<Cable className="size-5" />} label={t("dashboard.connections")} value={s.connections} to="/connections" />
         <Kpi icon={<Activity className="size-5" />} label={t("dashboard.runs")} value={s.runs_total} to="/runs" />
         <Kpi icon={<CheckCheck className="size-5" />} label={t("dashboard.approvals")} value={s.pending_approvals} to="/approvals" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Kpi icon={<Rocket className="size-5" />} label={t("dashboard.missions")} value={s.missions_total} to="/missions" />
+        <Kpi icon={<GitPullRequest className="size-5" />} label={t("dashboard.prsMerged")} value={s.pull_requests_merged} to="/pull-requests" />
       </div>
       {s.connections === 0 || s.agents === 0 ? (
         <Card aria-labelledby="start">

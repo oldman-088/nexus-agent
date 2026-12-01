@@ -1,0 +1,542 @@
+"""Missions: create, owner actions (plan approval, pause, cancel, retry, reassign), emergency stop, PR views."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.ids import new_id
+from app.core.rbac import AuthContext, require
+from app.db.models import (
+    Agent,
+    AgentVersion,
+    Mission,
+    Organization,
+    PullRequest,
+    Review,
+    Run,
+    Task,
+    TaskDependency,
+    Team,
+    TeamMember,
+)
+from app.events.store import append_event
+from app.software_team.gitrepo import GitError, Repo
+from app.workforce.context import DEFAULT_LIMITS
+from app.workforce.engine import WorkforceEngine
+
+from .audit import audit
+from .errors import AppError, NotFound
+from .teams import check_ready, clean_limits, get_team
+
+SOURCE = "software_team"
+ACTIVE_STATES = ("planning", "awaiting_clarification", "awaiting_plan_approval", "running", "paused", "aggregating")
+
+
+class MissionBody(BaseModel):
+    team_id: str
+    title: str = Field(min_length=1, max_length=200)
+    objective: str = Field(min_length=1, max_length=8000)
+    auto_approve_plan: bool = False
+    limits: dict[str, int] = Field(default_factory=dict)
+
+
+async def engaged(session: AsyncSession, org_id: str) -> bool:
+    org = await session.get(Organization, org_id)
+    return bool(org and (org.settings or {}).get("emergency_stop"))
+
+
+async def _mission(session: AsyncSession, ctx: AuthContext, mission_id: str) -> Mission:
+    m = await session.get(Mission, mission_id)
+    if m is None or m.organization_id != ctx.organization_id:
+        raise NotFound("Mission")
+    return m
+
+
+def mission_view(m: Mission) -> dict[str, Any]:
+    return {
+        "id": m.id,
+        "team_id": m.team_id,
+        "title": m.title,
+        "objective": m.objective,
+        "status": m.status,
+        "auto_approve_plan": m.auto_approve_plan,
+        "limits": m.limits,
+        "plan_warnings": m.plan_warnings or [],
+        "plan_revision": m.plan_revision,
+        "clarification": m.clarification,
+        "run_id": m.run_id,
+        "summary": m.summary,
+        "error": m.error,
+        "repo_path": m.repo_path,
+        "pause_reason": m.pause_reason,
+        "replans": m.replans,
+        "created_at": m.created_at,
+        "started_at": m.started_at,
+        "finished_at": m.finished_at,
+    }
+
+
+def task_view(t: Task, deps: list[str]) -> dict[str, Any]:
+    return {
+        "id": t.id,
+        "key": t.key,
+        "title": t.title,
+        "description": t.description,
+        "role": t.role,
+        "status": t.status,
+        "assigned_agent_id": t.assigned_agent_id,
+        "attempts": t.attempts,
+        "error": t.error,
+        "branch": t.branch,
+        "pr_id": t.pr_id,
+        "generation": t.generation,
+        "depends_on": deps,
+        "started_at": t.started_at,
+        "finished_at": t.finished_at,
+    }
+
+
+def pr_view(p: PullRequest) -> dict[str, Any]:
+    return {
+        "id": p.id,
+        "mission_id": p.mission_id,
+        "task_id": p.task_id,
+        "number": p.number,
+        "branch": p.branch,
+        "base": p.base,
+        "title": p.title,
+        "body": p.body,
+        "status": p.status,
+        "additions": p.additions,
+        "deletions": p.deletions,
+        "files": p.files,
+        "verdict": p.verdict,
+        "merge_commit": p.merge_commit,
+        "author_agent_id": p.author_agent_id,
+        "created_at": p.created_at,
+        "merged_at": p.merged_at,
+    }
+
+
+# ------------------------------------------------------------------------------------------ create
+async def create_mission(
+    session: AsyncSession, ctx: AuthContext, body: MissionBody, engine: WorkforceEngine, repos_dir: Any
+) -> Mission:
+    require(ctx, "missions:write")
+    if await engaged(session, ctx.organization_id):
+        raise AppError("emergency_stop_engaged", "The emergency stop is engaged. Clear it first.", 423)
+    team = await get_team(session, ctx, body.team_id)
+    members = list(
+        (
+            await session.execute(select(TeamMember).where(TeamMember.team_id == team.id).order_by(TeamMember.position))
+        ).scalars()
+    )
+    agents = {
+        a.id: a
+        for a in (await session.execute(select(Agent).where(Agent.id.in_([m.agent_id for m in members])))).scalars()
+    }
+    check_ready(members, agents)
+    manager = next(m for m in members if m.role == "manager")
+    version = (
+        await session.execute(
+            select(AgentVersion).where(
+                AgentVersion.agent_id == manager.agent_id,
+                AgentVersion.version == agents[manager.agent_id].current_version,
+            )
+        )
+    ).scalar_one()
+    for m in members:
+        a = agents[m.agent_id]
+        spec = (
+            await session.execute(
+                select(AgentVersion.spec).where(
+                    AgentVersion.agent_id == a.id, AgentVersion.version == a.current_version
+                )
+            )
+        ).scalar_one()
+        if not spec.get("connection_id"):
+            raise AppError("member_no_connection", f"{a.name} has no connection assigned.", 422)
+    limits = {**DEFAULT_LIMITS, **(team.limits or {}), **clean_limits(body.limits)}
+    run = Run(
+        id=new_id("run"),
+        organization_id=ctx.organization_id,
+        agent_id=manager.agent_id,
+        agent_version_id=version.id,
+        conversation_id=None,
+        connection_id=version.spec.get("connection_id"),
+        status="running",
+        input=body.objective[:2000],
+        created_by=ctx.user_id,
+        state={},
+        started_at=time.time(),
+    )
+    session.add(run)
+    await session.flush()
+    mission = Mission(
+        id=new_id("mis"),
+        organization_id=ctx.organization_id,
+        team_id=team.id,
+        title=body.title.strip(),
+        objective=body.objective.strip(),
+        status="planning",
+        auto_approve_plan=body.auto_approve_plan,
+        limits=limits,
+        run_id=run.id,
+        created_by=ctx.user_id,
+        state={},
+    )
+    session.add(mission)
+    await session.flush()
+    await append_event(
+        session,
+        organization_id=ctx.organization_id,
+        event_type="run.created",
+        run_id=run.id,
+        agent_id=manager.agent_id,
+        source_runtime=SOURCE,
+        payload={
+            "input_chars": len(body.objective),
+            "conversation_id": None,
+            "agent_version": version.version,
+            "connection_id": run.connection_id,
+        },
+    )
+    await audit(
+        session, ctx.organization_id, "mission.create", user_id=ctx.user_id, target_type="mission", target_id=mission.id
+    )
+    await session.commit()
+    repo = Repo(repos_dir / mission.id)
+    try:
+        await repo.init(f"# {mission.title}\n\n{mission.objective}\n")
+    except (GitError, OSError) as exc:
+        mission.status, mission.error = "failed", {"code": "REPO_INIT_FAILED", "message": str(exc)[:300]}
+        await session.commit()
+        return mission
+    mission.repo_path = str(repo.path)
+    await session.commit()
+    engine.kick(mission.id)
+    return mission
+
+
+# ------------------------------------------------------------------------------------------ owner actions
+async def _run_events(
+    session: AsyncSession, m: Mission, org: str, status: str | None, events: list[tuple[str, dict[str, Any]]]
+) -> None:
+    run = await session.get(Run, m.run_id) if m.run_id else None
+    if run is not None and status:
+        run.status = status
+    for t, payload in events:
+        await append_event(
+            session, organization_id=org, event_type=t, run_id=m.run_id, source_runtime=SOURCE, payload=payload
+        )
+
+
+async def approve_plan(session: AsyncSession, ctx: AuthContext, mission_id: str, engine: WorkforceEngine) -> Mission:
+    require(ctx, "missions:write")
+    m = await _mission(session, ctx, mission_id)
+    if m.status != "awaiting_plan_approval":
+        raise AppError("not_awaiting_plan", "This mission is not waiting for a plan approval.", 409)
+    m.status, m.pause_reason = "running", None
+    await _run_events(
+        session,
+        m,
+        ctx.organization_id,
+        "running",
+        [("plan.approved", {"mission_id": m.id, "auto": False, "revision": m.plan_revision})],
+    )
+    await audit(
+        session, ctx.organization_id, "plan.approve", user_id=ctx.user_id, target_type="mission", target_id=m.id
+    )
+    await session.commit()
+    engine.kick(m.id)
+    return m
+
+
+async def reject_plan(
+    session: AsyncSession, ctx: AuthContext, mission_id: str, reason: str, engine: WorkforceEngine
+) -> Mission:
+    require(ctx, "missions:write")
+    m = await _mission(session, ctx, mission_id)
+    if m.status != "awaiting_plan_approval":
+        raise AppError("not_awaiting_plan", "This mission is not waiting for a plan approval.", 409)
+    reason = reason.strip()[:1000] or "The owner rejected the plan."
+    replan = (m.state or {}).get("replan")
+    latest = m.plan_revision - 1
+    ids = [
+        t.id
+        for t in (
+            await session.execute(
+                select(Task).where(Task.mission_id == m.id, Task.generation == latest, Task.status == "pending")
+            )
+        ).scalars()
+    ]
+    if ids:
+        await session.execute(delete(TaskDependency).where(TaskDependency.task_id.in_(ids)))
+        await session.execute(delete(Task).where(Task.id.in_(ids)))
+    m.clarifications = [
+        *(m.clarifications or []),
+        {"question": "The owner rejected the previous plan", "answer": reason},
+    ]
+    m.status = "planning"
+    if replan:
+        m.state = dict(m.state or {})
+    await _run_events(
+        session, m, ctx.organization_id, "running", [("plan.rejected", {"mission_id": m.id, "reason": reason})]
+    )
+    await audit(session, ctx.organization_id, "plan.reject", user_id=ctx.user_id, target_type="mission", target_id=m.id)
+    await session.commit()
+    engine.kick(m.id)
+    return m
+
+
+async def answer_clarification(
+    session: AsyncSession, ctx: AuthContext, mission_id: str, answer: str, engine: WorkforceEngine
+) -> Mission:
+    require(ctx, "missions:write")
+    m = await _mission(session, ctx, mission_id)
+    if m.status != "awaiting_clarification":
+        raise AppError("not_awaiting_clarification", "This mission is not asking a question.", 409)
+    text = answer.strip()
+    if not text or len(text) > 2000:
+        raise AppError("invalid_answer", "Write an answer (up to 2000 characters).", 422)
+    m.clarifications = [*(m.clarifications or []), {"question": m.clarification or "", "answer": text}]
+    m.clarification, m.status = None, "planning"
+    await _run_events(session, m, ctx.organization_id, "running", [("run.resumed", {"resend": False})])
+    await session.commit()
+    engine.kick(m.id)
+    return m
+
+
+async def pause_mission(session: AsyncSession, ctx: AuthContext, mission_id: str) -> Mission:
+    require(ctx, "missions:write")
+    m = await _mission(session, ctx, mission_id)
+    if m.status not in ("running", "planning"):
+        raise AppError("cannot_pause", "Only a running mission can be paused.", 409)
+    m.status, m.pause_reason = "paused", "owner"
+    await _run_events(session, m, ctx.organization_id, "paused", [("run.paused", {"reason": "owner"})])
+    await session.commit()
+    return m
+
+
+async def resume_mission(session: AsyncSession, ctx: AuthContext, mission_id: str, engine: WorkforceEngine) -> Mission:
+    require(ctx, "missions:write")
+    m = await _mission(session, ctx, mission_id)
+    if m.status != "paused":
+        raise AppError("not_paused", "This mission is not paused.", 409)
+    if await engaged(session, ctx.organization_id):
+        raise AppError("emergency_stop_engaged", "The emergency stop is engaged. Clear it first.", 423)
+    has_tasks = (
+        await session.execute(select(func.count()).select_from(Task).where(Task.mission_id == m.id))
+    ).scalar_one() > 0
+    m.status, m.pause_reason = ("running" if has_tasks and m.plan_revision else "planning"), None
+    await _run_events(session, m, ctx.organization_id, "running", [("run.resumed", {"resend": False})])
+    await session.commit()
+    engine.kick(m.id)
+    return m
+
+
+async def cancel_mission(session: AsyncSession, ctx: AuthContext, mission_id: str, engine: WorkforceEngine) -> Mission:
+    require(ctx, "missions:write")
+    m = await _mission(session, ctx, mission_id)
+    if m.status in ("completed", "failed", "cancelled"):
+        raise AppError("mission_finished", "This mission already finished.", 409)
+    await audit(
+        session, ctx.organization_id, "mission.cancel", user_id=ctx.user_id, target_type="mission", target_id=m.id
+    )
+    await session.commit()
+    if engine.is_live(m.id):
+        await engine.cancel(m.id)
+    else:
+        engine._cancel_requested.add(m.id)
+        ectx = await engine._load(m.id)
+        await engine._finish_cancel(ectx)
+        engine._cancel_requested.discard(m.id)
+    await session.refresh(m)
+    return m
+
+
+async def retry_task(
+    session: AsyncSession, ctx: AuthContext, mission_id: str, task_id: str, engine: WorkforceEngine
+) -> Task:
+    require(ctx, "missions:write")
+    m = await _mission(session, ctx, mission_id)
+    t = await session.get(Task, task_id)
+    if t is None or t.mission_id != m.id:
+        raise NotFound("Task")
+    if t.status not in ("failed", "cancelled"):
+        raise AppError("cannot_retry", "Only a failed or cancelled task can be retried.", 409)
+    t.status, t.attempts, t.error, t.excluded_agents, t.finished_at = "pending", 0, None, [], None
+    if m.status == "failed":
+        m.status, m.error, m.finished_at = "running", None, None
+        await _run_events(session, m, ctx.organization_id, "running", [("run.resumed", {"resend": False})])
+    await session.commit()
+    if m.status == "running":
+        engine.kick(m.id)
+    return t
+
+
+async def reassign_task(
+    session: AsyncSession, ctx: AuthContext, mission_id: str, task_id: str, agent_id: str, engine: WorkforceEngine
+) -> Task:
+    require(ctx, "missions:write")
+    m = await _mission(session, ctx, mission_id)
+    t = await session.get(Task, task_id)
+    if t is None or t.mission_id != m.id:
+        raise NotFound("Task")
+    if t.status not in ("pending", "failed"):
+        raise AppError("cannot_reassign", "Only a waiting or failed task can be reassigned.", 409)
+    member = (
+        await session.execute(
+            select(TeamMember).where(TeamMember.team_id == m.team_id, TeamMember.agent_id == agent_id)
+        )
+    ).scalar_one_or_none()
+    if member is None or member.role in ("manager", "reviewer"):
+        raise AppError("not_a_worker", "Choose a worker from this mission's team.", 422)
+    t.assigned_agent_id, t.excluded_agents = agent_id, [a for a in (t.excluded_agents or []) if a != agent_id]
+    if t.status == "failed":
+        t.status, t.attempts, t.error, t.finished_at = "pending", 0, None, None
+        if m.status == "failed":
+            m.status, m.error, m.finished_at = "running", None, None
+            await _run_events(session, m, ctx.organization_id, "running", [("run.resumed", {"resend": False})])
+    await session.commit()
+    if m.status == "running":
+        engine.kick(m.id)
+    return t
+
+
+# ------------------------------------------------------------------------------------------ emergency stop
+async def set_emergency(
+    session: AsyncSession, ctx: AuthContext, engage: bool, reason: str, engine: WorkforceEngine, native_cancel: Any
+) -> bool:
+    require(ctx, "system:emergency_stop")
+    org = await session.get(Organization, ctx.organization_id)
+    assert org is not None
+    org.settings = {**(org.settings or {}), "emergency_stop": engage}
+    await append_event(
+        session,
+        organization_id=ctx.organization_id,
+        event_type="emergency_stop.engaged" if engage else "emergency_stop.cleared",
+        payload={"reason": reason[:300]} if engage else {},
+        source_runtime=SOURCE,
+    )
+    await audit(
+        session,
+        ctx.organization_id,
+        "emergency_stop.engage" if engage else "emergency_stop.clear",
+        user_id=ctx.user_id,
+        details={"reason": reason[:300]},
+    )
+    await session.commit()
+    if engage:
+        engine.stop_all(ctx.organization_id)
+        await native_cancel(ctx.organization_id)
+    return engage
+
+
+async def stop_agent(
+    session: AsyncSession, ctx: AuthContext, agent_id: str, engine: WorkforceEngine, native_cancel_agent: Any
+) -> dict[str, int]:
+    require(ctx, "runs:cancel")
+    a = await session.get(Agent, agent_id)
+    if a is None or a.organization_id != ctx.organization_id or a.deleted_at is not None:
+        raise NotFound("Agent")
+    await audit(
+        session,
+        ctx.organization_id,
+        "agent.stop",
+        user_id=ctx.user_id,
+        agent_id=agent_id,
+        target_type="agent",
+        target_id=agent_id,
+    )
+    await session.commit()
+    return {"tasks": engine.stop_agent(agent_id), "runs": await native_cancel_agent(agent_id)}
+
+
+# ------------------------------------------------------------------------------------------ queries
+async def list_missions(session: AsyncSession, ctx: AuthContext) -> list[Mission]:
+    require(ctx, "missions:read")
+    rows = await session.execute(
+        select(Mission)
+        .where(Mission.organization_id == ctx.organization_id)
+        .order_by(Mission.created_at.desc())
+        .limit(100)
+    )
+    return list(rows.scalars())
+
+
+async def mission_detail(session: AsyncSession, ctx: AuthContext, mission_id: str) -> dict[str, Any]:
+    require(ctx, "missions:read")
+    m = await _mission(session, ctx, mission_id)
+    tasks = list((await session.execute(select(Task).where(Task.mission_id == m.id).order_by(Task.position))).scalars())
+    deps: dict[str, list[str]] = {}
+    for d in (
+        (
+            await session.execute(select(TaskDependency).where(TaskDependency.task_id.in_([t.id for t in tasks])))
+        ).scalars()
+        if tasks
+        else []
+    ):
+        deps.setdefault(d.task_id, []).append(d.depends_on_task_id)
+    prs = list(
+        (
+            await session.execute(
+                select(PullRequest).where(PullRequest.mission_id == m.id).order_by(PullRequest.number)
+            )
+        ).scalars()
+    )
+    team = await session.get(Team, m.team_id)
+    return {
+        "mission": mission_view(m),
+        "team": {"id": team.id, "name": team.name, "pattern": team.pattern} if team else None,
+        "tasks": [task_view(t, deps.get(t.id, [])) for t in tasks],
+        "pull_requests": [pr_view(p) for p in prs],
+    }
+
+
+async def list_prs(
+    session: AsyncSession, ctx: AuthContext, mission_id: str | None = None, status: str | None = None
+) -> list[PullRequest]:
+    require(ctx, "missions:read")
+    stmt = select(PullRequest).where(PullRequest.organization_id == ctx.organization_id)
+    if mission_id:
+        stmt = stmt.where(PullRequest.mission_id == mission_id)
+    if status:
+        stmt = stmt.where(PullRequest.status == status)
+    return list((await session.execute(stmt.order_by(PullRequest.created_at.desc()).limit(200))).scalars())
+
+
+async def pr_detail(session: AsyncSession, ctx: AuthContext, pr_id: str, repos_dir: Any) -> dict[str, Any]:
+    require(ctx, "missions:read")
+    p = await session.get(PullRequest, pr_id)
+    if p is None or p.organization_id != ctx.organization_id:
+        raise NotFound("Pull request")
+    reviews = list(
+        (await session.execute(select(Review).where(Review.pr_id == p.id).order_by(Review.created_at))).scalars()
+    )
+    repo = Repo(repos_dir / p.mission_id)
+    try:
+        diff = await repo.merge_diff(p.merge_commit) if p.merge_commit else await repo.diff(p.branch)
+    except GitError:
+        diff = ""
+    return {
+        "pull_request": pr_view(p),
+        "diff": diff,
+        "reviews": [
+            {
+                "id": r.id,
+                "reviewer_agent_id": r.reviewer_agent_id,
+                "verdict": r.verdict,
+                "summary": r.summary,
+                "comments": r.comments,
+                "round": r.round,
+                "created_at": r.created_at,
+            }
+            for r in reviews
+        ],
+    }

@@ -23,7 +23,12 @@
 | Frontend: first-run/login, Command Center, Agents + versions, Chat, Runs timeline, Approvals, DB-backed Connection Manager, Settings | Complete (see gaps) | `apps/web/src/features/` | 18 vitest + e2e (MVP flow ar/en) + axe on every page ar/en | Chat gaps below |
 | Chat extras from the spec (Mermaid, math, code highlighting, attachments, artifacts drawer, projects, conversation outline, virtualized list, import of exported runs) | **Not done** | — | — | Streaming Markdown (sanitized), tool cards, approvals, queue state, search, export, trash/restore are done |
 | `docker compose up` run path | **Not done** | — | — | `npm run desktop` (supervises bridge + backend) is the supported path |
-| Software team, workforce, Command Bridge | Not started | — | — | Phase 3 |
+| Teams (4 patterns), persisted message bus with authorization | Complete | `apps/backend/app/services/{teams,bus}.py`, `apps/web/src/features/teams/` | `test_team_api.py` (11) | |
+| Workforce engine (plan validation, approval, parallel scheduling, retry, replan, caps) | Complete | `apps/backend/app/workforce/` | `test_missions.py` (29), `test_plan_git.py` | Tested with the scripted demo model and fakes only; no real model |
+| Software-team loop (branch per task, PR, JSON review, approved merge, emergency and per-agent stop) | Partial | `app/software_team/`, `workforce/task_runner.py` | `test_missions.py`, `test_plan_git.py`, e2e | Nothing is executed. Agent mode and sandbox are not used (TD-030). PRs are local, no remote |
+| Command Bridge | Partial | `apps/web/src/features/bridge-room/` | vitest `stations.test.ts` + e2e + axe ar/en | "Open live browser" only links to Connections; "Replace" links to the task board; "Open workspace" is a `vscode://` link; usage shows "not reported" |
+| Missions, task graph, kanban, PR list and diffs, org map | Complete | `apps/web/src/features/{missions,prs,orgmap}/` | e2e: mission flow ar/en, mission controls + axe | |
+| Live Agent Flow graph | Partial | `apps/web/src/features/flow/` | e2e + axe | PNG export only; **PDF export not implemented** |
 | Workflows + Studio | Not started | — | — | Phase 4 |
 | Sandbox + Agent Workspace | Not started | — | — | Phase 5 (Docker is available) |
 | Memory, knowledge, MCP, schedules, observability | Not started | — | — | Phase 6 |

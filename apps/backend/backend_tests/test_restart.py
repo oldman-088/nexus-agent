@@ -155,3 +155,100 @@ async def test_template_is_not_mutated(template_db: Path, tmp_path: Path) -> Non
     copy = tmp_path / "x.db"
     shutil.copy(template_db, copy)
     assert copy.stat().st_size > 0
+
+
+async def _mission_setup(client: httpx.AsyncClient) -> tuple[str, str]:
+    tok = (await client.post("/api/v1/auth/setup", json={"email": "o@example.com", "password": PASSWORD})).json()[
+        "access_token"
+    ]
+    conn = (
+        await api(
+            client,
+            tok,
+            "POST",
+            "/connections",
+            json={"kind": "custom", "name": "Demo", "config": {"engine": "demo", "delay_ms": 20}},
+        )
+    ).json()
+    ids = []
+    for name in ("Planner", "Coder", "Reviewer"):
+        a = (await api(client, tok, "POST", "/agents", json={"name": name, "connection_id": conn["id"]})).json()
+        ids.append(a["id"])
+    members = [
+        {"agent_id": ids[0], "role": "manager"},
+        {"agent_id": ids[1], "role": "coder"},
+        {"agent_id": ids[2], "role": "reviewer"},
+    ]
+    team = (
+        await api(
+            client, tok, "POST", "/teams", json={"name": "T", "members": members, "limits": {"max_concurrency": 1}}
+        )
+    ).json()
+    mission = (
+        await api(
+            client,
+            tok,
+            "POST",
+            "/missions",
+            json={"team_id": team["id"], "title": "M", "objective": "Build it", "auto_approve_plan": True},
+        )
+    ).json()
+    return tok, mission["id"]
+
+
+async def test_mission_survives_a_restart_and_resumes_without_losing_merged_work(
+    tmp_path: Path, template_db: Path
+) -> None:
+    from .conftest import fresh_state
+
+    settings = fresh_state(tmp_path, template_db)
+    async with boot(settings, None) as (_app, client):
+        tok, mid = await _mission_setup(client)
+        # Approve the first merge so something is already merged, then stop while the second waits for approval.
+        first = None
+        for _ in range(400):
+            pend = (await api(client, tok, "GET", "/approvals")).json()["approvals"]
+            if pend:
+                first = pend[0]
+                break
+            await asyncio.sleep(0.05)
+        assert first is not None and first["tool"] == "merge_pr"
+        await api(client, tok, "POST", f"/approvals/{first['id']}/approve", json={})
+        second = None
+        for _ in range(400):
+            pend = (await api(client, tok, "GET", "/approvals")).json()["approvals"]
+            if pend and pend[0]["id"] != first["id"]:
+                second = pend[0]
+                break
+            await asyncio.sleep(0.05)
+        assert second is not None
+        before = (await api(client, tok, "GET", f"/missions/{mid}")).json()
+        assert sum(1 for p in before["pull_requests"] if p["status"] == "merged") == 1
+    # --- the process "dies" here (engine tasks cancelled without recording a result)
+
+    async with boot(settings, None) as (_app, client):
+        tok = (await client.post("/api/v1/auth/login", json={"email": "o@example.com", "password": PASSWORD})).json()[
+            "access_token"
+        ]
+        d = (await api(client, tok, "GET", f"/missions/{mid}")).json()
+        assert d["mission"]["status"] == "paused" and d["mission"]["pause_reason"] == "worker_restart"
+        assert [t["status"] for t in d["tasks"]].count("running") == 0  # nothing is "running" without a worker
+        assert [p["status"] for p in d["pull_requests"]].count("merged") == 1  # merged work is kept
+        assert (await api(client, tok, "GET", "/approvals")).json()["approvals"] == []  # the old merge approval expired
+        events = (await api(client, tok, "GET", f"/runs/{d['mission']['run_id']}/events?limit=2000")).json()["events"]
+        assert [e for e in events if e["event_type"] == "run.paused"][-1]["payload"] == {"reason": "worker_restart"}
+
+        assert (await api(client, tok, "POST", f"/missions/{mid}/resume")).status_code == 200
+        for _ in range(600):
+            for a in (await api(client, tok, "GET", "/approvals")).json()["approvals"]:
+                await api(client, tok, "POST", f"/approvals/{a['id']}/approve", json={})
+            d = (await api(client, tok, "GET", f"/missions/{mid}")).json()
+            if d["mission"]["status"] in ("completed", "failed"):
+                break
+            await asyncio.sleep(0.05)
+        assert d["mission"]["status"] == "completed", d["mission"]["error"]
+        assert [t["status"] for t in d["tasks"]] == ["completed"] * 3
+        merged = [p for p in d["pull_requests"] if p["status"] == "merged"]
+        assert (
+            len(merged) == 3 and len({p["task_id"] for p in merged}) == 3
+        )  # each task merged exactly once, none twice

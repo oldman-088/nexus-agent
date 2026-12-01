@@ -8,6 +8,8 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +17,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api import routes_agents, routes_auth, routes_chat, routes_connections, routes_system
+from app.api import routes_agents, routes_auth, routes_chat, routes_connections, routes_system, routes_team
 from app.connections.bridge_client import BridgeClient
 from app.connections.factory import ConnectionFactory
 from app.core.config import Settings
@@ -28,9 +30,12 @@ from app.events.store import EventBus, install_publisher
 from app.runtimes.context import RuntimeDeps
 from app.runtimes.native import NativeReActRuntime, shutdown_tasks
 from app.services.approvals import ApprovalHub
+from app.services.auth import seed_rbac
 from app.services.errors import AppError
 from app.services.workers import WorkerPool
 from app.tools.gateway import ToolGateway
+from app.workforce.context import WorkforceDeps
+from app.workforce.engine import WorkforceEngine
 
 log = logging.getLogger("nexus.backend")
 
@@ -47,6 +52,10 @@ class Container:
     factory: ConnectionFactory
     runtime: NativeReActRuntime
     pool: WorkerPool
+    workforce: WorkforceEngine
+    repos_dir: Path
+    cancel_org_runs: Any
+    cancel_agent_runs: Any
     login_failures: dict[str, deque[float]] = field(default_factory=lambda: defaultdict(lambda: deque(maxlen=10)))
 
 
@@ -95,7 +104,50 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
     )
     runtime = NativeReActRuntime(deps)
     pool = WorkerPool(db, runtime, size=2, heartbeat_s=settings.worker_heartbeat_s)
-    return Container(settings, db, bus, gateway, approvals, bridge, secrets, factory, runtime, pool)
+    repos_dir = settings.state_dir / "repos"
+
+    async def build(session: Any, row: Any) -> Any:
+        return await factory.build(session, row)
+
+    engine = WorkforceEngine(
+        WorkforceDeps(db=db, bus=bus, approvals=approvals, build_connection=build, repos_dir=repos_dir)
+    )
+
+    async def cancel_runs(org: str | None, agent: str | None) -> int:
+        """Cancel live chat runs (emergency stop for an organization, or a stop for one agent)."""
+        async with db.session() as s:
+            stmt = select(models.Run.id).where(models.Run.status.in_(("running", "waiting_approval", "queued")))
+            if org:
+                stmt = stmt.where(models.Run.organization_id == org)
+            if agent:
+                stmt = stmt.where(models.Run.agent_id == agent)
+            ids = [r for r in (await s.execute(stmt)).scalars() if r in runtime._tasks]
+        for rid in ids:
+            await runtime.cancel(rid)
+        return len(ids)
+
+    async def cancel_org(org: str) -> int:
+        return await cancel_runs(org, None)
+
+    async def cancel_agent(agent: str) -> int:
+        return await cancel_runs(None, agent)
+
+    return Container(
+        settings,
+        db,
+        bus,
+        gateway,
+        approvals,
+        bridge,
+        secrets,
+        factory,
+        runtime,
+        pool,
+        engine,
+        repos_dir,
+        cancel_org,
+        cancel_agent,
+    )
 
 
 def create_app(
@@ -113,12 +165,17 @@ def create_app(
         if migrate:
             await upgrade_to_head(settings.db_url)
         await _seed_tools(container)
+        async with container.db.session() as s:
+            await seed_rbac(s)  # new permissions reach existing installations too
+            await s.commit()
         if start_workers:
             await container.pool.start()
+            await container.workforce.recover()
         log.info("backend ready")
         try:
             yield
         finally:
+            await container.workforce.shutdown()
             tasks = shutdown_tasks(container.runtime)
             for t in tasks:
                 with contextlib.suppress(BaseException):
@@ -148,6 +205,6 @@ def create_app(
             content={"detail": {"code": "forbidden", "message": f"Missing permission: {exc.permission}"}},
         )
 
-    for module in (routes_auth, routes_agents, routes_connections, routes_chat, routes_system):
+    for module in (routes_auth, routes_agents, routes_connections, routes_chat, routes_system, routes_team):
         app.include_router(module.router, prefix="/api/v1")
     return app

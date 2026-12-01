@@ -43,3 +43,12 @@ The takeover test launches Chromium with a debugging port and `NEXUS_CDP_URL` so
 - mypy is strict on the whole backend. Ruff skips `docs/` (the spec contains code blocks that must stay verbatim) and the generated event models.
 - Tests use `ScriptedConnection` (a fake model) from `backend_tests/fakes.py`; the database is a migrated SQLite template copied per test.
 - Never log prompts, replies, tokens or API keys; ids, lengths, durations and states only.
+
+## Teams and missions (Phase 3)
+
+- Engine: `app/workforce/` (`engine.py` lifecycle and scheduling, `task_runner.py` one task end to end, `plan.py` pure validation, `prompts.py` the role prompts shared with the demo model). Git: `app/software_team/gitrepo.py`.
+- Tests use the demo model and `FuncConnection` (`backend_tests/fakes_team.py`) to script a planner/worker/reviewer reply per prompt. `team_helpers.drive` plays the owner (approves the plan and every merge).
+- Real concurrency is asserted from the **event order** (`task.started` of independent tasks before the first `task.completed`), not from timing.
+- A changed prompt contract must be changed in `prompts.py` **and** `connections/demo.py` (their tests check they agree).
+- e2e helpers: `tests/e2e/team.ts` (seed a demo team through the API) and `mission.spec.ts` (the full flow through the UI).
+

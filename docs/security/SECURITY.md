@@ -75,3 +75,30 @@ The managed browser is started with `--remote-debugging-port` and `--remote-debu
 - The text action protocol relies on the provider page's model following instructions; prompt injection from fetched pages is mitigated only by the approval step and the host allow-list.
 - Python dependency vulnerabilities were not scanned (no `pip-audit` here); `npm audit` is clean.
 - Audit log has no tamper protection beyond database access control.
+
+---
+
+# Phase 3 additions: teams, missions, git, message bus, emergency stop
+
+## New rules (enforced in code and tests)
+| Rule | Where / test |
+|---|---|
+| **Nothing a model produces is executed.** Workers return file contents; NEXUS writes them with fixed git commands (no shell), hooks and global config disabled, no network | `software_team/gitrepo.py`; `test_plan_git.py` (hook never runs, hostile options neutralised) |
+| File paths from a worker are validated: relative only, no `..`, nothing under `.git`, no odd characters; limits on file count and size | `safe_path`, `validate_files`; `test_unsafe_file_paths_from_a_worker_never_touch_the_repository` |
+| **Merges into the protected `main` always need the owner's approval**, even when the plan is auto-approved; a rejected merge closes the PR and leaves `main` untouched | `test_nothing_is_merged_without_the_owners_approval`, `test_rejected_merge_…` |
+| An unreadable reviewer verdict is escalated to the owner, never defaulted | `test_reviewer_that_never_returns_json_escalates_to_the_owner` |
+| Plans (and replans) need the owner unless auto-approve is on; the plan is validated (cycles, unknown dependencies, roles, size) | `test_plan_git.py`, `test_missions.py` |
+| Hard caps: 8 workers, 8 parallel tasks, 5 retries, 3 replans, 4 hours; missions need a manager, a worker and a reviewer, all enabled and with a connection | `clean_limits`, `check_ready`; `test_team_api.py` |
+| **Message bus authorization:** agents only talk within a shared team; topics only for the mission's team; broadcasts need a mission; all scoped to the organization | `services/bus.py`; `test_bus_authorization_for_agents_and_users` |
+| **Tenant isolation** for teams, missions, tasks, PRs, messages, the org map and every action endpoint (404, never 403) | `test_organizations_cannot_see_each_others_…` |
+| RBAC: viewers read; members create and run missions; **only admin/owner can engage the emergency stop** | `test_roles_for_teams_missions_and_the_emergency_stop` |
+| **Emergency stop** halts missions and chats immediately, blocks new ones (423), and clearing it never restarts anything | `test_emergency_stop_*`, e2e |
+| A restart never loses merged work or merges twice; approvals nobody can answer expire | `test_mission_survives_a_restart…` |
+
+## Known limitations (Phase 3)
+- Because nothing is executed, the team's "code" is not run or tested; the reviewer reads a diff only. Execution arrives with the Phase 5 sandbox.
+- The demo model is scripted, not an AI. Real-model quality (valid JSON plans, useful code) is untested here: only the demo model and fakes were exercised.
+- A pull request lives in a NEXUS-owned local git repository; there is no remote, push or provider PR yet.
+- A replan waits for running tasks to finish, and they may be waiting for the owner's merge approval.
+- Branches of closed PRs are kept in the mission repository (they are small and local).
+- Open-in-IDE links use the `vscode://` and `jetbrains://` URL schemes; they work only if the OS has registered a handler.

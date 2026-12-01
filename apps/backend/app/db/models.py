@@ -316,3 +316,147 @@ class AuditLog(Base):
     target_id: Mapped[str] = mapped_column(String(60), default="")
     details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[float] = _created()
+
+
+class Team(Base):
+    __tablename__ = "teams"
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, default="")
+    pattern: Mapped[str] = mapped_column(
+        String(20), default="hierarchical"
+    )  # sequential|hierarchical|parallel|selector
+    limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[float] = _created()
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    __table_args__ = (UniqueConstraint("team_id", "agent_id"),)
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    team_id: Mapped[str] = mapped_column(String(40), ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    agent_id: Mapped[str] = mapped_column(String(40), ForeignKey("agents.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(30))  # manager | reviewer | coder | ...
+    capabilities: Mapped[list[str]] = mapped_column(JSON, default=list)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Mission(Base):
+    __tablename__ = "missions"
+    __table_args__ = (Index("ix_missions_org_status", "organization_id", "status"),)
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    team_id: Mapped[str] = mapped_column(String(40), ForeignKey("teams.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    objective: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(30), default="planning")
+    auto_approve_plan: Mapped[bool] = mapped_column(Boolean, default=False)
+    limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    plan_warnings: Mapped[list[str]] = mapped_column(JSON, default=list)
+    plan_revision: Mapped[int] = mapped_column(Integer, default=0)
+    clarification: Mapped[str | None] = mapped_column(Text, nullable=True)
+    clarifications: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    run_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    repo_path: Mapped[str] = mapped_column(String(400), default="")
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    pause_reason: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    replans: Mapped[int] = mapped_column(Integer, default=0)
+    state: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[float] = _created()
+    started_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    finished_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class Task(Base):
+    __tablename__ = "tasks"
+    __table_args__ = (Index("ix_tasks_mission_status", "mission_id", "status"),)
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    mission_id: Mapped[str] = mapped_column(String(40), ForeignKey("missions.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    role: Mapped[str] = mapped_column(String(30), default="coder")
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    assigned_agent_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    excluded_agents: Mapped[list[str]] = mapped_column(JSON, default=list)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    branch: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    pr_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    generation: Mapped[int] = mapped_column(Integer, default=0)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[float] = _created()
+    started_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    finished_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class TaskDependency(Base):
+    __tablename__ = "task_dependencies"
+    task_id: Mapped[str] = mapped_column(String(40), ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
+    depends_on_task_id: Mapped[str] = mapped_column(
+        String(40), ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
+    )
+    organization_id: Mapped[str] = _org()
+
+
+class PullRequest(Base):
+    __tablename__ = "pull_requests"
+    __table_args__ = (UniqueConstraint("mission_id", "number"),)
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    mission_id: Mapped[str] = mapped_column(String(40), ForeignKey("missions.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[str] = mapped_column(String(40), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    branch: Mapped[str] = mapped_column(String(120))
+    base: Mapped[str] = mapped_column(String(60), default="main")
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    additions: Mapped[int] = mapped_column(Integer, default=0)
+    deletions: Mapped[int] = mapped_column(Integer, default=0)
+    files: Mapped[list[str]] = mapped_column(JSON, default=list)
+    verdict: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    merge_commit: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    author_agent_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[float] = _created()
+    merged_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    pr_id: Mapped[str] = mapped_column(String(40), ForeignKey("pull_requests.id", ondelete="CASCADE"), index=True)
+    reviewer_agent_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    verdict: Mapped[str] = mapped_column(String(20))  # approve | request_changes | escalated
+    summary: Mapped[str] = mapped_column(Text, default="")
+    comments: Mapped[list[str]] = mapped_column(JSON, default=list)
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[float] = _created()
+
+
+class AgentMessage(Base):
+    """Message bus: direct, topic and broadcast messages between agents (and owner directives)."""
+
+    __tablename__ = "agent_messages"
+    __table_args__ = (Index("ix_agent_messages_org_created", "organization_id", "created_at"),)
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    kind: Mapped[str] = mapped_column(String(10))  # direct | topic | broadcast
+    sender_agent_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    sender_user_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    recipient_agent_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    topic: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    mission_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    correlation_id: Mapped[str] = mapped_column(String(60))
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[float] = _created()

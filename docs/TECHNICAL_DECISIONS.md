@@ -123,3 +123,35 @@ Format: context → options → decision → consequences. Decisions fixed by SP
 - The backend talks to the bridge over loopback HTTP with the bridge's bearer token (file `api-token`) and consumes its SSE stream; a request is cancelled on the bridge if the consumer stops. The stored connection holds the bridge `tab_id`.
 - Tests: a migrated SQLite template is copied per test; `--import-mode=importlib`; the backend test package is `backend_tests` (a second `tests` package collides with the bridge's). `check.sh` runs the migration cycle on SQLite and PostgreSQL 16 (Docker) and keeps mypy strict on the whole backend.
 
+## TD-030 Software team without a sandbox: NEXUS-owned git, workers never get a shell (Phase 3)
+- The spec lets a worker use "agent mode or the sandbox (Phase 5)". Neither exists for this loop yet, so a worker's model **returns file contents as JSON** and NEXUS writes them: a repository per mission under `~/.nexus/backend/repos/<mission>`, one **worktree and branch per task attempt**, a commit, a pull request row, a review, and a merge into the protected `main`.
+- Only a fixed set of git commands is run (argument lists, no shell), with hooks and global/system configuration disabled, no network, a private `HOME`, relative paths validated (no absolute paths, `..`, `.git*`), at most 20 files / 100 KB each / 400 KB total. Test: a pre-commit hook in the repository never runs.
+- Consequence: nothing a model produces is executed in Phase 3. Running code, tests and a real terminal arrive with the Phase 5 sandbox; agent-mode commands on a provider site (keep working, create PR) are not used by this runtime.
+
+## TD-031 A mission is a run of the `software_team` runtime
+- Creating a mission creates a `runs` row (the manager's agent and version) and every mission event carries that `run_id`, the worker's `agent_id` and the task's `task_id`, with `source_runtime = "software_team"`. The run timeline, approvals inbox, replay and audit therefore work for missions without new machinery.
+- The engine is **database-driven**: mission and task rows are the state, so a restart only pauses the mission (`worker_restart`), resets running tasks to pending, expires approvals nobody can answer, and a resume re-reads the state. A merge that was already done is never repeated (tested).
+
+## TD-032 Workforce engine policies
+- **Plan:** one JSON call to the manager; validated (ids, titles, roles that a worker really has, unknown or self dependencies, Kahn cycle check, at most 20 tasks); an invalid plan is sent back once with the reasons, then the mission fails with `PLAN_INVALID`. A `clarification` answer parks the mission until the owner answers. Frontend and backend tasks without a shared-contract task or a dependency between the sides produce a `missing_shared_contract` **warning** (shown, not blocking).
+- **Approval:** a plan, including a replan, needs the owner unless `auto_approve_plan`. A **merge into `main` always needs an approval**, even with auto-approve.
+- **Scheduling:** tasks whose dependencies are done run concurrently up to `min(max_concurrency, max_workers, workers)`; `sequential` forces 1; `selector` asks the manager to pick the worker (falls back to the rule); otherwise role/capability match with least load. Merges are serialized behind one lock.
+- **Failure:** each task gets `1 + max_retries` attempts; the next attempt starts from the latest `main` (so a merge conflict is redone, not "resolved" by guessing). When attempts run out, new work stops, running tasks finish, and the manager is asked for replacement tasks (new ids; dependents are rewired to them) up to `max_replans`; after that the mission fails with the reason. The owner can retry or reassign a failed task by hand.
+- **Review:** the reviewer's answer must be a JSON verdict; if not parsable it is retried once with a strict-JSON prompt; if still not parsable the owner decides (never a silent default). A request for changes sends the feedback to the next attempt and consumes the retry budget.
+- **Caps:** workers 8, concurrency 8, retries 5, replans 3, time 4 h; the time limit does not run while waiting for the owner.
+- **Known limit:** a replan starts when running tasks have finished, and those may be waiting for a merge approval, so the owner must answer pending approvals for it to proceed (the Command Bridge console shows both).
+
+## TD-033 Message bus authorization
+- `agent_messages` (direct, topic, broadcast) with a correlation id (the mission id by default). Agents may only message agents they share a team with; topics are `mission:<id>` and only that mission's team (or the owner side with `missions:write`) can post; broadcasts need a mission. Reading needs `runs:read` and every filter id must belong to the organization. `message.sent` is an **extension** beyond the spec's event list (listed in `docs/EVENTS.md`).
+- Owner directives posted to the mission topic are added to the next worker prompts ("Owner directives").
+
+## TD-034 Emergency stop and per-agent stop
+- The global stop is an organization setting plus an event: it cancels live missions' tasks and chat runs at once, blocks new missions and runs (HTTP 423), and **clearing it never restarts anything** (the owner resumes). It needs `system:emergency_stop` (admin, owner). A per-agent stop cancels what one agent is doing; its task returns to the pool and that agent is excluded from it (a stop does not use up the retry budget).
+
+## TD-035 Demo model (custom connection)
+- `kind: custom` with `engine: demo` is a deterministic scripted stand-in (no AI) that follows the role prompts and can misbehave on purpose through markers in the objective or task title (`[fail-once]`, `[fail-always]`, `[conflict]`, `[request-changes]`, `[bad-verdict]`, `[ambiguous]`). It exists so a full team and real parallelism can be shown and tested without several browser tabs; the UI always labels it as a demo. Its capabilities are honest (no tools, no usage numbers, no agent mode).
+
+## TD-036 Graph screens
+- `@xyflow/react` for canvases and `@dagrejs/dagre` for layout (TD-011), top-to-bottom so the layout reads the same in RTL and LTR; canvases are LTR islands; colours come from tokens through xyflow's CSS variables. The two graph screens are lazy-loaded. PNG export uses `html-to-image`; **PDF export is not implemented**.
+- The Command Bridge uses a self-hosted display face (Orbitron, OFL) for that screen only, SVG robots whose state is also written as text, animation only when motion is allowed and the page is visible, and a station list on narrow screens.
+

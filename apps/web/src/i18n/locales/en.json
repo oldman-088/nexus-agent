@@ -14,7 +14,12 @@
     "chat": "Chat",
     "runs": "Runs",
     "approvals": "Approvals",
-    "pendingApprovals": "Pending approvals: {{count}}"
+    "pendingApprovals": "Pending approvals: {{count}}",
+    "teams": "Teams",
+    "missions": "Missions",
+    "bridge": "Command Bridge",
+    "prs": "Pull requests",
+    "orgmap": "Org map"
   },
   "common": {
     "back": "Back",
@@ -46,7 +51,53 @@
       "closed": "Disconnected",
       "unauthorized": "Token rejected",
       "noToken": "Not set up"
-    }
+    },
+    "title": "Command Bridge",
+    "subtitle": "Your crew at their stations, live.",
+    "chooseMission": "Mission",
+    "onboarding": "Getting started",
+    "getStarted": "Get started:",
+    "needConnection": "Add a model connection",
+    "needTeam": "Create a team",
+    "needMission": "Start a mission",
+    "hud": "Status",
+    "crewOnline": "Crew {{online}}/{{total}}",
+    "phases": "Mission phases",
+    "phase": {
+      "plan": "Plan",
+      "build": "Build",
+      "review": "Review",
+      "merge": "Merge",
+      "done": "Done"
+    },
+    "state": {
+      "idle": "Idle",
+      "thinking": "Thinking",
+      "writing": "Writing",
+      "needs_human": "Needs you",
+      "done": "Done"
+    },
+    "stationLabel": "{{name}}: {{state}}. Open details.",
+    "screenIdle": "Standing by…",
+    "stream": {
+      "open": "Live",
+      "connecting": "Connecting…",
+      "closed": "Reconnecting…",
+      "idle": "Offline"
+    },
+    "console": "Commander console",
+    "directive": "Send a directive to the crew…",
+    "send": "Send",
+    "directiveSent": "Directive sent.",
+    "currentTask": "Current task",
+    "branch": "Branch",
+    "usage": "Usage",
+    "usageNotReported": "Not reported by this connection",
+    "stopAgent": "Stop this agent",
+    "agentStopped": "Stopped. {{count}} job(s) were interrupted.",
+    "reassign": "Reassign a task",
+    "openWorkspace": "Open the workspace",
+    "openLiveBrowser": "Open the live browser"
   },
   "palette": {
     "open": "Commands",
@@ -65,7 +116,12 @@
     "newAgent": "Create an agent",
     "goChat": "Go to Chat",
     "goRuns": "Go to Runs",
-    "goApprovals": "Go to Approvals"
+    "goApprovals": "Go to Approvals",
+    "goTeams": "Go to Teams",
+    "goMissions": "Go to Missions",
+    "goBridge": "Open the Command Bridge",
+    "goPrs": "Go to Pull requests",
+    "goOrgMap": "Go to the Org map"
   },
   "connections": {
     "title": "Connections",
@@ -386,7 +442,9 @@
     "addConnection": "Add a connection",
     "createAgent": "Create an agent",
     "runsByStatus": "Runs by status",
-    "noRuns": "No runs yet."
+    "noRuns": "No runs yet.",
+    "missions": "Missions",
+    "prsMerged": "PRs merged"
   },
   "agents": {
     "title": "Agents",
@@ -614,7 +672,8 @@
     "kind": {
       "browser_session": "Browser session",
       "local": "Local model (Ollama)",
-      "api": "OpenAI-compatible API"
+      "api": "OpenAI-compatible API",
+      "custom": "Demo model (scripted, no AI)"
     },
     "name": "Name",
     "create": "Add connection",
@@ -686,6 +745,245 @@
       "model_required": "Choose a model.",
       "api_fields_required": "An API key and a model are required.",
       "forbidden": "You do not have permission to manage connections."
+    },
+    "demoNote": "A scripted stand-in for a model so you can try teams and missions without a real model. It does no AI work.",
+    "demoDelay": "Speed (ms per chunk)"
+  },
+  "safety": {
+    "stopAll": "Emergency stop",
+    "clear": "Clear emergency stop",
+    "confirmTitle": "Stop everything?",
+    "confirmBody": "All running missions and chats stop at once and nothing new starts until you clear this. Missions stay paused; you resume them yourself.",
+    "reason": "Reason (optional)",
+    "confirm": "Stop everything",
+    "engagedToast": "Emergency stop engaged.",
+    "clearedToast": "Emergency stop cleared. Resume paused missions yourself.",
+    "bannerTitle": "Emergency stop is engaged.",
+    "bannerBody": "Missions are paused and no new work can start."
+  },
+  "teams": {
+    "title": "Teams",
+    "subtitle": "Groups of agents that work on a mission together: a manager plans, workers build, a reviewer checks.",
+    "new": "New team",
+    "editTitle": "Edit team",
+    "dialogHelp": "A software team needs a manager, at least one worker and a reviewer.",
+    "needAgents": "Create some agents first; teams are made of agents.",
+    "emptyTitle": "No teams yet",
+    "emptyHelp": "Create a team from your agents to run missions.",
+    "ready": "Ready",
+    "notReady": "Incomplete",
+    "edit": "Edit",
+    "delete": "Delete {{name}}",
+    "deleteConfirm": "Delete the team “{{name}}”?",
+    "name": "Name",
+    "description": "Description",
+    "patternLabel": "Pattern",
+    "pattern": {
+      "sequential": "Sequential",
+      "hierarchical": "Hierarchical",
+      "parallel": "Parallel",
+      "selector": "Selector"
+    },
+    "patternHelp": {
+      "sequential": "One task at a time, in dependency order.",
+      "hierarchical": "The manager plans and delegates; independent tasks run in parallel.",
+      "parallel": "As many independent tasks at once as the limits allow, spread over the workers.",
+      "selector": "The manager chooses the worker for each task."
+    },
+    "members": "Members",
+    "agent": "Agent",
+    "role": "Role",
+    "capabilities": "Capabilities (comma separated)",
+    "addMember": "Add a member",
+    "removeMember": "Remove member",
+    "readiness": "Readiness",
+    "needManager": "A manager",
+    "needWorker": "At least one worker",
+    "needReviewer": "A reviewer",
+    "limits": "Limits",
+    "limit": {
+      "max_workers": "Workers at most",
+      "max_concurrency": "Parallel tasks",
+      "max_retries": "Retries per task",
+      "max_replans": "Replans",
+      "timeout_s": "Time limit (s)"
+    },
+    "saved": "Team saved.",
+    "errors": {
+      "in_use": "This team has missions, so it cannot be deleted.",
+      "invalid_limit": "A limit is outside its allowed range.",
+      "duplicate_member": "An agent can be in a team only once.",
+      "agent_not_found": "One of the agents does not exist.",
+      "validation": "Check the fields and try again.",
+      "forbidden": "You do not have permission to change teams."
+    }
+  },
+  "missions": {
+    "title": "Missions",
+    "subtitle": "Give a team an objective. It plans, builds in parallel, reviews, and merges only after you approve.",
+    "new": "New mission",
+    "newHelp": "Describe what the team should achieve.",
+    "emptyTitle": "No missions yet",
+    "emptyHelp": "Start a mission with a ready team.",
+    "noReadyTeam": "You have no complete team yet. Create one in Teams.",
+    "team": "Team",
+    "titleLabel": "Title",
+    "objective": "Objective",
+    "objectiveHint": "Be specific. If the goal is unclear the manager will ask you a question.",
+    "autoApprove": "Approve the plan automatically",
+    "autoApproveHelp": "Merges into the protected branch always still need your approval.",
+    "start": "Start the mission",
+    "status": {
+      "planning": "Planning",
+      "awaiting_clarification": "Needs your answer",
+      "awaiting_plan_approval": "Plan needs approval",
+      "running": "Running",
+      "paused": "Paused",
+      "aggregating": "Summarising",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "taskStatus": {
+      "pending": "Waiting",
+      "running": "Running",
+      "completed": "Done",
+      "failed": "Failed",
+      "replaced": "Replaced",
+      "cancelled": "Cancelled"
+    },
+    "column": {
+      "waiting": "Waiting",
+      "running": "Running",
+      "done": "Done",
+      "attention": "Needs attention"
+    },
+    "back": "← All missions",
+    "notFound": "This mission does not exist.",
+    "openBridge": "Command Bridge",
+    "timeline": "Run timeline",
+    "created": "Created",
+    "planRevision": "Plan revision",
+    "replans": "Replans",
+    "tabs": "Mission sections",
+    "tab": {
+      "overview": "Overview",
+      "tasks": "Task graph",
+      "board": "Board",
+      "prs": "Pull requests ({{count}})",
+      "flow": "Agent flow",
+      "messages": "Messages"
+    },
+    "graphLabel": "Task dependency graph",
+    "noTasks": "No tasks yet. The plan is being prepared.",
+    "noMessages": "No messages yet.",
+    "owner": "You",
+    "topic": "Mission topic",
+    "everyone": "Everyone",
+    "clarificationTitle": "The manager needs an answer before planning",
+    "yourAnswer": "Your answer",
+    "sendAnswer": "Send the answer",
+    "planNeedsApproval": "Plan, revision {{revision}}, needs your approval",
+    "approvePlan": "Approve the plan",
+    "rejectPlan": "Reject and re-plan",
+    "rejectReason": "Why? (the planner will see it)",
+    "warning": {
+      "missing_shared_contract": "Frontend and backend tasks have no shared contract (an agreed interface). Consider adding a task that defines it."
+    },
+    "pause": "Pause",
+    "resume": "Resume",
+    "cancel": "Cancel mission",
+    "cancelConfirm": "Cancel this mission? Running work stops and open pull requests are closed.",
+    "pauseReason": {
+      "owner": "You paused this mission.",
+      "emergency_stop": "Paused by the emergency stop. Clear it, then resume.",
+      "worker_restart": "NEXUS restarted while this was running. Nothing was lost; resume when ready."
+    },
+    "readOnly": "You can look at this mission but not change it.",
+    "attempt": "attempt {{count}}",
+    "retry": "Retry the task",
+    "reassign": "Reassign",
+    "reassignTo": "Reassign to",
+    "errors": {
+      "not_awaiting_plan": "This mission is not waiting for a plan approval.",
+      "not_awaiting_clarification": "This mission is not asking a question.",
+      "cannot_pause": "Only a running mission can be paused.",
+      "not_paused": "This mission is not paused.",
+      "mission_finished": "This mission already finished.",
+      "cannot_retry": "Only a failed task can be retried.",
+      "cannot_reassign": "Only a waiting or failed task can be reassigned.",
+      "not_a_worker": "Choose a worker from this team.",
+      "emergency_stop_engaged": "The emergency stop is engaged. Clear it first.",
+      "team_no_manager": "The team needs a manager.",
+      "team_no_reviewer": "The team needs a reviewer.",
+      "team_no_worker": "The team needs at least one worker.",
+      "agent_disabled": "A team member is disabled.",
+      "member_no_connection": "A team member has no connection.",
+      "invalid_limit": "A limit is outside its allowed range.",
+      "forbidden": "You do not have permission to do this."
+    }
+  },
+  "prs": {
+    "title": "Pull requests",
+    "subtitle": "Every change a worker proposes, with its review.",
+    "filter": "Filter by status",
+    "allStatuses": "All statuses",
+    "emptyTitle": "No pull requests yet",
+    "emptyHelp": "Pull requests appear when workers finish tasks.",
+    "colTitle": "Pull request",
+    "colStatus": "Status",
+    "colVerdict": "Review",
+    "colChange": "Change",
+    "colCreated": "Opened",
+    "status": {
+      "open": "In review",
+      "approved": "Approved",
+      "changes_requested": "Changes requested",
+      "merged": "Merged",
+      "closed": "Closed",
+      "conflict": "Conflict"
+    },
+    "verdict": {
+      "approve": "Approved",
+      "request_changes": "Changes requested",
+      "escalated": "Decided by you"
+    },
+    "reviews": "Reviews",
+    "noReviews": "Not reviewed yet.",
+    "round": "round {{round}}",
+    "diff": "Changes",
+    "noDiff": "No diff available."
+  },
+  "flow": {
+    "label": "Live agent flow",
+    "help": "Click an agent to see its setup, or a line to read the messages between two agents. Lines glow while messages are exchanged.",
+    "exportPng": "Export PNG",
+    "messagesBetween": "{{from}} → {{to}}",
+    "noMessages": "No messages between these two yet.",
+    "drawerHelp": "The agent's current configuration.",
+    "noInstructions": "No instructions.",
+    "openInIde": "Open in IDE",
+    "ide": {
+      "vscode": "VS Code",
+      "jetbrains": "JetBrains",
+      "auto": "Auto-detect"
+    },
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Fit to view",
+    "minimap": "Minimap"
+  },
+  "orgmap": {
+    "title": "Org map",
+    "subtitle": "Teams, their agents, and the connection each agent uses.",
+    "label": "Organization map",
+    "emptyTitle": "Nothing to map yet",
+    "emptyHelp": "Create agents and teams and they appear here.",
+    "activeMissions": "Active missions",
+    "kind": {
+      "team": "Team",
+      "agent": "Agent",
+      "conn": "Connection"
     }
   }
 }

@@ -1,6 +1,6 @@
 # NEXUS AGENT OS
 
-A local-first, multi-agent workspace. **Phase 2** (this repository state) completes the MVP: you create an owner account, connect a model
+A local-first, multi-agent workspace. **Phase 3** (this repository state) adds software **teams**: a manager plans a mission as a task graph, workers build in parallel on their own git branches, a reviewer checks every pull request, and nothing is merged until you approve it, all watched live on the **Command Bridge**. **Phase 2** completed the MVP: you create an owner account, connect a model
 (a browser tab you are signed in to, a local Ollama model, or an opt-in OpenAI-compatible API), create **versioned agents**, **chat with them with streaming**,
 let them use **safe tools behind your approval**, and see every run in a **timeline that survives a restart**. Underneath it is the Phase 1 Local Browser Bridge,
 userscript and live-browser takeover. Software teams, workflows, the sandbox and memory arrive in later phases (see `docs/IMPLEMENTATION_STATUS.md`).
@@ -15,6 +15,9 @@ userscript and live-browser takeover. Software teams, workflows, the sandbox and
 - **Chat:** streaming Markdown (sanitized), one card per tool call, inline approve/reject, queue/"needs you" states, cancel, search, export, trash with restore.
 - **Safe tools:** `calculator`, `current_time`, `http_get` (allowed hosts only, always asks first), `knowledge_search` (a stub that says it is not configured).
 - **Runs:** timeline of every persisted event with filters; an interrupted run is paused (never lost) and can be resumed; a browser prompt that may already have been delivered is **never resent** without your confirmation.
+- **Teams and missions:** give a team an objective; the plan is validated (no cycles, real roles) and needs your approval; independent tasks run **in parallel**; a failing task is retried, then replanned around; every change is a pull request that is reviewed and **merged only after you approve**.
+- **Command Bridge:** animated crew stations with live output, the plan → build → review → merge phases, a commander console (directives, inline approvals, emergency stop). Also a task graph, kanban board, live agent flow, PR diffs and an org map.
+- **Safety:** global emergency stop, per-agent stop, hard caps on workers, parallelism, retries and time. Nothing a model produces is executed (see `docs/security/SECURITY.md`).
 - Pair a browser tab with a one-time code, agent-mode commands, adapters as YAML with a live editor, and the Live Browser panel for taking over (Phase 1).
 - Arabic (default, RTL), English and Persian; dark and light themes; keyboard-first (Ctrl/Cmd+K).
 
@@ -62,6 +65,7 @@ translation parity check, event-type freshness, migrations on SQLite and Postgre
 | Path | What |
 |---|---|
 | `apps/backend/` | Python backend (FastAPI + SQLAlchemy + Alembic): auth, agents, connections, runtime, events |
+| `apps/backend/app/workforce/`, `software_team/` | Mission engine (plans, scheduling, retries, replans) and the NEXUS-owned git layer |
 | `integrations/browser-bridge/` | Python local bridge (FastAPI): pairing, sessions, per-tab queue, live view |
 | `integrations/userscript/` | TypeScript userscript + YAML adapters |
 | `integrations/mock-provider/` | Local fake provider site used by every test |

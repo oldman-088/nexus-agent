@@ -30,6 +30,22 @@ export const EVENT_PAYLOADS = {
   "browser.resumed": z.object({ connection_id: z.string().nullable().optional(), tab_id: z.string() }),
   "provider.response.received": z.object({ connection_id: z.string(), kind: z.string(), chars: z.number().int(), duration_ms: z.number().int(), usage: z.record(z.string(), z.unknown()).nullable().optional() }),
   "system.health": z.object({ component: z.string(), status: z.string() }),
+  "plan.proposed": z.object({ mission_id: z.string(), task_count: z.number().int(), warnings: z.array(z.unknown()), revision: z.number().int() }),
+  "plan.approved": z.object({ mission_id: z.string(), auto: z.boolean(), revision: z.number().int() }),
+  "plan.rejected": z.object({ mission_id: z.string(), reason: z.string() }),
+  "task.created": z.object({ task_id: z.string(), key: z.string(), title: z.string(), role: z.string(), depends_on: z.array(z.unknown()) }),
+  "task.assigned": z.object({ task_id: z.string(), agent_id: z.string(), agent_name: z.string(), role: z.string() }),
+  "task.started": z.object({ task_id: z.string(), attempt: z.number().int() }),
+  "task.completed": z.object({ task_id: z.string(), pr_number: z.number().int().nullable().optional() }),
+  "task.failed": z.object({ task_id: z.string(), code: z.string(), message: z.string(), attempt: z.number().int(), will_retry: z.boolean() }),
+  "agent.delegated": z.object({ task_id: z.string(), from_agent_id: z.string(), to_agent_id: z.string(), role: z.string() }),
+  "pr.opened": z.object({ pr_id: z.string(), number: z.number().int(), task_id: z.string(), branch: z.string(), title: z.string(), additions: z.number().int(), deletions: z.number().int() }),
+  "pr.reviewed": z.object({ pr_id: z.string(), number: z.number().int(), verdict: z.string(), reviewer_agent_id: z.string() }),
+  "pr.merged": z.object({ pr_id: z.string(), number: z.number().int(), merge_commit: z.string() }),
+  "pr.closed": z.object({ pr_id: z.string(), number: z.number().int(), reason: z.string() }),
+  "emergency_stop.engaged": z.object({ reason: z.string() }),
+  "emergency_stop.cleared": z.object({  }),
+  "message.sent": z.object({ message_id: z.string(), kind: z.string(), sender: z.string(), recipient: z.string().nullable().optional(), topic: z.string().nullable().optional(), mission_id: z.string().nullable().optional(), correlation_id: z.string() }),
 } as const;
 
 export type EventType = keyof typeof EVENT_PAYLOADS;

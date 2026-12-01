@@ -97,6 +97,7 @@ async def append_event(
     agent_id: str | None = None,
     correlation_id: str | None = None,
     source_runtime: str = "native",
+    task_id: str | None = None,
 ) -> Event:
     clean = validate_payload(event_type, payload)
     sequence = 0
@@ -109,6 +110,7 @@ async def append_event(
         event_id=new_id("evt"),
         organization_id=organization_id,
         run_id=run_id,
+        task_id=task_id,
         agent_id=agent_id,
         correlation_id=correlation_id or run_id,
         sequence=sequence,
@@ -131,6 +133,7 @@ def publish_ephemeral(
     run_id: str,
     agent_id: str | None,
     source_runtime: str = "native",
+    task_id: str | None = None,
 ) -> None:
     """Send a high-frequency event to live clients without persisting it (``seq`` is null)."""
     clean = validate_payload(event_type, payload)
@@ -142,7 +145,7 @@ def publish_ephemeral(
             "event_version": 1,
             "organization_id": organization_id,
             "run_id": run_id,
-            "task_id": None,
+            "task_id": task_id,
             "agent_id": agent_id,
             "correlation_id": run_id,
             "sequence": 0,

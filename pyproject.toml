@@ -37,6 +37,7 @@ ignore = ["S101"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S105", "S106"]
 "**/backend_tests/**" = ["S105", "S106"]
+"apps/backend/app/workforce/prompts.py" = ["E501"]  # prompt text: long lines are the content
 
 [tool.mypy]
 python_version = "3.12"

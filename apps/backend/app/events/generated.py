@@ -187,6 +187,127 @@ class SystemHealthPayload(BaseModel):
     status: str
 
 
+class PlanProposedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mission_id: str
+    task_count: int
+    warnings: list[Any]
+    revision: int
+
+
+class PlanApprovedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mission_id: str
+    auto: bool
+    revision: int
+
+
+class PlanRejectedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mission_id: str
+    reason: str
+
+
+class TaskCreatedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str
+    key: str
+    title: str
+    role: str
+    depends_on: list[Any]
+
+
+class TaskAssignedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str
+    agent_id: str
+    agent_name: str
+    role: str
+
+
+class TaskStartedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str
+    attempt: int
+
+
+class TaskCompletedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str
+    pr_number: int | None = None
+
+
+class TaskFailedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str
+    code: str
+    message: str
+    attempt: int
+    will_retry: bool
+
+
+class AgentDelegatedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    task_id: str
+    from_agent_id: str
+    to_agent_id: str
+    role: str
+
+
+class PrOpenedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pr_id: str
+    number: int
+    task_id: str
+    branch: str
+    title: str
+    additions: int
+    deletions: int
+
+
+class PrReviewedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pr_id: str
+    number: int
+    verdict: str
+    reviewer_agent_id: str
+
+
+class PrMergedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pr_id: str
+    number: int
+    merge_commit: str
+
+
+class PrClosedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pr_id: str
+    number: int
+    reason: str
+
+
+class EmergencyStopEngagedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str
+
+
+class EmergencyStopClearedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+
+class MessageSentPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message_id: str
+    kind: str
+    sender: str
+    recipient: str | None = None
+    topic: str | None = None
+    mission_id: str | None = None
+    correlation_id: str
+
+
 PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "run.created": RunCreatedPayload,
     "run.started": RunStartedPayload,
@@ -216,6 +337,22 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "browser.resumed": BrowserResumedPayload,
     "provider.response.received": ProviderResponseReceivedPayload,
     "system.health": SystemHealthPayload,
+    "plan.proposed": PlanProposedPayload,
+    "plan.approved": PlanApprovedPayload,
+    "plan.rejected": PlanRejectedPayload,
+    "task.created": TaskCreatedPayload,
+    "task.assigned": TaskAssignedPayload,
+    "task.started": TaskStartedPayload,
+    "task.completed": TaskCompletedPayload,
+    "task.failed": TaskFailedPayload,
+    "agent.delegated": AgentDelegatedPayload,
+    "pr.opened": PrOpenedPayload,
+    "pr.reviewed": PrReviewedPayload,
+    "pr.merged": PrMergedPayload,
+    "pr.closed": PrClosedPayload,
+    "emergency_stop.engaged": EmergencyStopEngagedPayload,
+    "emergency_stop.cleared": EmergencyStopClearedPayload,
+    "message.sent": MessageSentPayload,
 }
 
 EVENT_TYPES = tuple(PAYLOAD_MODELS)

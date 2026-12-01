@@ -152,3 +152,15 @@ Pinned exactly in `integrations/browser-bridge/pyproject.toml`; `uv.lock` is com
 - `npm audit`: 0 vulnerabilities. A Python vulnerability scanner (`pip-audit`) is not installed here; Python advisories were **not** scanned.
 - Ollama (MIT) is an optional external program, not a dependency.
 
+## Added in Phase 3 (verified from installed packages, 2026-11-26)
+
+| Package | Version | License | Use |
+|---|---|---|---|
+| @xyflow/react | 13.0.3 | MIT | task graph, agent flow, org map canvases |
+| @dagrejs/dagre | 3.1.4 | MIT | graph layout (TD-011) |
+| html-to-image | 1.11.13 | MIT | PNG export of the agent flow |
+| @fontsource/orbitron | 5.3.0 | OFL-1.1 | display face for the Command Bridge only |
+
+- Git 2.43 (GPL-2.0) is an external program the backend runs with fixed arguments; it is **not** linked or bundled.
+- No new Python dependency in Phase 3. `npm audit`: 0 vulnerabilities. Python advisories are still **not** scanned (no `pip-audit`).
+

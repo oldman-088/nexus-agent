@@ -104,3 +104,26 @@ every Phase 2 page in Arabic and English, and the **MVP scenario in Arabic and i
 - The Monaco chunk is still ~3 MB (lazy).
 
 **Next step:** Phase 3 — software team runtime, message bus, workforce and the Command Bridge screen, reusing the run/event/approval machinery and the agent `avatar_color`.
+
+## Session 4 — 2026-11-26 / 2026-12-01 — Phase 3 (software team, message bus, workforce, Command Bridge)
+
+**Environment:** Linux 7.0.0-43, Python 3.12.3, Node 22.23.3, uv 0.5.9, Docker 29.1.3. The Phase 3 session of 2026-11-26 stopped before the final gate and commit; the work was kept in a git stash and restored on 2026-12-01 onto branch `phase3` (from `512a0c6`). The project folder had been renamed, so `.venv` was rebuilt with `uv sync --all-packages --reinstall`.
+
+**Delivered:** teams, persisted message bus, workforce engine, software-team loop over a NEXUS-owned git repository, emergency and per-agent stop, demo model, migration 0002, and the Teams, Missions, Command Bridge, Pull requests, Agent Flow and Org map screens in ar/en/fa.
+
+**Verification (`bash scripts/check.sh`):** final run on 2026-12-01 passed all 15 steps: ruff, mypy strict (79 files), pytest **220**, adapter schema, event types, ESLint, typecheck, vitest (web 23, desktop 5, userscript 38), builds, i18n parity (816 keys × ar/en/fa), migrations on SQLite and PostgreSQL 16, startup check, **34** Playwright tests.
+The first run on 2026-12-01 passed all tests but failed ruff lint, ruff format and ESLint (two long lines, one unformatted test file, two unused declarations in e2e tests). These were fixed and the whole gate was run again.
+
+**Known issue, open: intermittent pytest hang.** On the second gate run pytest stopped making progress after 189 passed tests and was interrupted by hand. The interrupt output showed a pending task in SQLAlchemy's aiosqlite `_terminate_graceful_close`; the hung test was not identified and the cause is **not established**. It did not recur in 8 runs of `test_team_api.py`, 3 full pytest runs and the final gate. Nothing was changed to fix it. If it recurs, run `PYTEST_ADDOPTS="-v -o faulthandler_timeout=90" bash scripts/check.sh` to get the test name and a traceback.
+
+**Decisions:** TD-030…TD-036. **Reused code:** none. **Dependencies:** see "Added in Phase 3" in `DEPENDENCY_AUDIT.md`.
+
+**Not done / partial (honest list):**
+- The Definition of Done was verified with the scripted **demo model** (a `custom` connection, no AI) and test fakes. No real model or provider was exercised.
+- Nothing a model produces is executed; code is not run or tested (arrives with the Phase 5 sandbox). Agent-mode commands are not used by the team runtime.
+- Command Bridge: "Open live browser" links to Connections, "Replace" links to the task board, "Open workspace" is a `vscode://` link.
+- Agent Flow: no PDF export.
+- Earlier open items remain: manual Tampermonkey check, real Ollama/API check, chat extras, `docker compose up`.
+- CI has not run on GitHub.
+
+**Next step:** Phase 4 — workflow engine and visual studio.

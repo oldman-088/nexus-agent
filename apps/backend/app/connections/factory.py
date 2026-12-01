@@ -10,6 +10,7 @@ from app.db.models import Credential, Organization, ProviderConnection, Run
 from .base import ConnectionFailure, ModelConnection, StateHint
 from .bridge_client import BridgeClient
 from .browser import BrowserSessionConnection
+from .demo import DemoConnection
 from .ollama import DEFAULT_URL, OllamaConnection
 from .openai_compat import OpenAICompatibleConnection
 
@@ -43,6 +44,8 @@ class ConnectionFactory:
             return OpenAICompatibleConnection(
                 row.id, str(cfg["base_url"]), str(cfg.get("model", "")), key, bool(cfg.get("native_tools"))
             )
+        if row.kind == "custom" and cfg.get("engine") == "demo":
+            return DemoConnection(row.id, int(cfg.get("delay_ms", 60)))
         raise ConnectionFailure("unsupported_kind", f"Unsupported connection kind: {row.kind}")
 
     async def for_run(self, session: AsyncSession, run: Run, on_state: StateHint) -> ModelConnection:

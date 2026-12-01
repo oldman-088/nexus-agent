@@ -9,7 +9,7 @@ import { useAdapters } from "../bridge/api/queries";
 import { ApiError } from "../backend/api/client";
 import { useBackendBridgeTabs, useCreateConnection, useLocalModels, usePullModel } from "../backend/api/queries";
 
-type Kind = "browser_session" | "local" | "api";
+type Kind = "browser_session" | "local" | "api" | "custom";
 const OLLAMA = "http://127.0.0.1:11434";
 
 function BrowserFields({ name, onDone }: { name: string; onDone(): void }) {
@@ -99,6 +99,24 @@ function ApiFields({ name, onDone }: { name: string; onDone(): void }) {
   );
 }
 
+function DemoFields({ name, onDone }: { name: string; onDone(): void }) {
+  const { t } = useTranslation();
+  const [delay, setDelay] = useState("60");
+  const create = useCreateConnection();
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-nx-muted">{t("platform.demoNote")}</p>
+      <Field label={t("platform.demoDelay")}>{(id) => <Input id={id} type="number" min={0} max={2000} dir="ltr" value={delay} onChange={(e) => setDelay(e.target.value)} />}</Field>
+      <div>
+        <Button variant="primary" disabled={!name.trim() || create.isPending} data-testid="conn-create"
+          onClick={() => create.mutate({ kind: "custom", name, config: { engine: "demo", delay_ms: Number(delay) || 0 } }, { onSuccess: () => { toast("success", t("platform.created")); onDone(); }, onError: (e) => toast("danger", e instanceof ApiError ? t(`platform.errors.${e.code}`, { defaultValue: e.message }) : t("errors.generic")) })}>
+          {t("platform.create")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function AddConnectionDialog({ open, onOpenChange, apiEnabled }: { open: boolean; onOpenChange(o: boolean): void; apiEnabled: boolean }) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<Kind>("browser_session");
@@ -112,12 +130,13 @@ export function AddConnectionDialog({ open, onOpenChange, apiEnabled }: { open: 
             <Select id={id} value={kind} onChange={(e) => setKind(e.target.value as Kind)} data-testid="conn-kind">
               <option value="browser_session">{t("platform.kind.browser_session")}</option>
               <option value="local">{t("platform.kind.local")}</option>
+              <option value="custom">{t("platform.kind.custom")}</option>
               {apiEnabled ? <option value="api">{t("platform.kind.api")}</option> : null}
             </Select>
           )}
         </Field>
         <Field label={t("platform.name")}>{(id) => <Input id={id} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} data-testid="conn-name" />}</Field>
-        {kind === "browser_session" ? <BrowserFields name={name} onDone={done} /> : kind === "local" ? <LocalFields name={name} onDone={done} /> : <ApiFields name={name} onDone={done} />}
+        {kind === "browser_session" ? <BrowserFields name={name} onDone={done} /> : kind === "local" ? <LocalFields name={name} onDone={done} /> : kind === "custom" ? <DemoFields name={name} onDone={done} /> : <ApiFields name={name} onDone={done} />}
       </div>
     </Dialog>
   );

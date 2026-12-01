@@ -3,6 +3,7 @@
 @import "@fontsource/ibm-plex-sans-arabic/500.css";
 @import "@fontsource/ibm-plex-sans-arabic/600.css";
 @import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/orbitron/600.css";
 @import "../../../../packages/ui/tokens.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
@@ -134,4 +135,131 @@ body {
 }
 .nx-md th {
   background: var(--nx-surface-2);
+}
+
+/* Graph canvases (xyflow) follow the design tokens, so both themes and contrast stay consistent. */
+.react-flow {
+  --xy-background-color: var(--nx-surface);
+  --xy-background-pattern-color: var(--nx-border);
+  --xy-node-color: var(--nx-text);
+  --xy-node-background-color: var(--nx-surface-2);
+  --xy-node-border: 1px solid var(--nx-border);
+  --xy-edge-stroke: var(--nx-text-muted);
+  --xy-edge-stroke-selected: var(--nx-accent);
+  --xy-edge-label-color: var(--nx-text);
+  --xy-edge-label-background-color: var(--nx-surface);
+  --xy-handle-background-color: var(--nx-accent);
+  --xy-controls-button-background-color: var(--nx-surface-2);
+  --xy-controls-button-color: var(--nx-text);
+  --xy-controls-button-border-color: var(--nx-border);
+  --xy-controls-button-background-color-hover: var(--nx-surface-3);
+  --xy-minimap-background-color: var(--nx-surface-2);
+  --xy-minimap-mask-background-color: var(--nx-overlay);
+  --xy-attribution-background-color: var(--nx-surface-2);
+}
+.react-flow .react-flow__attribution a {
+  color: var(--nx-text-muted);
+}
+
+/* ---- Command Bridge: the one deliberately cinematic screen (display face, glow, motion) ---- */
+.nx-bridge {
+  --nx-font-display: "Orbitron", var(--nx-font-ui);
+  background:
+    radial-gradient(ellipse at 50% 0%, var(--nx-surface-3) 0%, transparent 60%),
+    linear-gradient(180deg, var(--nx-surface) 0%, var(--nx-bg) 100%);
+  border: 1px solid var(--nx-border);
+  border-radius: var(--nx-radius-lg);
+}
+.nx-bridge .nx-display {
+  font-family: var(--nx-font-display);
+  letter-spacing: 0.04em;
+}
+.nx-robot {
+  overflow: visible;
+}
+.nx-robot [data-part="eyes"] {
+  fill: var(--nx-text);
+}
+.nx-robot [data-part="arm"],
+.nx-robot [data-part="glow"] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.nx-hologram {
+  fill: none;
+  stroke: var(--nx-accent);
+  stroke-width: 1.5;
+  opacity: 0.55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nx-bridge[data-active="true"] [data-state="idle"] .nx-robot {
+    animation: nx-breathe 4s ease-in-out infinite;
+  }
+  .nx-bridge[data-active="true"] [data-state="thinking"] [data-part="dots"] circle {
+    animation: nx-dots 1.2s ease-in-out infinite;
+  }
+  .nx-bridge[data-active="true"] [data-state="thinking"] [data-part="dots"] circle:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .nx-bridge[data-active="true"] [data-state="thinking"] [data-part="dots"] circle:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+  .nx-bridge[data-active="true"] [data-state="writing"] [data-part="arm"] {
+    animation: nx-type 0.5s ease-in-out infinite alternate;
+  }
+  .nx-bridge[data-active="true"] [data-state="writing"] [data-part="arm"]:nth-of-type(2) {
+    animation-delay: 0.25s;
+  }
+  .nx-bridge[data-active="true"] [data-state="needs_human"] [data-part="alert"] {
+    animation: nx-alert 1s steps(2, jump-none) infinite;
+  }
+  .nx-bridge[data-active="true"] .nx-hologram {
+    animation: nx-spin 12s linear infinite;
+    transform-origin: center;
+    transform-box: fill-box;
+  }
+  .nx-bridge[data-active="true"] [data-lit="true"] {
+    animation: nx-stage 2s ease-in-out infinite;
+  }
+}
+@keyframes nx-breathe {
+  50% {
+    transform: translateY(-2px);
+  }
+}
+@keyframes nx-dots {
+  50% {
+    opacity: 0.2;
+  }
+}
+@keyframes nx-type {
+  to {
+    transform: translateY(3px) rotate(8deg);
+  }
+}
+@keyframes nx-alert {
+  50% {
+    opacity: 0.25;
+  }
+}
+@keyframes nx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes nx-stage {
+  50% {
+    box-shadow: 0 0 18px var(--nx-accent);
+  }
+}
+.nx-screen {
+  background: var(--nx-bg);
+  border: 1px solid var(--nx-border);
+  border-radius: var(--nx-radius-md);
+  font-family: var(--nx-font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  direction: ltr;
+  text-align: start;
+  overflow: hidden;
 }

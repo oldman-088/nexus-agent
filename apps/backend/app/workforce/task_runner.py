@@ -1,0 +1,611 @@
+"""One task from assignment to merge: worker -> branch -> pull request -> review -> approval -> merge."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.connections.base import ConnectionFailure
+from app.core.ids import new_id
+from app.db.models import Approval, Mission, PullRequest, Review, Task
+from app.services.audit import audit
+from app.software_team.gitrepo import GitError, MergeConflict, validate_files
+
+from . import prompts as P
+from .context import Member, MissionCtx, WorkforceDeps, call_role, mtx, post_message
+from .plan import extract_json
+
+SOURCE_ERRORS = {"no_connection": "NO_CONNECTION"}
+
+
+class AttemptFailed(Exception):
+    def __init__(self, code: str, message: str, *, feedback: str | None = None, retry: bool = True) -> None:
+        super().__init__(message)
+        self.code, self.message, self.feedback, self.retry = code, message, feedback, retry
+
+
+@dataclass
+class Verdict:
+    verdict: str  # approve | request_changes
+    summary: str
+    comments: list[str]
+
+
+def parse_verdict(text: str) -> Verdict:
+    data = extract_json(text)
+    if not isinstance(data, dict) or data.get("verdict") not in ("approve", "request_changes"):
+        raise ValueError("verdict must be approve or request_changes")
+    comments = data.get("comments") or []
+    return Verdict(
+        str(data["verdict"]),
+        str(data.get("summary") or "")[:2000],
+        [str(c)[:500] for c in comments][:20] if isinstance(comments, list) else [],
+    )
+
+
+class TaskRunner:
+    def __init__(self, deps: WorkforceDeps, ctx: MissionCtx) -> None:
+        self.d, self.c = deps, ctx
+
+    # ------------------------------------------------------------------ helpers
+    async def _task(self, task_id: str) -> Task:
+        async with self.d.db.session() as s:
+            t = await s.get(Task, task_id)
+            assert t is not None
+            return t
+
+    async def _limits(self) -> dict[str, Any]:
+        async with self.d.db.session() as s:
+            m = await s.get(Mission, self.c.mission_id)
+            assert m is not None
+            return dict(m.limits)
+
+    async def _directives(self) -> str:
+        from app.db.models import AgentMessage
+
+        async with self.d.db.session() as s:
+            rows = (
+                (
+                    await s.execute(
+                        select(AgentMessage.content)
+                        .where(AgentMessage.mission_id == self.c.mission_id, AgentMessage.sender_user_id.is_not(None))
+                        .order_by(AgentMessage.created_at.desc())
+                        .limit(5)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return " | ".join(reversed([r[:300] for r in rows]))
+
+    async def _wait_human(self, approval_id: str) -> Approval:
+        t0 = time.monotonic()
+        try:
+            return await self.d.approvals.wait(approval_id)
+        finally:
+            self.c.excluded_s += time.monotonic() - t0  # waiting for the owner does not use up the mission's time
+
+    # ------------------------------------------------------------------ assignment
+    async def pick_agent(self, task: Task, load: dict[str, int]) -> Member:
+        preferred = next((m for m in self.c.workers if m.agent_id == task.assigned_agent_id and m.enabled), None)
+        if preferred is not None:  # the owner reassigned this task to a specific agent
+            return preferred
+        eligible = [
+            m
+            for m in self.c.workers
+            if m.enabled
+            and m.agent_id not in (task.excluded_agents or [])
+            and (m.role == task.role or task.role in m.capabilities)
+        ]
+        if not eligible:
+            raise AttemptFailed("NO_WORKER", f"No available worker for the role {task.role!r}.", retry=False)
+        if self.c.team_pattern == "selector" and len(eligible) > 1 and self.c.manager is not None:
+            try:
+                reply = await call_role(
+                    self.d,
+                    self.c,
+                    self.c.manager,
+                    P.selector_prompt(task.title, [(m.agent_id, m.name, m.role) for m in eligible]),
+                    task_id=task.id,
+                )
+                chosen = str(extract_json(reply).get("agent_id", ""))
+                pick = next((m for m in eligible if m.agent_id == chosen), None)
+                if pick:
+                    return pick
+            except (ConnectionFailure, ValueError, AttributeError):
+                pass  # fall back to the rule below
+        return min(eligible, key=lambda m: (load.get(m.agent_id, 0), self.c.workers.index(m)))
+
+    # ------------------------------------------------------------------ the attempts loop
+    async def run(self, task_id: str, load: dict[str, int]) -> None:
+        limits = await self._limits()
+        max_attempts = 1 + int(limits.get("max_retries", 2))
+        while True:
+            task = await self._task(task_id)
+            if task.attempts >= max_attempts:
+                break
+            attempt = task.attempts + 1
+            try:
+                worker = await self.pick_agent(task, load)
+            except AttemptFailed as f:
+                await self._fail(task, f, attempt, final=True)
+                return
+            manager = self.c.manager
+            load[worker.agent_id] = load.get(worker.agent_id, 0) + 1
+            self.c.live[task_id] = (worker.agent_id, asyncio.current_task())  # type: ignore[assignment]
+
+            async def start(s: AsyncSession, w: Member = worker, a: int = attempt) -> None:
+                t = await s.get(Task, task_id)
+                assert t is not None
+                t.status, t.assigned_agent_id, t.attempts, t.started_at = (
+                    "running",
+                    w.agent_id,
+                    a,
+                    t.started_at or time.time(),
+                )
+
+            events: list[tuple[str, dict[str, Any], str | None, str | None]] = [
+                (
+                    "task.assigned",
+                    {"task_id": task_id, "agent_id": worker.agent_id, "agent_name": worker.name, "role": task.role},
+                    worker.agent_id,
+                    task_id,
+                ),
+                ("task.started", {"task_id": task_id, "attempt": attempt}, worker.agent_id, task_id),
+            ]
+            if manager:
+                events.insert(
+                    1,
+                    (
+                        "agent.delegated",
+                        {
+                            "task_id": task_id,
+                            "from_agent_id": manager.agent_id,
+                            "to_agent_id": worker.agent_id,
+                            "role": task.role,
+                        },
+                        manager.agent_id,
+                        task_id,
+                    ),
+                )
+            await mtx(self.d, self.c, extra=start, events=events)
+            if manager:
+                await post_message(
+                    self.d,
+                    self.c,
+                    kind="direct",
+                    sender=manager.agent_id,
+                    recipient=worker.agent_id,
+                    content=f"Task {task.key}: {task.title}",
+                )
+            try:
+                pr_number = await self._attempt(task, worker, attempt, limits)
+            except AttemptFailed as f:
+                await self._fail(await self._task(task_id), f, attempt, final=(not f.retry or attempt >= max_attempts))
+                if not f.retry or attempt >= max_attempts:
+                    return
+                await asyncio.sleep(0.05)
+                continue
+            except ConnectionFailure as exc:
+                failure = AttemptFailed(str(exc.code).upper(), exc.message, retry=True)
+                await self._fail(await self._task(task_id), failure, attempt, final=attempt >= max_attempts)
+                if attempt >= max_attempts:
+                    return
+                continue
+            finally:
+                load[worker.agent_id] = max(0, load.get(worker.agent_id, 1) - 1)
+                self.c.live.pop(task_id, None)
+
+            async def done(s: AsyncSession) -> None:
+                t = await s.get(Task, task_id)
+                assert t is not None
+                t.status, t.error, t.finished_at = "completed", None, time.time()
+
+            await mtx(
+                self.d,
+                self.c,
+                extra=done,
+                events=[("task.completed", {"task_id": task_id, "pr_number": pr_number}, worker.agent_id, task_id)],
+            )
+            return
+        # attempts exhausted without a success
+        task = await self._task(task_id)
+        await self._mark_failed(task_id)
+
+    async def _fail(self, task: Task, f: AttemptFailed, attempt: int, *, final: bool) -> None:
+        async def upd(s: AsyncSession) -> None:
+            t = await s.get(Task, task.id)
+            assert t is not None
+            t.error = {"code": f.code, "message": f.message}
+            t.feedback = f.feedback
+            t.status = "failed" if final else "pending"
+            if final:
+                t.finished_at = time.time()
+
+        await mtx(
+            self.d,
+            self.c,
+            extra=upd,
+            events=[
+                (
+                    "task.failed",
+                    {
+                        "task_id": task.id,
+                        "code": f.code,
+                        "message": f.message,
+                        "attempt": attempt,
+                        "will_retry": not final,
+                    },
+                    task.assigned_agent_id,
+                    task.id,
+                )
+            ],
+        )
+
+    async def _mark_failed(self, task_id: str) -> None:
+        async def upd(s: AsyncSession) -> None:
+            t = await s.get(Task, task_id)
+            if t is not None and t.status != "completed":
+                t.status, t.finished_at = "failed", time.time()
+
+        await mtx(self.d, self.c, extra=upd)
+
+    # ------------------------------------------------------------------ one attempt
+    async def _attempt(self, task: Task, worker: Member, attempt: int, limits: dict[str, Any]) -> int:
+        repo = self.c.repo
+        files_now = await repo.files("main")
+        directives = await self._directives()
+        feedback = task.feedback or None
+        if directives:
+            feedback = f"{feedback or ''}\nOwner directives: {directives}".strip()
+        prompt = P.worker_prompt(
+            await self._objective(), task.key, task.title, task.description, attempt, files_now, feedback
+        )
+        text = await call_role(
+            self.d, self.c, worker, prompt, task_id=task.id, key=f"{self.c.mission_id}:{task.id}:{attempt}"
+        )
+        try:
+            data = extract_json(text)
+            if not isinstance(data, dict):
+                raise ValueError("not an object")
+            files = validate_files([f for f in data.get("files", []) if isinstance(f, dict)])
+        except (ValueError, GitError) as exc:
+            raise AttemptFailed(
+                "BAD_WORKER_OUTPUT",
+                f"The worker's answer could not be used: {exc}",
+                feedback="Reply with ONLY the JSON object described, with valid relative file paths.",
+            ) from exc
+        summary = str(data.get("summary") or task.title)[:500]
+
+        mission8 = self.c.mission_id[-8:]
+        branch = f"task/{mission8}-{task.key}-g{task.generation}-a{attempt}"
+        await repo.commit_branch(branch, files, f"{task.key}: {task.title}")
+        stat = await repo.stat(branch)
+        if not stat.files:
+            raise AttemptFailed(
+                "EMPTY_CHANGE",
+                "The worker's change did not modify any file.",
+                feedback="Your files were identical to the repository. Make a real change.",
+            )
+        pr = await self._open_pr(task, worker, branch, stat.additions, stat.deletions, stat.files, summary, attempt)
+        if self.c.reviewer:
+            await post_message(
+                self.d,
+                self.c,
+                kind="direct",
+                sender=worker.agent_id,
+                recipient=self.c.reviewer.agent_id,
+                content=f"Please review PR #{pr.number}: {pr.title}",
+            )
+        verdict = await self._review(pr, task, limits)
+        if verdict.verdict == "request_changes":
+            await self._close_pr(pr, "changes_requested")
+            raise AttemptFailed(
+                "CHANGES_REQUESTED",
+                "The reviewer asked for changes.",
+                feedback="; ".join(verdict.comments) or verdict.summary or "Please address the review.",
+            )
+        await self._merge(pr, task, worker)
+        return pr.number
+
+    async def _objective(self) -> str:
+        async with self.d.db.session() as s:
+            m = await s.get(Mission, self.c.mission_id)
+            assert m is not None
+            return m.objective
+
+    async def _open_pr(
+        self,
+        task: Task,
+        worker: Member,
+        branch: str,
+        adds: int,
+        dels: int,
+        files: list[str],
+        summary: str,
+        attempt: int,
+    ) -> PullRequest:
+        pr_holder: list[PullRequest] = []
+
+        async def create(s: AsyncSession) -> None:
+            number = (
+                int(
+                    (
+                        await s.execute(
+                            select(func.coalesce(func.max(PullRequest.number), 0)).where(
+                                PullRequest.mission_id == self.c.mission_id
+                            )
+                        )
+                    ).scalar_one()
+                )
+                + 1
+            )
+            pr = PullRequest(
+                id=new_id("pr"),
+                organization_id=self.c.organization_id,
+                mission_id=self.c.mission_id,
+                task_id=task.id,
+                number=number,
+                branch=branch,
+                title=f"{task.title}",
+                body=summary,
+                status="open",
+                additions=adds,
+                deletions=dels,
+                files=files,
+                author_agent_id=worker.agent_id,
+            )
+            s.add(pr)
+            t = await s.get(Task, task.id)
+            assert t is not None
+            t.branch, t.pr_id = branch, pr.id
+            pr_holder.append(pr)
+            await s.flush()
+
+        await mtx(self.d, self.c, extra=create)
+        pr = pr_holder[0]
+        await mtx(
+            self.d,
+            self.c,
+            events=[
+                (
+                    "pr.opened",
+                    {
+                        "pr_id": pr.id,
+                        "number": pr.number,
+                        "task_id": task.id,
+                        "branch": branch,
+                        "title": pr.title,
+                        "additions": adds,
+                        "deletions": dels,
+                    },
+                    worker.agent_id,
+                    task.id,
+                )
+            ],
+        )
+        return pr
+
+    async def _close_pr(self, pr: PullRequest, reason: str) -> None:
+        async def upd(s: AsyncSession) -> None:
+            row = await s.get(PullRequest, pr.id)
+            if row is not None and row.status != "merged":
+                row.status = "changes_requested" if reason == "changes_requested" else "closed"
+
+        await mtx(
+            self.d,
+            self.c,
+            extra=upd,
+            events=[
+                ("pr.closed", {"pr_id": pr.id, "number": pr.number, "reason": reason}, pr.author_agent_id, pr.task_id)
+            ],
+        )
+
+    # ------------------------------------------------------------------ review
+    async def _review(self, pr: PullRequest, task: Task, limits: dict[str, Any]) -> Verdict:
+        reviewer = self.c.reviewer
+        if reviewer is None:
+            raise AttemptFailed("NO_REVIEWER", "The team has no reviewer.", retry=False)
+        diff = await self.c.repo.diff(pr.branch)
+        verdict: Verdict | None = None
+        for strict in (False, True):  # a reply that is not valid JSON is retried once with a strict-JSON prompt
+            text = await call_role(
+                self.d, self.c, reviewer, P.reviewer_prompt(pr.number, pr.title, pr.body, diff, strict), task_id=task.id
+            )
+            try:
+                verdict = parse_verdict(text)
+                break
+            except ValueError:
+                continue
+        escalated = verdict is None
+        if verdict is None:
+            verdict = await self._escalate(pr, task, reviewer)
+        await self._record_review(pr, reviewer, verdict, escalated, task)
+        return verdict
+
+    async def _escalate(self, pr: PullRequest, task: Task, reviewer: Member) -> Verdict:
+        """The reviewer's verdict could not be parsed twice: the owner decides (never a silent default)."""
+        approval_id = new_id("apr")
+
+        async def create(s: AsyncSession) -> None:
+            s.add(
+                Approval(
+                    id=approval_id,
+                    organization_id=self.c.organization_id,
+                    run_id=self.c.run_id,
+                    agent_id=reviewer.agent_id,
+                    tool_name="review_verdict",
+                    tool_input={
+                        "pr": pr.number,
+                        "title": pr.title,
+                        "files": pr.files,
+                        "question": "The reviewer's answer could not be understood. Approve this change?",
+                    },
+                )
+            )
+            await s.flush()
+            await audit(
+                s,
+                self.c.organization_id,
+                "approval.requested",
+                agent_id=reviewer.agent_id,
+                target_type="approval",
+                target_id=approval_id,
+                details={"tool": "review_verdict"},
+            )
+
+        await mtx(
+            self.d,
+            self.c,
+            extra=create,
+            run_status="waiting_approval",
+            events=[
+                (
+                    "approval.requested",
+                    {
+                        "approval_id": approval_id,
+                        "call_id": f"review-{pr.number}",
+                        "tool": "review_verdict",
+                        "input": {"pr": pr.number, "title": pr.title},
+                    },
+                    reviewer.agent_id,
+                    task.id,
+                )
+            ],
+        )
+        decided = await self._wait_human(approval_id)
+        await mtx(self.d, self.c, run_status="running")
+        if decided.status == "approved":
+            return Verdict("approve", "Approved by the owner after an unreadable reviewer answer.", [])
+        return Verdict("request_changes", "Rejected by the owner.", [decided.reason or "The owner asked for changes."])
+
+    async def _record_review(self, pr: PullRequest, reviewer: Member, v: Verdict, escalated: bool, task: Task) -> None:
+        async def save(s: AsyncSession) -> None:
+            rounds = int(
+                (await s.execute(select(func.count()).select_from(Review).where(Review.pr_id == pr.id))).scalar_one()
+            )
+            s.add(
+                Review(
+                    id=new_id("rev"),
+                    organization_id=self.c.organization_id,
+                    pr_id=pr.id,
+                    reviewer_agent_id=reviewer.agent_id,
+                    verdict="escalated" if escalated else v.verdict,
+                    summary=v.summary,
+                    comments=v.comments,
+                    round=rounds + 1,
+                )
+            )
+            row = await s.get(PullRequest, pr.id)
+            assert row is not None
+            row.verdict = v.verdict
+            row.status = "approved" if v.verdict == "approve" else "changes_requested"
+
+        await mtx(
+            self.d,
+            self.c,
+            extra=save,
+            events=[
+                (
+                    "pr.reviewed",
+                    {"pr_id": pr.id, "number": pr.number, "verdict": v.verdict, "reviewer_agent_id": reviewer.agent_id},
+                    reviewer.agent_id,
+                    task.id,
+                )
+            ],
+        )
+        author = pr.author_agent_id
+        if author:
+            await post_message(
+                self.d,
+                self.c,
+                kind="direct",
+                sender=reviewer.agent_id,
+                recipient=author,
+                content=f"PR #{pr.number}: {v.verdict}. {v.summary}",
+            )
+
+    # ------------------------------------------------------------------ merge (protected branch: always needs approval)
+    async def _merge(self, pr: PullRequest, task: Task, worker: Member) -> None:
+        approval_id = new_id("apr")
+        detail = {
+            "pr": pr.number,
+            "title": pr.title,
+            "branch": pr.branch,
+            "base": "main",
+            "files": pr.files,
+            "additions": pr.additions,
+            "deletions": pr.deletions,
+        }
+
+        async def create(s: AsyncSession) -> None:
+            s.add(
+                Approval(
+                    id=approval_id,
+                    organization_id=self.c.organization_id,
+                    run_id=self.c.run_id,
+                    agent_id=worker.agent_id,
+                    tool_name="merge_pr",
+                    tool_input=detail,
+                )
+            )
+            await s.flush()
+            await audit(
+                s,
+                self.c.organization_id,
+                "approval.requested",
+                agent_id=worker.agent_id,
+                target_type="approval",
+                target_id=approval_id,
+                details={"tool": "merge_pr", "pr": pr.number},
+            )
+
+        await mtx(
+            self.d,
+            self.c,
+            extra=create,
+            events=[
+                (
+                    "approval.requested",
+                    {"approval_id": approval_id, "call_id": f"pr-{pr.number}", "tool": "merge_pr", "input": detail},
+                    worker.agent_id,
+                    task.id,
+                )
+            ],
+        )
+        decided = await self._wait_human(approval_id)
+        if decided.status != "approved":
+            await self._close_pr(pr, "merge_rejected")
+            raise AttemptFailed("MERGE_REJECTED", "The owner did not approve the merge.", retry=False)
+        async with self.c.merge_lock:  # one merge at a time into the protected branch
+            try:
+                commit = await self.c.repo.merge(pr.branch, f"Merge PR #{pr.number}: {pr.title}")
+            except MergeConflict as conflict:
+                await self._close_pr(pr, "conflict")
+                raise AttemptFailed(
+                    "MERGE_CONFLICT",
+                    f"The change conflicts with main in: {', '.join(conflict.files)}.",
+                    feedback=f"main changed and conflicts in {', '.join(conflict.files)}. Redo your change on it.",
+                ) from conflict
+            except GitError as exc:
+                raise AttemptFailed("MERGE_FAILED", f"The merge failed: {exc}") from exc
+
+        async def merged(s: AsyncSession) -> None:
+            row = await s.get(PullRequest, pr.id)
+            assert row is not None
+            row.status, row.merge_commit, row.merged_at = "merged", commit, time.time()
+
+        await mtx(
+            self.d,
+            self.c,
+            extra=merged,
+            events=[
+                ("pr.merged", {"pr_id": pr.id, "number": pr.number, "merge_commit": commit}, worker.agent_id, task.id)
+            ],
+        )
+        await self.c.repo.delete_branch(pr.branch)

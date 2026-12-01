@@ -174,6 +174,11 @@ class BrowserPool:
         self._save()
         return cfg
 
+    async def label_all(self) -> None:
+        """Put each profile's name in its pages' titles, for every profile including ones created later."""
+        for browser in self._all().values():
+            await browser.label_pages()
+
     async def launch_profile(self, profile_id: str, url: str | None) -> dict[str, Any]:
         return await self._get(profile_id).launch(url)
 

@@ -271,6 +271,36 @@ class ManagedBrowser:
         finally:
             await session.close()
 
+    async def label_pages(self) -> None:
+        """Keep ``[name] `` at the start of every web page's title, so the window title shows which profile it is.
+
+        Only the title text is written (an idempotent observer, installed once per document); nothing else of the page is
+        read or touched. A page that loads again is labelled again on the next pass.
+        """
+        if not self.name or not self.cdp_url:
+            return
+        script = (
+            "(()=>{const n=%s;if(window.__nxLabel===n)return;window.__nxLabel=n;const p='['+n+'] ';"
+            "const fix=()=>{if(!document.title.includes(p))document.title=p+document.title};"
+            "new MutationObserver(fix).observe(document.documentElement,{subtree:true,childList:true,characterData:true});"
+            "fix()})()" % json.dumps(self.name)
+        )
+        try:
+            targets = await self.targets()
+        except (httpx.HTTPError, ValueError):
+            return
+        for target in targets:
+            if not str(target.get("url") or "").startswith(("http://", "https://")):
+                continue
+            session = CdpSession(str(target["webSocketDebuggerUrl"]))
+            try:
+                await session.open()
+                await session.call("Runtime.evaluate", {"expression": script}, wait_s=3)
+            except (CdpError, OSError, TimeoutError, KeyError):
+                continue
+            finally:
+                await session.close()
+
     def stop(self) -> bool:
         """Close the browser this bridge started. A browser the owner started themselves is never touched."""
         proc = self.process

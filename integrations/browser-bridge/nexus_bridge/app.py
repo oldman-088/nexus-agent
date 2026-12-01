@@ -26,21 +26,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     hub = Hub(settings)
     default_browser = ManagedBrowser(
-        settings.cdp_url, settings.chrome_path, settings.cdp_port, settings.state_dir / "profiles" / "default"
+        settings.cdp_url, settings.chrome_path, settings.cdp_port, settings.state_dir / "profiles" / "default", "Default"
     )
     browser = BrowserPool(default_browser, settings.state_dir, settings.chrome_path, settings.cdp_port)
     guard = ProfileGuard(hub, browser, float(os.environ.get("NEXUS_GUARD_INTERVAL_S", "30") or 0) or 0.0)
 
+    async def label_loop() -> None:
+        while True:
+            await asyncio.sleep(3)
+            with contextlib.suppress(Exception):
+                await browser.label_all()
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         task = asyncio.create_task(guard.run()) if guard.interval_s > 0 else None
+        label_task = asyncio.create_task(label_loop())
         try:
             yield
         finally:
-            if task is not None:
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
+            label_task.cancel()
+            for t in (task, label_task):
+                if t is not None:
+                    t.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await t
 
     app = FastAPI(title="NEXUS Local Browser Bridge", version=BRIDGE_VERSION, lifespan=lifespan)
     # DNS-rebinding protection: only loopback host names are served.

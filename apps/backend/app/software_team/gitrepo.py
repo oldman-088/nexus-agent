@@ -189,6 +189,17 @@ class Repo:
             raise
         return await self.head("main")
 
+    async def conflicts(self, branch: str, base: str = "main") -> list[str]:
+        """The files that would conflict if ``branch`` were merged into ``base`` now. Changes nothing (a dry run)."""
+        out = await self.git(["merge-tree", "--write-tree", "--name-only", base, branch], ok=(0, 1))
+        lines = out.splitlines()
+        names: list[str] = []
+        for line in lines[1:]:  # line 0 is the tree id
+            if not line.strip():
+                break  # a blank line ends the file names; informational messages follow
+            names.append(line.strip())
+        return names
+
     async def merge_diff(self, sha: str) -> str:
         """The change a merge commit brought into main (used after its branch was deleted)."""
         text = await self.git(["diff", f"{sha}^1", sha])

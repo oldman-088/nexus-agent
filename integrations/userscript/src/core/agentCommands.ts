@@ -1,5 +1,5 @@
 import type { Adapter, CommandName } from "../types";
-import { click, firstVisible, isVisible, lastVisible, queryAll, sleep, textOf } from "./dom";
+import { click, firstVisible, isValidSelector, isVisible, lastVisible, queryAll, sleep, textOf } from "./dom";
 import { NexusError } from "./errors";
 import { highlightSelectors } from "./highlight";
 import { normalizeText } from "./normalizer";
@@ -39,12 +39,7 @@ export function selectorReport(adapter: Adapter, highlight: boolean): Record<str
   const results: Record<string, { selector: string; count: number; visible: number; valid: boolean }> = {};
   for (const [name, selector] of Object.entries(adapter.selectors)) {
     if (!selector) continue;
-    let valid = true;
-    try {
-      document.querySelector(selector);
-    } catch {
-      valid = false;
-    }
+    const valid = isValidSelector(selector);
     const all = queryAll(selector);
     results[name] = { selector, count: all.length, visible: all.filter(isVisible).length, valid };
   }

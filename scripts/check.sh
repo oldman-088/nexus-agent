@@ -22,13 +22,13 @@ skip() { printf '\n\033[1m▶ %s\033[0m\n  skipped: %s\n' "$1" "$2"; SKIPPED+=("
 # ---------------------------------------------------------------- Python (bridge)
 step "python: ruff lint"        uv run ruff check .
 step "python: ruff format"      uv run ruff format --check .
-step "python: mypy (strict)"    uv run mypy
+step "python: mypy (strict)"    uv run python -m mypy
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   step "sandbox: image builds" uv run python -c "import asyncio; from app.sandbox.docker import ensure_image; print(asyncio.run(ensure_image()))"
 else
   skip "sandbox" "Docker is not available: sandbox tests are skipped, Phase 5 cannot be verified"
 fi
-step "python: pytest"           uv run pytest -q
+step "python: pytest"           uv run python -m pytest -q
 step "adapters: schema"         uv run python scripts/validate-adapters.py
 step "events: generated types up to date" uv run python scripts/gen-event-types.py --check
 
@@ -43,9 +43,9 @@ step "i18n: ar/en/fa parity"    node scripts/check-i18n.mjs
 # ---------------------------------------------------------------- Database
 # alembic upgrade head, downgrade -1 and upgrade head again, on an empty SQLite and an empty PostgreSQL 16.
 migrate_cycle() {
-  ( cd apps/backend && NEXUS_DATABASE_URL="$1" uv run alembic upgrade head \
-      && NEXUS_DATABASE_URL="$1" uv run alembic downgrade -1 \
-      && NEXUS_DATABASE_URL="$1" uv run alembic upgrade head ) \
+  ( cd apps/backend && NEXUS_DATABASE_URL="$1" uv run python -m alembic upgrade head \
+      && NEXUS_DATABASE_URL="$1" uv run python -m alembic downgrade -1 \
+      && NEXUS_DATABASE_URL="$1" uv run python -m alembic upgrade head ) \
     && uv run python scripts/check-checkpointer.py "$1"
 }
 migrations_sqlite() {

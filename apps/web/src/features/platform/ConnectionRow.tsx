@@ -9,6 +9,7 @@ import { ApiError } from "../backend/api/client";
 import { useConnectionAction, useConnectionStatus } from "../backend/api/queries";
 import type { Connection } from "../backend/api/schemas";
 import { useSession } from "../backend/store/session";
+import { choiceOf } from "./connectionChoice";
 
 const TONE: Record<string, Tone> = { ok: "success", busy: "info", waiting_for_user: "warning", degraded: "warning", unavailable: "danger", not_configured: "neutral" };
 const SUPPORT_TONE: Record<string, Tone> = { supported: "success", partial: "warning", unsupported: "neutral", not_verified: "neutral" };
@@ -28,7 +29,7 @@ export function ConnectionRow({ conn }: { conn: Connection }) {
     <li className="flex flex-col gap-3 py-4" data-testid="platform-connection" data-kind={conn.kind}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{conn.name}</span>
-        <Badge tone="neutral">{t(`platform.kind.${conn.kind}`)}</Badge>
+        <Badge tone="neutral">{t(`platform.kind.${choiceOf(conn) === "claude" ? "claude" : conn.kind}`)}</Badge>
         {detail ? <Ltr className="text-nx-muted">{detail}</Ltr> : null}
         {!conn.enabled ? <Badge tone="neutral">{t("platform.disabled")}</Badge> : null}
         {health ? <Badge tone={TONE[health.state] ?? "neutral"}>{t(`platform.health.${health.state}`)}{health.detail ? ` · ${t(`platform.detail.${health.detail}`, { defaultValue: health.detail })}` : ""}</Badge> : null}

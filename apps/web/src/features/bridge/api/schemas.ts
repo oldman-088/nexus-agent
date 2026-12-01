@@ -178,3 +178,24 @@ export const AppEventSchema = z.discriminatedUnion("type", [
   Envelope("browser.session.expired", z.object({ tab_id: z.string() })),
 ]);
 export type AppEvent = z.infer<typeof AppEventSchema>;
+
+export const BrowserProfileSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  is_default: z.boolean(),
+  port: z.number(),
+  running: z.boolean(),
+  managed: z.boolean(),
+  page_count: z.number(),
+  tab_ids: z.array(z.string()),
+  guard: z.object({
+    enabled: z.boolean(),
+    url: z.string(),
+    last_action: z.string().nullable().optional(),
+    last_alert: z.string().nullable().optional(),
+    at: z.number().nullable().optional(),
+  }),
+});
+export type BrowserProfile = z.infer<typeof BrowserProfileSchema>;
+
+export const BrowserProfilesSchema = z.object({ profiles: z.array(BrowserProfileSchema), chrome_found: z.boolean() });

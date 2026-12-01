@@ -19,7 +19,8 @@ STRICT_JSON = (
 
 PLAN_FORMAT = (
     'Reply with ONLY a JSON object: either {"clarification": "<one short question>"} when the objective is too ambiguous to plan, '
-    'or {"tasks": [{"id": "t1", "title": "...", "description": "...", "role": "<a team role or capability>", "depends_on": ["<task id>"]}]}. '
+    'or {"parallel": <optional: how many tasks should run at the same time>, '
+    '"tasks": [{"id": "t1", "title": "...", "description": "...", "role": "<a team role or capability>", "depends_on": ["<task id>"]}]}. '
     "Tasks that do not depend on each other run in parallel. If frontend and backend work are both needed, include a task that defines their shared contract."
 )
 

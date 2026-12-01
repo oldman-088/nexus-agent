@@ -4,3 +4,4 @@ Shipped adapters (see `docs/ADAPTERS.md`).
 - `generic.yaml` — a template for a new site. Disabled, `real_provider: true`, no origins, capabilities `not_verified`.
 
 A real-provider adapter becomes usable only after you enable it and confirm, in the app, that the provider's terms allow this use.
+- `arena.yaml` — the Arena Agent page (`https://arena.ai`), ported from the AATM connector. Disabled by default, `real_provider: true`. Uses the `>> text=/regex/` selector filter; run the selector test after installing.

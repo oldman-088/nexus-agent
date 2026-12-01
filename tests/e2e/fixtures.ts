@@ -97,6 +97,7 @@ export async function openApp(
       if (location.port !== "4173") return;
       localStorage.setItem("nexus.bridgeUrl", url);
       localStorage.setItem("nexus.backendUrl", backendUrl);
+      localStorage.setItem("nexus.ui-mode", "advanced"); // the existing tests drive every field
       if (withToken) sessionStorage.setItem("nexus.bridgeToken", token);
       localStorage.setItem("nexus.preferences", JSON.stringify({ state: { language, theme }, version: 0 }));
       if (tokens && !sessionStorage.getItem("nexus.access")) {

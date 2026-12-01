@@ -132,6 +132,7 @@ class TabSession:
     queue: list[BridgeRequest] = field(default_factory=list)
     current: BridgeRequest | None = None
     side: dict[str, BridgeRequest] = field(default_factory=dict)  # queue-bypass commands in flight
+    page_ok_since: float | None = None  # monotonic time since the page last reported no human check
     events: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=MAX_EVENTS_PER_TAB))
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     worker: asyncio.Task[None] | None = None

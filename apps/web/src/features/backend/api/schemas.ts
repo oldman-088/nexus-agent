@@ -22,6 +22,7 @@ export const AgentSpecSchema = z.object({
   instructions: z.string(),
   runtime: z.enum(["native", "autogen"]),
   connection_id: z.string().nullable(),
+  fallback_connection_ids: z.array(z.string()).default([]),
   model_settings: z.object({ model: z.string().nullable(), max_tokens: z.number().nullable() }),
   tools: z.array(z.string()),
   tool_config: z.record(z.string(), z.record(z.string(), z.unknown())),

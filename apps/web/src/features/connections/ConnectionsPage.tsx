@@ -8,6 +8,7 @@ import { PlatformConnectionsCard } from "@/features/platform/PlatformConnections
 import { AdaptersCard } from "./components/AdaptersCard";
 import { BridgeTokenGate } from "./components/BridgeTokenGate";
 import { DevicesCard } from "./components/DevicesCard";
+import { ProfilesCard } from "./components/ProfilesCard";
 import { TabsCard } from "./components/TabsCard";
 import { UncertainCard } from "./components/UncertainCard";
 import { useWizard } from "./store/wizard";
@@ -62,6 +63,7 @@ export function ConnectionsPage() {
       ) : (
         <>
           <UncertainCard />
+          <ProfilesCard />
           <TabsCard />
           <DevicesCard />
           <AdaptersCard />

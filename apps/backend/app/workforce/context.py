@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ChatMessage, GenerationRequest, ModelConnection
+from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
 from app.db.base import Database
 from app.db.models import Agent, AgentMessage, AgentVersion, Mission, Organization, ProviderConnection, Run
@@ -22,16 +23,16 @@ from app.software_team.gitrepo import Repo
 
 SOURCE = "software_team"
 DEFAULT_LIMITS: dict[str, Any] = {
-    "max_workers": 3,
-    "max_concurrency": 3,
+    "max_workers": MAX_PARALLEL,  # the manager decides inside this ceiling
+    "max_concurrency": MAX_PARALLEL,
     "max_retries": 2,
     "max_replans": 1,
     "timeout_s": 1800,
     "max_review_rounds": 2,
 }
 HARD_CAPS: dict[str, int] = {
-    "max_workers": 8,
-    "max_concurrency": 8,
+    "max_workers": MAX_PARALLEL,
+    "max_concurrency": MAX_PARALLEL,
     "max_retries": 5,
     "max_replans": 3,
     "timeout_s": 14_400,

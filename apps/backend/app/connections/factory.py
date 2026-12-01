@@ -10,6 +10,7 @@ from app.db.models import Credential, Organization, ProviderConnection, Run
 from .base import ConnectionFailure, ModelConnection, StateHint
 from .bridge_client import BridgeClient
 from .browser import BrowserSessionConnection
+from .claude import DEFAULT_MODEL, AnthropicConnection
 from .demo import DemoConnection
 from .ollama import DEFAULT_URL, OllamaConnection
 from .openai_compat import OpenAICompatibleConnection
@@ -25,7 +26,14 @@ class ConnectionFactory:
     ) -> ModelConnection:
         cfg = row.config or {}
         if row.kind == "browser_session":
-            return BrowserSessionConnection(row.id, self.bridge, str(cfg["tab_id"]), str(cfg["adapter_id"]), on_state)
+            return BrowserSessionConnection(
+                row.id,
+                self.bridge,
+                str(cfg["tab_id"]),
+                str(cfg["adapter_id"]),
+                on_state,
+                str(cfg["profile_id"]) if cfg.get("profile_id") else None,
+            )
         if row.kind == "local":
             return OllamaConnection(
                 row.id,
@@ -41,12 +49,23 @@ class ConnectionFactory:
             key = self.secrets.decrypt(cred.ciphertext) if cred else None
             if not key:
                 raise ConnectionFailure("no_credential", "This connection has no usable API key.")
+            if cfg.get("provider") == "anthropic":
+                return AnthropicConnection(row.id, str(cfg.get("model") or DEFAULT_MODEL), key)
             return OpenAICompatibleConnection(
                 row.id, str(cfg["base_url"]), str(cfg.get("model", "")), key, bool(cfg.get("native_tools"))
             )
         if row.kind == "custom" and cfg.get("engine") == "demo":
             return DemoConnection(row.id, int(cfg.get("delay_ms", 60)))
         raise ConnectionFailure("unsupported_kind", f"Unsupported connection kind: {row.kind}")
+
+    async def for_connection_id(
+        self, session: AsyncSession, run: Run, connection_id: str, on_state: StateHint | None = None
+    ) -> ModelConnection:
+        """A connection of the run's organization by id (used for fallback connections)."""
+        row = await session.get(ProviderConnection, connection_id)
+        if row is None or row.organization_id != run.organization_id or not row.enabled:
+            raise ConnectionFailure("no_connection", "A fallback connection is missing or disabled.")
+        return await self.build(session, row, on_state)
 
     async def for_run(self, session: AsyncSession, run: Run, on_state: StateHint) -> ModelConnection:
         if not run.connection_id:

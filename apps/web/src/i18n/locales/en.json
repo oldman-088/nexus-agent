@@ -212,6 +212,48 @@
     "cancelled": "Cancelled",
     "uncertain": "Outcome unknown"
   },
+  "profiles": {
+    "title": "Browser profiles",
+    "description": "One separate Chrome profile per agent: its own accounts, its own userscript and its own tabs. Sign in by hand in each one.",
+    "nameLabel": "Profile name",
+    "namePlaceholder": "For example: Writer agent",
+    "create": "New profile",
+    "created": "Profile created. Open it and sign in.",
+    "empty": "No profile yet.",
+    "defaultName": "Main profile",
+    "default": "Default",
+    "running": "Running",
+    "stopped": "Closed",
+    "port": "debug port",
+    "tabs_one": "{{count}} NEXUS tab",
+    "tabs_other": "{{count}} NEXUS tabs",
+    "open": "Open",
+    "newWindow": "Open a window",
+    "installTampermonkey": "Install Tampermonkey",
+    "rename": "Rename",
+    "renamePrompt": "New name for the profile",
+    "remove": "Remove",
+    "removeConfirm": "Remove “{{name}}”? Its browser closes if NEXUS opened it. The saved sign-ins stay on disk.",
+    "removed": "Profile removed.",
+    "howTo": "First time in a profile: press “Install Tampermonkey”, then install the NEXUS userscript and pair it from “Connect a browser”. Sign in to the site yourself. A profile holds one account at a time.",
+    "choose": "Profile",
+    "chooseHint": "The browser profile that opens the site",
+    "guard": "Self-repair",
+    "guardHelp": "Keeps the site open and connected: opens the browser if it closed, reloads a page that lost its connection or shows no message box, and brings a hidden window forward. It never types or solves a check.",
+    "guardAction": {
+      "browser_closed": "Reopened the browser",
+      "page_closed": "Reopened the page",
+      "not_connected": "Reloaded a disconnected page",
+      "no_composer": "Reloaded a page with no message box",
+      "page_hidden": "Brought the hidden window forward",
+      "check_cleared": "Resumed after the check cleared"
+    },
+    "guardAlert": {
+      "repairs_exhausted": "Repairs did not help: look at this window",
+      "needs_human": "The page needs you (sign-in or a check)",
+      "resume_loop": "The check keeps coming back: look at this window"
+    }
+  },
   "devices": {
     "title": "Paired browsers",
     "description": "Browsers that hold a NEXUS credential. Revoking one disconnects all its tabs at once.",
@@ -550,7 +592,18 @@
     "runtimes": {
       "native": "Built-in",
       "autogen": "AutoGen (writer and critic)"
-    }
+    },
+    "templateTitle": "Start from a template",
+    "templateHelp": "Pick a ready-made role. It fills the instructions, tools and limits; you can change everything after.",
+    "basicsTitle": "The basics",
+    "basicsHelp": "A name, what it should do, and which model it uses.",
+    "simpleInstructions": "What should this agent do?",
+    "simpleInstructionsHint": "Write it the way you would explain it to a new colleague.",
+    "summary": "Tools: {{tools}} · Step limit: {{steps}}.",
+    "summaryAdvanced": "Switch to Advanced to change them.",
+    "otherConnections": "Other connections (demo, other APIs)",
+    "fallbackTitle": "Backup connections",
+    "fallbackHelp": "If the main connection cannot answer (unreachable, rate limited, key rejected), the next one in the order you tick is tried. A page that needs you is never worked around. Up to 3."
   },
   "chat": {
     "title": "Chat",
@@ -706,7 +759,8 @@
       "browser_session": "Browser session",
       "local": "Local model (Ollama)",
       "api": "OpenAI-compatible API",
-      "custom": "Demo model (scripted, no AI)"
+      "custom": "Demo model (scripted, no AI)",
+      "claude": "Claude (Anthropic API)"
     },
     "name": "Name",
     "create": "Add connection",
@@ -780,7 +834,13 @@
       "forbidden": "You do not have permission to manage connections."
     },
     "demoNote": "A scripted stand-in for a model so you can try teams and missions without a real model. It does no AI work.",
-    "demoDelay": "Speed (ms per chunk)"
+    "demoDelay": "Speed (ms per chunk)",
+    "claudeNote": "Claude through the official Anthropic API. The key is stored encrypted and never shown again.",
+    "claudeNeedsApi": "API connections are off. Turn them on to add Claude.",
+    "enableApi": "Turn on API connections",
+    "claudeModelHint": "The default is the most capable general model. Pick a smaller one to spend less.",
+    "claudeKeyHint": "Starts with sk-ant-. Create one in the Anthropic Console.",
+    "profileAuto": "Open the profile “{{name}}” automatically when this agent needs it. The browser keeps your sign-in; NEXUS only opens it."
   },
   "safety": {
     "stopAll": "Emergency stop",
@@ -849,7 +909,23 @@
       "agent_not_found": "One of the agents does not exist.",
       "validation": "Check the fields and try again.",
       "forbidden": "You do not have permission to change teams."
-    }
+    },
+    "autoFill": "Fill missing roles",
+    "roleName": {
+      "manager": "Manager",
+      "coder": "Worker",
+      "reviewer": "Reviewer"
+    },
+    "roleHelp": {
+      "manager": "Plans the work and assigns tasks.",
+      "coder": "Does the tasks: writes the code.",
+      "reviewer": "Checks the result before it is accepted.",
+      "other": "A custom role."
+    },
+    "managerConnection": "How the manager “{{name}}” connects",
+    "managerConnectionHelp": "Applies to the manager agent itself, so it also changes it in every other team.",
+    "managerConnectionNote": "Connection changed from the team editor",
+    "managerConnectionSaved": "The manager's connection was saved."
   },
   "missions": {
     "title": "Missions",
@@ -1463,6 +1539,131 @@
         "title": "You stay in charge",
         "text": "Sensitive actions wait for your approval, and the emergency stop halts everything."
       }
+    }
+  },
+  "mode": {
+    "label": "View",
+    "simple": "Simple",
+    "advanced": "Advanced",
+    "simpleHelp": "Only what you need. Everything else has a sensible default.",
+    "advancedHelp": "Every setting: tools, limits, approvals, roles and more."
+  },
+  "templates": {
+    "blank": {
+      "name": "Empty agent",
+      "summary": "Start from scratch."
+    },
+    "manager": {
+      "name": "Manager",
+      "summary": "Plans the work and splits it between the team.",
+      "role": "Team manager",
+      "goal": "Turn the request into clear tasks, assign them and check the result.",
+      "instructions": "Break the request into small tasks with clear results. Give each task to the best worker. Check progress and ask for fixes when something is wrong."
+    },
+    "coder": {
+      "name": "Coder",
+      "summary": "Writes and tests code.",
+      "role": "Software developer",
+      "goal": "Write correct, tested code for the task you are given.",
+      "instructions": "Read the task and the existing files first. Make small, clean changes. Run the tests before you finish and explain what you changed."
+    },
+    "reviewer": {
+      "name": "Reviewer",
+      "summary": "Checks the work and finds problems.",
+      "role": "Code reviewer",
+      "goal": "Find bugs, risks and missing tests before the work is accepted.",
+      "instructions": "Read the changes carefully. List real problems first, then small suggestions. Say clearly if the work is ready or needs changes."
+    },
+    "researcher": {
+      "name": "Researcher",
+      "summary": "Looks things up and summarises them.",
+      "role": "Researcher",
+      "goal": "Find reliable information and report it briefly.",
+      "instructions": "Search only what the task needs. Prefer primary sources. Give a short summary and say where each fact came from."
+    },
+    "writer": {
+      "name": "Writer",
+      "summary": "Writes clear texts and documents.",
+      "role": "Writer",
+      "goal": "Write clear, correct text in the requested style.",
+      "instructions": "Ask what is missing only when you must. Keep sentences short. Match the language and tone of the request."
+    }
+  },
+  "picker": {
+    "label": "How this agent thinks",
+    "hint": "Choose how it connects: an Arena profile, a model on this computer, or Claude.",
+    "count_one": "{{count}} connection",
+    "count_other": "{{count}} connections",
+    "choose": "Connection",
+    "none": "No connection",
+    "add": "Add a connection",
+    "arena": {
+      "title": "Arena profile",
+      "summary": "A browser profile signed in to Arena.",
+      "empty": "No Arena connection yet. Open a profile, pair its tab, then add it here.",
+      "help": "Uses the browser tab of one profile. Each agent can have its own profile and account."
+    },
+    "local": {
+      "title": "Local model",
+      "summary": "A model on this computer (Ollama).",
+      "empty": "No local model yet. Add one to use it.",
+      "help": "Free and private: nothing leaves this computer. Quality depends on the model you install."
+    },
+    "claude": {
+      "title": "Claude",
+      "summary": "Anthropic's Claude through an API key.",
+      "empty": "No Claude connection yet. Add your API key to use it.",
+      "help": "Needs an Anthropic API key and “API connections” turned on. Billed by Anthropic per use."
+    }
+  },
+  "quickTeam": {
+    "open": "Quick team",
+    "title": "Quick team",
+    "help": "Creates a manager, a reviewer and workers in one go, each with its own agent, and puts them in a team.",
+    "name": "Team name",
+    "count": "Number of agents",
+    "countHint": "{{min}} to {{max}}: one manager, one reviewer, the rest workers.",
+    "connection": "Connection",
+    "eachProfile": "A separate browser profile for each agent (Arena)",
+    "allUse": "All agents use “{{name}}”",
+    "choose": "Choose a connection",
+    "profilesHint": "Creates one Chrome profile per agent. You open each one, sign in and pair it afterwards.",
+    "sharedHint": "Every agent uses this one connection. Good for Claude or a local model.",
+    "create": "Create a team of {{count}}",
+    "progress": "{{current}} of {{total}}: {{name}}",
+    "savingTeam": "Saving the team…",
+    "done": "Done: a team of {{count}} agents was created.",
+    "failed": "Stopped: {{message}}",
+    "partial": "{{count}} agents were already created. They stay; delete them from Agents or run it again with another name.",
+    "nextSteps": "Next, for each agent: open its profile, install Tampermonkey and the NEXUS script, sign in, pair the tab, then choose that connection on the agent.",
+    "goConnections": "Open Connections",
+    "description": "A team of {{count}} agents created in one step.",
+    "role": {
+      "manager": "Manager",
+      "reviewer": "Reviewer",
+      "coder": "Worker"
+    }
+  },
+  "windows": {
+    "view": "View",
+    "view_robots": "Crew",
+    "view_windows": "Windows",
+    "label": "Window of {{name}}",
+    "output": "Live output of {{name}}",
+    "idle": "Standing by…",
+    "noTask": "No task right now",
+    "activity": "What it did",
+    "noActivity": "No actions yet.",
+    "details": "Details",
+    "activeOnly": "Only agents at work",
+    "count": "{{shown}} of {{total}}",
+    "none": "No agent is working right now.",
+    "act": {
+      "task_started": "Started a task",
+      "task_completed": "Finished a task",
+      "task_failed": "A task failed",
+      "waiting": "Waiting",
+      "agent_failed": "Stopped with an error"
     }
   }
 }

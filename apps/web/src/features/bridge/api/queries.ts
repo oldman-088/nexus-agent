@@ -4,6 +4,7 @@ import { useBridgeAuth } from "../store/bridgeAuth";
 import { bridgeFetch } from "./client";
 import {
   AdapterSchema,
+  BrowserProfilesSchema,
   DeviceSchema,
   DiagnosticsSchema,
   PairingCodeSchema,
@@ -20,6 +21,7 @@ export const bridgeKeys = {
   tab: (id: string) => ["bridge", "tab", id] as const,
   devices: ["bridge", "devices"] as const,
   adapters: ["bridge", "adapters"] as const,
+  profiles: ["bridge", "profiles"] as const,
   pairing: ["bridge", "pairing"] as const,
   diagnostics: ["bridge", "diagnostics"] as const,
   requests: (status: string) => ["bridge", "requests", status] as const,
@@ -185,5 +187,63 @@ export function useLaunchBrowser() {
         z.object({ launched: z.boolean(), cdp_url: z.string().optional(), error: z.string().optional(), warning: z.string().optional() }),
         { method: "POST", body: { url } },
       ),
+  });
+}
+
+export function useBrowserProfiles() {
+  return useQuery({
+    queryKey: bridgeKeys.profiles,
+    queryFn: () => bridgeFetch("/v1/browser/profiles", BrowserProfilesSchema),
+    enabled: useEnabled(),
+    refetchInterval: 5000,
+  });
+}
+
+const ProfileRef = z.object({ id: z.string(), name: z.string(), port: z.number() });
+
+export function useCreateProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => bridgeFetch("/v1/browser/profiles", ProfileRef, { method: "POST", body: { name } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: bridgeKeys.profiles }),
+  });
+}
+
+export function useRenameProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      bridgeFetch(`/v1/browser/profiles/${id}`, ProfileRef, { method: "PUT", body: { name } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: bridgeKeys.profiles }),
+  });
+}
+
+export function useDeleteProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => bridgeFetch(`/v1/browser/profiles/${id}`, z.object({ removed: z.boolean() }), { method: "DELETE" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: bridgeKeys.profiles }),
+  });
+}
+
+export function useLaunchProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, url }: { id: string; url: string | null }) =>
+      bridgeFetch(
+        `/v1/browser/profiles/${id}/launch`,
+        z.object({ launched: z.boolean(), cdp_url: z.string().optional(), error: z.string().optional(), warning: z.string().optional() }),
+        { method: "POST", body: { url } },
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: bridgeKeys.profiles }),
+  });
+}
+
+export function useSetProfileGuard() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, enabled, url }: { id: string; enabled: boolean; url: string }) =>
+      bridgeFetch(`/v1/browser/profiles/${id}/guard`, z.object({ enabled: z.boolean(), url: z.string() }), { method: "PUT", body: { enabled, url } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: bridgeKeys.profiles }),
   });
 }

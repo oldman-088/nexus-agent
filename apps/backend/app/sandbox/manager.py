@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.core.capacity import MAX_SANDBOXES
 from app.core.ids import new_id
 from app.core.redact import redact
 from app.db.base import Database
@@ -29,7 +30,6 @@ from . import docker, mirror
 from .docker import ExecResult, Limits, SandboxError
 
 log = logging.getLogger("nexus.sandbox")
-MAX_CONTAINERS = 4
 TERMINAL_ENTRIES = 200
 TERMINAL_OUTPUT = 20_000
 COMMAND_PREVIEW = 4000
@@ -154,9 +154,9 @@ class SandboxManager:
             raise SandboxError("sandbox_unavailable", reason)
         image = await docker.ensure_image()
         idle = sorted((t, r) for r, t in self._containers.items() if not self._lock(r).locked())
-        while len(self._containers) >= MAX_CONTAINERS and idle:
+        while len(self._containers) >= MAX_SANDBOXES and idle:
             await self._remove(idle.pop(0)[1])
-        if len(self._containers) >= MAX_CONTAINERS:
+        if len(self._containers) >= MAX_SANDBOXES:
             raise SandboxError("sandbox_busy", "Too many sandboxes are busy. Try again shortly.")
         self._containers[run_id] = time.monotonic()
         try:

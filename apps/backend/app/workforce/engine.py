@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ConnectionFailure
+from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
 from app.db.models import Agent, Approval, Mission, PullRequest, Run, Task, TaskDependency, Team, TeamMember
 
@@ -32,7 +33,7 @@ from .context import (
     mtx,
     post_message,
 )
-from .plan import PlanError, PlanTask, parse_planner_reply
+from .plan import PlanError, PlanTask, extract_json, parse_planner_reply
 from .task_runner import TaskRunner
 
 log = logging.getLogger("nexus.workforce")
@@ -292,7 +293,10 @@ class WorkforceEngine:
                 events=[("agent.waiting", {"reason": "clarification", "position": None}, manager.agent_id, None)],
             )
             return
-        await self._store_plan(ctx, m, tasks, warnings, replan)
+        wanted = extract_json(text).get("parallel")
+        if not (isinstance(wanted, int) and not isinstance(wanted, bool) and wanted >= 1):
+            wanted = (m.plan or {}).get("parallel")  # a replan without a new choice keeps the old one
+        await self._store_plan(ctx, m, tasks, warnings, replan, wanted)
 
     async def _ask(self, ctx: MissionCtx, member: Member, prompt: str, mission_id: str) -> str | None:
         try:
@@ -302,7 +306,13 @@ class WorkforceEngine:
             return None
 
     async def _store_plan(
-        self, ctx: MissionCtx, m: Mission, tasks: list[PlanTask], warnings: list[str], replan: dict[str, Any] | None
+        self,
+        ctx: MissionCtx,
+        m: Mission,
+        tasks: list[PlanTask],
+        warnings: list[str],
+        replan: dict[str, Any] | None,
+        parallel: int | None = None,
     ) -> None:
         revision = m.plan_revision + 1
         ids = {t.key: new_id("task") for t in tasks}
@@ -361,6 +371,7 @@ class WorkforceEngine:
             assert mm is not None
             mm.plan = {
                 "revision": revision,
+                "parallel": parallel,
                 "tasks": [{"id": t.key, "title": t.title, "role": t.role, "depends_on": t.depends_on} for t in tasks],
             }
             mm.plan_warnings, mm.plan_revision = warnings, revision
@@ -431,8 +442,14 @@ class WorkforceEngine:
                 out.setdefault(r.task_id, []).append(r.depends_on_task_id)
             return out
 
-    def _concurrency(self, ctx: MissionCtx, limits: dict[str, Any]) -> int:
-        n = min(int(limits.get("max_concurrency", 3)), int(limits.get("max_workers", 3)), max(1, len(ctx.workers)))
+    def _concurrency(self, ctx: MissionCtx, limits: dict[str, Any], plan: dict[str, Any] | None = None) -> int:
+        """The manager's choice (``parallel`` in its plan), never above the team's ceilings or its worker count."""
+        n = min(
+            int(limits.get("max_concurrency", MAX_PARALLEL)),
+            int(limits.get("max_workers", MAX_PARALLEL)),
+            max(1, len(ctx.workers)),
+            int((plan or {}).get("parallel") or MAX_PARALLEL),
+        )
         return 1 if ctx.team_pattern == "sequential" else max(1, n)
 
     async def _execute(self, ctx: MissionCtx) -> None:
@@ -470,7 +487,7 @@ class WorkforceEngine:
                     and t.id not in running
                     and all(by_id[d].status == "completed" for d in deps.get(t.id, []) if d in by_id)
                 ]
-                limit = self._concurrency(ctx, m.limits)
+                limit = self._concurrency(ctx, m.limits, m.plan)
                 if not failed:
                     for t in ready:
                         if len(running) >= limit:

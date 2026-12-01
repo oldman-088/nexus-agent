@@ -1,9 +1,53 @@
 // Visible-UI helpers. The userscript only types into inputs, clicks buttons and reads rendered text.
 
+/**
+ * A selector is plain CSS, optionally followed by a text filter: ``button >> text=/^keep\s*working$/i``.
+ * The filter keeps only the elements whose visible text (spaces collapsed) matches the regular expression.
+ * This lets an adapter name a button by its label when the page has no stable class or id.
+ */
+const TEXT_FILTER = /^(.*?)\s*>>\s*text=\/(.+)\/([a-z]*)\s*$/s;
+
+export interface ParsedSelector {
+  css: string;
+  text: RegExp | null;
+}
+
+export function parseSelector(selector: string): ParsedSelector | null {
+  const m = TEXT_FILTER.exec(selector);
+  if (!m) return { css: selector, text: null };
+  const css = (m[1] ?? "").trim();
+  if (!css) return null;
+  try {
+    return { css, text: new RegExp(m[2] ?? "", m[3] ?? "") };
+  } catch {
+    return null;
+  }
+}
+
+/** True when the selector parses and its CSS part is valid on this page. */
+export function isValidSelector(selector: string, root: ParentNode = document): boolean {
+  const parsed = parseSelector(selector);
+  if (!parsed) return false;
+  try {
+    root.querySelector(parsed.css);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function labelText(el: Element): string {
+  return ((el as HTMLElement).innerText ?? el.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
 export function queryAll(selector: string | undefined, root: ParentNode = document): Element[] {
   if (!selector) return [];
+  const parsed = parseSelector(selector);
+  if (!parsed) return [];
   try {
-    return Array.from(root.querySelectorAll(selector));
+    const found = Array.from(root.querySelectorAll(parsed.css));
+    const { text } = parsed;
+    return text ? found.filter((el) => text.test(labelText(el))) : found;
   } catch {
     return []; // an invalid selector in an edited adapter is reported by the selector test
   }

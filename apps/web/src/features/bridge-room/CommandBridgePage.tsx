@@ -11,6 +11,7 @@ import { useMission, useMissions, useTeams } from "../backend/api/teamQueries";
 import { useLiveStreams } from "../chat/store/streams";
 import { CommanderConsole } from "./CommanderConsole";
 import { FocusDialog } from "./FocusDialog";
+import { AgentWindows } from "./AgentWindows";
 import { Hud } from "./Hud";
 import { StationCard } from "./StationCard";
 import { PHASES, derivePhase, deriveStations, liveTextByAgent, missionStart } from "./stations";
@@ -36,6 +37,13 @@ export function CommandBridgePage() {
   const approvals = useApprovals("pending").data ?? NO_APPROVALS;
   const streams = useLiveStreams((s) => s.messages);
   const [focus, setFocus] = useState<string | null>(null);
+  const view = params.get("view") === "windows" ? "windows" : "robots";
+  const setView = (v: "robots" | "windows"): void =>
+    setParams((p) => {
+      const next = new URLSearchParams(p);
+      next.set("view", v);
+      return next;
+    });
   const [visible, setVisible] = useState(true);
   useEffect(() => {
     const on = (): void => setVisible(document.visibilityState === "visible");
@@ -70,10 +78,31 @@ export function CommandBridgePage() {
           <p className="text-sm text-nx-muted">{t("bridge.subtitle")}</p>
         </div>
         {list.length > 0 ? (
-          <Select aria-label={t("bridge.chooseMission")} className="max-w-72" value={chosen ?? ""} onChange={(e) => setParams({ mission: e.target.value })} data-testid="bridge-mission">
+          <Select aria-label={t("bridge.chooseMission")} className="max-w-72" value={chosen ?? ""} onChange={(e) =>
+              setParams((p) => {
+                const next = new URLSearchParams(p);
+                next.set("mission", e.target.value);
+                return next;
+              })
+            } data-testid="bridge-mission">
             {list.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
           </Select>
         ) : null}
+        <div role="radiogroup" aria-label={t("windows.view")} className="inline-flex rounded-nx-md border border-nx-border bg-nx-surface-2 p-0.5">
+          {(["robots", "windows"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={view === v}
+              data-testid={`view-${v}`}
+              onClick={() => setView(v)}
+              className={cn("h-8 rounded-nx-sm px-3 text-sm", view === v ? "bg-nx-accent text-nx-on-accent" : "text-nx-muted hover:text-nx-text")}
+            >
+              {t(`windows.view_${v}`)}
+            </button>
+          ))}
+        </div>
       </header>
 
       {onboarding.length > 0 ? (
@@ -97,6 +126,9 @@ export function CommandBridgePage() {
             ))}
             {phase === "done" ? <li className="nx-display rounded-nx-md border border-nx-success px-4 py-1.5 text-xs text-nx-success">{t("bridge.phase.done")}</li> : null}
           </ol>
+          {view === "windows" ? (
+            <AgentWindows stations={stations} events={events} onFocus={setFocus} />
+          ) : (
           <div className="grid gap-4 p-4 md:grid-cols-[1fr_minmax(16rem,22rem)_1fr]">
             <div className="grid content-start gap-3 md:order-1">
               {others.filter((_s, i) => i % 2 === 0).map((s) => <StationCard key={s.agentId} s={s} onFocus={setFocus} />)}
@@ -112,6 +144,7 @@ export function CommandBridgePage() {
               {others.filter((_s, i) => i % 2 === 1).map((s) => <StationCard key={s.agentId} s={s} onFocus={setFocus} />)}
             </div>
           </div>
+          )}
           <CommanderConsole mission={mission} pending={pending} />
         </div>
       )}

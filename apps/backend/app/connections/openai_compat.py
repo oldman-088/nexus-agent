@@ -69,7 +69,7 @@ class OpenAICompatibleConnection:
             multimodal_input="not_verified",
             usage_reporting="partial",  # servers may omit usage in streams
             agent_mode="unsupported",
-            max_concurrency=4,
+            max_concurrency=64,
             max_prompt_chars=400_000,
         )
 

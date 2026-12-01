@@ -28,6 +28,7 @@ from .bridge_client import BridgeClient, BridgeError, BridgeUnavailable
 
 _BLOCKED = {"WAITING_FOR_USER", "RATE_LIMITED", "SESSION_EXPIRED"}
 _POLL_S = 1.0
+PROFILE_WAIT_S = 90.0  # how long to wait for an opened profile to show its tab
 _SUPPORT_VALUES = ("supported", "partial", "unsupported", "not_verified")
 
 
@@ -39,13 +40,67 @@ class BrowserSessionConnection:
     kind: ConnectionKind = "browser_session"
 
     def __init__(
-        self, id: str, bridge: BridgeClient, tab_id: str, adapter_id: str, on_state: StateHint | None = None
+        self,
+        id: str,
+        bridge: BridgeClient,
+        tab_id: str,
+        adapter_id: str,
+        on_state: StateHint | None = None,
+        profile_id: str | None = None,
     ) -> None:
         self.id = id
         self.bridge = bridge
         self.tab_id = tab_id
         self.adapter_id = adapter_id
         self.on_state = on_state
+        self.profile_id = profile_id
+
+    # ---- the profile this connection lives in
+    async def _find_profile_tab(self) -> str | None:
+        """A connected tab of this connection's adapter inside its profile, if there is one."""
+        for profile in await self.bridge.profiles():
+            if profile.get("id") != self.profile_id:
+                continue
+            for tab_id in profile.get("tab_ids") or []:
+                tab = await self.bridge.tab(str(tab_id))
+                if tab.get("connected") and tab.get("adapter_id") == self.adapter_id:
+                    return str(tab_id)
+        return None
+
+    async def ensure_tab(self, *, launch: bool) -> None:
+        """Makes ``self.tab_id`` point at a live tab. With a profile, a closed browser is opened for the owner.
+
+        The owner signs in once in the profile (the browser keeps the session and saved passwords); NEXUS only opens it.
+        A tab that has to be paired or signed in by hand pauses the run (USER_ACTION_REQUIRED) instead of failing it.
+        """
+        if self.profile_id is None:
+            return
+        try:
+            with contextlib.suppress(BridgeError):
+                if (await self.bridge.tab(self.tab_id)).get("connected"):
+                    return
+            found = await self._find_profile_tab()
+            if found is None and launch:
+                adapter = await self.bridge.adapter(self.adapter_id)
+                origins = adapter.get("origins") or []
+                await self.bridge.launch_profile(self.profile_id, str(origins[0]) if origins else None)
+                waited = 0.0
+                while found is None and waited < PROFILE_WAIT_S:
+                    await asyncio.sleep(_POLL_S)
+                    waited += _POLL_S
+                    found = await self._find_profile_tab()
+        except BridgeUnavailable as exc:
+            raise ConnectionFailure(
+                "bridge_unavailable", "The browser bridge is not reachable.", retryable=True
+            ) from exc
+        except BridgeError as exc:
+            raise ConnectionFailure(exc.code.upper(), exc.message or "The bridge refused the request.") from exc
+        if found is None:
+            raise ConnectionFailure(
+                "USER_ACTION_REQUIRED",
+                "The browser profile is open but its tab is not connected yet: sign in, pair the tab, then resume.",
+            )
+        self.tab_id = found
 
     async def capabilities(self) -> ConnectionCapabilities:
         try:
@@ -68,6 +123,8 @@ class BrowserSessionConnection:
         )
 
     async def health(self) -> ConnectionHealth:
+        with contextlib.suppress(ConnectionFailure):
+            await self.ensure_tab(launch=False)  # never opens a browser just to look
         try:
             tab = await self.bridge.tab(self.tab_id)
         except BridgeUnavailable:
@@ -94,6 +151,7 @@ class BrowserSessionConnection:
         prompt = flatten_messages(request.messages)
         if len(prompt) > caps.max_prompt_chars:
             raise ConnectionFailure("prompt_too_large", "The prompt is longer than this connection accepts.")
+        await self.ensure_tab(launch=True)
         key = request.idempotency_key or f"nx-{uuid.uuid4().hex}"
         try:
             sent = await self.bridge.submit(self.tab_id, prompt, key, int(request.timeout_s * 1000))
@@ -175,6 +233,7 @@ class BrowserSessionConnection:
 
     # ---- AgentModeConnection
     async def command(self, cmd: AgentCommand) -> AgentCommandResult:
+        await self.ensure_tab(launch=True)
         try:
             out = await self.bridge.command(self.tab_id, cmd.name, cmd.args)
         except BridgeUnavailable as exc:

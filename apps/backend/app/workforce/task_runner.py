@@ -532,6 +532,15 @@ class TaskRunner:
 
     # ------------------------------------------------------------------ merge (protected branch: always needs approval)
     async def _merge(self, pr: PullRequest, task: Task, worker: Member) -> None:
+        # Do not ask the owner to approve a merge that cannot work: main may have moved since the branch was made.
+        clash = await self.c.repo.conflicts(pr.branch)
+        if clash:
+            await self._close_pr(pr, "conflict")
+            raise AttemptFailed(
+                "MERGE_CONFLICT",
+                f"The change conflicts with main in: {', '.join(clash)}.",
+                feedback=f"main changed and conflicts in {', '.join(clash)}. Redo your change on it.",
+            )
         approval_id = new_id("apr")
         detail = {
             "pr": pr.number,

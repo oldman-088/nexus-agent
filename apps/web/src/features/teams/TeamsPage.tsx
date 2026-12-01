@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2, Zap } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/Badge";
@@ -11,6 +11,7 @@ import { useAgents } from "../backend/api/queries";
 import { useDeleteTeam, useTeams } from "../backend/api/teamQueries";
 import type { Team } from "../backend/api/teamSchemas";
 import { useSession } from "../backend/store/session";
+import { QuickTeamDialog } from "./QuickTeamDialog";
 import { TeamDialog } from "./TeamDialog";
 import { readiness } from "./readiness";
 
@@ -21,6 +22,7 @@ export function TeamsPage() {
   const del = useDeleteTeam();
   const canWrite = useSession((s) => s.can("agents:write"));
   const [editing, setEditing] = useState<Team | "new" | null>(null);
+  const [quick, setQuick] = useState(false);
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -30,10 +32,16 @@ export function TeamsPage() {
           <p className="mt-1 text-sm text-nx-muted">{t("teams.subtitle")}</p>
         </div>
         {canWrite ? (
+          <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setQuick(true)} data-testid="quick-team-open">
+            <Zap className="size-4" aria-hidden="true" />
+            {t("quickTeam.open")}
+          </Button>
           <Button variant="primary" onClick={() => setEditing("new")} disabled={(agents.data ?? []).length === 0} data-testid="new-team">
             <Plus className="size-4" aria-hidden="true" />
             {t("teams.new")}
           </Button>
+          </div>
         ) : null}
       </header>
       {(agents.data ?? []).length === 0 && !agents.isPending ? <p className="text-sm text-nx-warning">{t("teams.needAgents")}</p> : null}
@@ -92,6 +100,7 @@ export function TeamsPage() {
           })}
         </ul>
       )}
+      {quick ? <QuickTeamDialog onClose={() => setQuick(false)} /> : null}
       {editing ? <TeamDialog team={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} /> : null}
     </div>
   );

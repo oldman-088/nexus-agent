@@ -122,6 +122,17 @@ async def create_connection(
             "bridge_device_id": tab["device_id"],
             "page_url": tab.get("page_url", ""),
         }
+        profile_id = str(body.config.get("profile_id") or "").strip()
+        if profile_id:
+            # The profile must hold this tab, so "open the profile" really brings this connection back.
+            try:
+                profiles = await bridge.profiles()
+            except (BridgeUnavailable, BridgeError) as exc:
+                raise AppError("bridge_unavailable", "The browser bridge is not reachable.", 503) from exc
+            mine = next((p for p in profiles if p.get("id") == profile_id), None)
+            if mine is None or tab_id not in (mine.get("tab_ids") or []):
+                raise AppError("tab_not_in_profile", "That tab is not in the chosen browser profile.", 422)
+            cfg["profile_id"] = profile_id
         provider_name = str(adapter.get("name") or adapter_id)
         device = (
             await session.execute(
@@ -182,11 +193,14 @@ async def create_connection(
         model = str(body.config.get("model") or "").strip()
         if not model or not body.api_key:
             raise AppError("api_fields_required", "An API key and a model name are required.", 422)
-        cfg = {
-            "base_url": _http_url(body.config.get("base_url"), "The endpoint"),
-            "model": model,
-            "native_tools": bool(body.config.get("native_tools")),
-        }
+        if body.config.get("provider") == "anthropic":
+            cfg = {"provider": "anthropic", "model": model, "native_tools": False}
+        else:
+            cfg = {
+                "base_url": _http_url(body.config.get("base_url"), "The endpoint"),
+                "model": model,
+                "native_tools": bool(body.config.get("native_tools")),
+            }
         cred = Credential(
             id=new_id("cred"),
             organization_id=org,
@@ -197,7 +211,7 @@ async def create_connection(
         session.add(cred)
         await session.flush()
         credential_id = cred.id
-        provider_name = "OpenAI-compatible"
+        provider_name = "Anthropic (Claude)" if cfg.get("provider") == "anthropic" else "OpenAI-compatible"
 
     provider = await _provider(session, org, body.kind, provider_name)
     row = ProviderConnection(

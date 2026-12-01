@@ -7,6 +7,7 @@ describe("adapter loading and schema validation", () => {
   it("accepts the shipped adapters", () => {
     expect(adapterErrors(loadAdapter("mock"))).toEqual([]);
     expect(adapterErrors(loadAdapter("generic"))).toEqual([]);
+    expect(adapterErrors(loadAdapter("arena"))).toEqual([]);
   });
 
   it("rejects an adapter with missing selectors or unknown keys", () => {

@@ -22,9 +22,9 @@ from .errors import AppError, NotFound
 
 
 class Limits(BaseModel):
-    max_steps: int = Field(default=8, ge=1, le=50)
-    timeout_s: int = Field(default=300, ge=10, le=3600)
-    max_tool_calls: int = Field(default=8, ge=0, le=50)
+    max_steps: int = Field(default=30, ge=1, le=200)
+    timeout_s: int = Field(default=1800, ge=10, le=14400)
+    max_tool_calls: int = Field(default=30, ge=0, le=200)
 
 
 class ModelSettings(BaseModel):
@@ -45,6 +45,8 @@ class AgentSpec(BaseModel):
     instructions: str = Field(default="", max_length=20_000)
     runtime: Literal["native", "autogen"] = "native"
     connection_id: str | None = None
+    # tried in order when the main connection cannot answer (never when it needs a person)
+    fallback_connection_ids: list[str] = Field(default_factory=list, max_length=3)
     model_settings: ModelSettings = Field(default_factory=ModelSettings)
     tools: list[str] = Field(default_factory=list)
     tool_config: dict[str, dict[str, Any]] = Field(default_factory=dict)

@@ -17,6 +17,8 @@ export interface Station {
   branch: string | null;
   prNumber: number | null;
   lines: string[];
+  /** The whole live text of its newest message (the windows view shows the tail). */
+  liveText: string;
 }
 
 const roleKind = (role: string): Station["role"] => (role === "manager" ? "manager" : role === "reviewer" ? "reviewer" : "worker");
@@ -65,6 +67,7 @@ export function deriveStations(
       branch: running?.branch ?? null,
       prNumber: pr?.number ?? null,
       lines: lastLines(liveText[m.agent_id]),
+      liveText: liveText[m.agent_id] ?? "",
     };
   });
 }

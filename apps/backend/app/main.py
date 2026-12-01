@@ -30,6 +30,7 @@ from app.api import (
 )
 from app.connections.bridge_client import BridgeClient
 from app.connections.factory import ConnectionFactory
+from app.core.capacity import CHAT_WORKERS
 from app.core.config import Settings
 from app.core.crypto import SecretBox
 from app.core.ratelimit import RateLimiter
@@ -129,6 +130,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         gateway=gateway,
         approvals=approvals,
         resolve_connection=factory.for_run,
+        resolve_by_id=factory.for_connection_id,
         step_timeout_s=settings.step_timeout_s,
         sandbox=sandbox,
     )
@@ -139,7 +141,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
 
     deps.extra_tools = extra_tools
     runtime = NativeReActRuntime(deps)
-    pool = WorkerPool(db, runtime, size=2, heartbeat_s=settings.worker_heartbeat_s)
+    pool = WorkerPool(db, runtime, size=CHAT_WORKERS, heartbeat_s=settings.worker_heartbeat_s)
     repos_dir = settings.state_dir / "repos"
 
     async def build(session: Any, row: Any) -> Any:

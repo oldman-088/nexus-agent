@@ -30,6 +30,8 @@ class RuntimeDeps:
     resolve_connection: ConnectionResolver
     step_timeout_s: float = 180.0
     sandbox: SandboxManager | None = None
+    # builds a connection by id; used for the agent's fallback connections
+    resolve_by_id: Callable[..., Awaitable[Any]] | None = None
     # the organization's own tools (MCP), looked up per run
     extra_tools: Callable[[str], Awaitable[dict[str, ToolDef]]] | None = None
 

@@ -14,3 +14,4 @@ integrations/userscript/src/security/generated/
 apps/web/src/api/generated/
 *.tsbuildinfo
 apps/desktop/out/
+repomix-output.xml

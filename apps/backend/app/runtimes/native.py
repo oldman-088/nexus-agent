@@ -18,6 +18,7 @@ from app.connections.base import (
     ModelConnection,
     ToolSpec,
 )
+from app.connections.failover import Builder, FailoverConnection
 from app.core.ids import new_id
 from app.db.models import Agent, AgentVersion, Conversation, Message, Run
 from app.events.store import publish_ephemeral
@@ -205,7 +206,7 @@ class NativeReActRuntime:
     # ------------------------------------------------------------------ the loop
     async def _execute(self, ctx: RunCtx) -> None:
         d = self.deps
-        limits = {"max_steps": 8, "timeout_s": 300, "max_tool_calls": 8, **dict(ctx.spec.get("limits", {}))}
+        limits = {"max_steps": 30, "timeout_s": 1800, "max_tool_calls": 30, **dict(ctx.spec.get("limits", {}))}
         tool_specs = [
             ToolSpec(name=t.name, description=t.description, input_schema=t.input_schema)
             for t in d.gateway.all(await d.extra_tools(ctx.organization_id) if d.extra_tools else None)
@@ -249,6 +250,20 @@ class NativeReActRuntime:
             except ConnectionFailure as exc:
                 await self._fail(ctx, exc.code, exc.message)
                 return
+        fallback_ids = [str(x) for x in (ctx.spec.get("fallback_connection_ids") or []) if str(x) != run.connection_id]
+        if fallback_ids and d.resolve_by_id is not None:
+            resolve = d.resolve_by_id
+
+            def make(cid: str) -> Builder:
+                async def build() -> ModelConnection:
+                    async with d.db.session() as fs:
+                        fr = await fs.get(Run, ctx.run_id)
+                        assert fr is not None
+                        return cast("ModelConnection", await resolve(fs, fr, cid, hint))
+
+                return build
+
+            conn = FailoverConnection(conn, [(cid, make(cid)) for cid in fallback_ids])
         ctx.connection_kind = conn.kind
         if ctx.spec.get("runtime") == "autogen":
             await self._autogen(ctx, conn, limits)

@@ -21,6 +21,7 @@ dependencies = [
   "langgraph-checkpoint-postgres==3.2.1",
   "mcp==2.3.0",
   "croniter==7.0.0",
+  "anthropic==2.16.0",
 ]
 
 [project.optional-dependencies]

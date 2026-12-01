@@ -1,0 +1,69 @@
+# Adapter for the Arena Agent page (https://arena.ai), ported from the AATM connector.
+# Off by default. Arena is a third-party site: before you enable it, confirm in the app (Connection Manager →
+# terms notice) that its terms permit this automation. You sign in yourself; nothing here reads cookies or tokens,
+# and nothing solves or bypasses a verification check (see stop_rules).
+#
+# Several selectors use the text filter ``css >> text=/regex/flags`` because the page has no stable class names.
+# The page can change: run "selector test" from the app after installing and edit this file if a selector is missed.
+id: arena
+name: Arena Agent
+schema_version: 1
+description: Arena Agent page (arena.ai). Chat and agent mode. Selectors are best-effort; run the selector test.
+enabled: false
+real_provider: true
+origins:
+  - https://arena.ai
+selectors:
+  input: "textarea, div[contenteditable='true'], [role='textbox']"
+  send: "button[type='submit'], button[aria-label*='send' i]"
+  stop: "button[aria-label*='stop' i], button[aria-label*='abort' i]"
+  reply_container: "[data-message-author-role='assistant'], [data-testid*='assistant' i], [class*='assistant-message' i], [class*='agent-message' i]"
+  reply_exclude: "button, [aria-hidden='true']"
+  user_message: "[data-message-author-role='user'], [data-testid*='user-message' i]"
+  generating: "[aria-busy='true'], button[aria-label*='stop' i]"
+  keep_working: "button, [role='button'] >> text=/^keep\\s*working$/i"
+  create_pr: "button, [role='button'] >> text=/^create\\s+(pr|pull request)$/i"
+  pr_ready: "button, [role='button'] >> text=/^(create\\s+(pr|pull request)|(squash and |rebase and )?merge\\b.*)$/i"
+  pr_link: "a[href*='/pull/']"
+  new_session: "a, button, [role='button'] >> text=/^\\+?\\s*new(\\s+(chat|session|task|agent|conversation))?$/i"
+  agent_marker: "[data-testid*='agent' i], [class*='agent-message' i]"
+stop_rules:
+  selectors:
+    - "iframe[src*='captcha']"
+    - "iframe[src*='challenges.cloudflare.com']"
+    - "iframe[title*='challenge' i]"
+    - "iframe[src*='turnstile']"
+    - "iframe[src*='hcaptcha']"
+    - "iframe[src*='recaptcha']"
+    - "[class*='captcha']"
+    - "[id*='captcha']"
+    - "#challenge-form"
+  phrases:
+    - verify you are human
+    - are you a robot
+    - unusual traffic
+    - complete the captcha
+    - prove you are human
+    - accept the terms
+    - sign in to continue
+    - log in to continue
+error_rules:
+  session_expired:
+    phrases: [session expired, your session has expired]
+  rate_limited:
+    phrases: [too many requests, rate limit]
+completion:
+  stable_ms: 2000
+  timeout_ms: 600000
+  start_timeout_ms: 15000
+  idle_ms: 5000
+  tool_limit_settle_ms: 2000
+capabilities:
+  streaming: not_verified
+  native_tool_calling: unsupported
+  structured_output: unsupported
+  multimodal_input: not_verified
+  usage_reporting: unsupported
+  agent_mode: not_verified
+  max_concurrency: 1
+  max_prompt_chars: 120000

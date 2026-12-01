@@ -1,4 +1,4 @@
-import { Check, Plus, Trash2, X } from "lucide-react";
+import { Check, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/Button";
@@ -6,13 +6,22 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { toast } from "@/components/ui/Toast";
 import { ApiError } from "../backend/api/client";
-import { useAgents } from "../backend/api/queries";
+import { useAgents, useSaveAgent } from "../backend/api/queries";
 import { type TeamInput, useSaveTeam } from "../backend/api/teamQueries";
 import { PATTERNS, type Team } from "../backend/api/teamSchemas";
-import { readiness } from "./readiness";
+import { ConnectionPicker } from "../platform/ConnectionPicker";
+import { ModeToggle } from "../ui-mode/ModeToggle";
+import { useUiMode } from "../ui-mode/uiMode";
+import { autoAssign, readiness } from "./readiness";
 
 const LIMITS = ["max_workers", "max_concurrency", "max_retries", "max_replans", "timeout_s"] as const;
-const DEFAULT_LIMITS: Record<string, number> = { max_workers: 3, max_concurrency: 3, max_retries: 2, max_replans: 1, timeout_s: 1800 };
+const DEFAULT_LIMITS: Record<string, number> = {
+  max_workers: 64,
+  max_concurrency: 64,
+  max_retries: 2,
+  max_replans: 1,
+  timeout_s: 1800,
+};
 const ROLES = ["manager", "coder", "reviewer"];
 
 interface Row {
@@ -37,8 +46,20 @@ export function TeamDialog({ team, onClose }: { team?: Team; onClose(): void }) 
   const [name, setName] = useState(team?.name ?? "");
   const [description, setDescription] = useState(team?.description ?? "");
   const [pattern, setPattern] = useState<string>(team?.pattern ?? "hierarchical");
-  const [limits, setLimits] = useState<Record<string, number>>({ ...DEFAULT_LIMITS, ...(team?.limits ?? {}) });
-  const [rows, setRows] = useState<Row[]>(team?.members.map((m) => ({ agent_id: m.agent_id, role: m.role, capabilities: m.capabilities.join(", ") })) ?? []);
+  const [limits, setLimits] = useState<Record<string, number>>({
+    ...DEFAULT_LIMITS,
+    ...(team?.limits ?? {}),
+  });
+  const [rows, setRows] = useState<Row[]>(
+    team?.members.map((m) => ({
+      agent_id: m.agent_id,
+      role: m.role,
+      capabilities: m.capabilities.join(", "),
+    })) ?? [],
+  );
+  const advanced = useUiMode((m) => m.mode) === "advanced";
+  const managerAgent = agents.data?.find((a) => a.id === rows.find((r) => r.role === "manager")?.agent_id);
+  const saveManager = useSaveAgent(managerAgent?.id);
   const ready = readiness(rows);
   const used = new Set(rows.map((r) => r.agent_id));
   const free = (agents.data ?? []).filter((a) => !used.has(a.id));
@@ -50,7 +71,14 @@ export function TeamDialog({ team, onClose }: { team?: Team; onClose(): void }) 
       description,
       pattern,
       limits,
-      members: rows.map((r) => ({ agent_id: r.agent_id, role: r.role.trim().toLowerCase(), capabilities: r.capabilities.split(",").map((c) => c.trim()).filter(Boolean) })),
+      members: rows.map((r) => ({
+        agent_id: r.agent_id,
+        role: r.role.trim().toLowerCase(),
+        capabilities: r.capabilities
+          .split(",")
+          .map((c) => c.trim())
+          .filter(Boolean),
+      })),
     };
     save.mutate(body, {
       onSuccess: () => {
@@ -71,6 +99,7 @@ export function TeamDialog({ team, onClose }: { team?: Team; onClose(): void }) 
           submit();
         }}
       >
+        <ModeToggle />
         <div className="grid gap-4 md:grid-cols-2">
           <Field label={t("teams.name")}>{(id) => <Input id={id} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} data-testid="team-name" />}</Field>
           <Field label={t("teams.patternLabel")} hint={t(`teams.patternHelp.${pattern}`)}>
@@ -96,20 +125,33 @@ export function TeamDialog({ team, onClose }: { team?: Team; onClose(): void }) 
               <Field label={t("teams.agent")}>
                 {(id) => (
                   <Select id={id} value={r.agent_id} onChange={(e) => patch(i, { agent_id: e.target.value })}>
-                    {(agents.data ?? []).filter((a) => a.id === r.agent_id || !used.has(a.id)).map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
+                    {(agents.data ?? [])
+                      .filter((a) => a.id === r.agent_id || !used.has(a.id))
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
                   </Select>
                 )}
               </Field>
-              <Field label={t("teams.role")}>
-                {(id) => <Input id={id} list="team-roles" value={r.role} onChange={(e) => patch(i, { role: e.target.value })} data-testid={`member-role-${i}`} />}
+              <Field label={t("teams.role")} hint={advanced ? undefined : t(`teams.roleHelp.${ROLES.includes(r.role) ? r.role : "other"}`)}>
+                {(id, hint) =>
+                  advanced ? (
+                    <Input id={id} list="team-roles" value={r.role} onChange={(e) => patch(i, { role: e.target.value })} data-testid={`member-role-${i}`} />
+                  ) : (
+                    <Select id={id} aria-describedby={hint} value={r.role} onChange={(e) => patch(i, { role: e.target.value })} data-testid={`member-role-${i}`}>
+                      {ROLES.map((role) => (
+                        <option key={role} value={role}>
+                          {t(`teams.roleName.${role}`)}
+                        </option>
+                      ))}
+                      {ROLES.includes(r.role) ? null : <option value={r.role}>{r.role}</option>}
+                    </Select>
+                  )
+                }
               </Field>
-              <Field label={t("teams.capabilities")}>
-                {(id) => <Input id={id} dir="ltr" placeholder="python, backend" value={r.capabilities} onChange={(e) => patch(i, { capabilities: e.target.value })} />}
-              </Field>
+              {advanced ? <Field label={t("teams.capabilities")}>{(id) => <Input id={id} dir="ltr" placeholder="python, backend" value={r.capabilities} onChange={(e) => patch(i, { capabilities: e.target.value })} />}</Field> : <span aria-hidden="true" />}
               <Button variant="ghost" size="sm" aria-label={t("teams.removeMember")} onClick={() => setRows((rs) => rs.filter((_x, k) => k !== i))}>
                 <Trash2 className="size-4" aria-hidden="true" />
               </Button>
@@ -120,11 +162,36 @@ export function TeamDialog({ team, onClose }: { team?: Team; onClose(): void }) 
               <option key={r} value={r} />
             ))}
           </datalist>
-          <div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              disabled={free.length === 0 || ready.ok}
+              onClick={() =>
+                setRows((rs) =>
+                  autoAssign(
+                    rs,
+                    free.map((a) => a.id),
+                  ),
+                )
+              }
+              data-testid="auto-fill"
+            >
+              <Sparkles className="size-4" aria-hidden="true" />
+              {t("teams.autoFill")}
+            </Button>
             <Button
               size="sm"
               disabled={free.length === 0}
-              onClick={() => setRows((rs) => [...rs, { agent_id: free[0]?.id ?? "", role: rs.length === 0 ? "manager" : rs.some((r) => r.role === "coder") ? "reviewer" : "coder", capabilities: "" }])}
+              onClick={() =>
+                setRows((rs) => [
+                  ...rs,
+                  {
+                    agent_id: free[0]?.id ?? "",
+                    role: rs.length === 0 ? "manager" : rs.some((r) => r.role === "coder") ? "reviewer" : "coder",
+                    capabilities: "",
+                  },
+                ])
+              }
               data-testid="add-member"
             >
               <Plus className="size-4" aria-hidden="true" />
@@ -138,14 +205,45 @@ export function TeamDialog({ team, onClose }: { team?: Team; onClose(): void }) 
           </ul>
         </fieldset>
 
-        <fieldset className="grid gap-3 md:grid-cols-5">
-          <legend className="mb-1 text-sm font-medium">{t("teams.limits")}</legend>
-          {LIMITS.map((k) => (
-            <Field key={k} label={t(`teams.limit.${k}`)}>
-              {(id) => <Input id={id} type="number" min={k === "max_retries" || k === "max_replans" ? 0 : 1} value={limits[k] ?? 0} onChange={(e) => setLimits((l) => ({ ...l, [k]: Number(e.target.value) || 0 }))} />}
-            </Field>
-          ))}
-        </fieldset>
+        {managerAgent ? (
+          <fieldset className="flex flex-col gap-2" data-testid="manager-connection">
+            <legend className="mb-1 text-sm font-medium">{t("teams.managerConnection", { name: managerAgent.name })}</legend>
+            <p className="text-xs text-nx-muted">{t("teams.managerConnectionHelp")}</p>
+            <ConnectionPicker
+              value={managerAgent.spec.connection_id}
+              onChange={(id) =>
+                saveManager.mutate(
+                  { spec: { ...managerAgent.spec, connection_id: id }, note: t("teams.managerConnectionNote") },
+                  { onSuccess: () => toast("success", t("teams.managerConnectionSaved")), onError: (e) => toast("danger", e instanceof ApiError ? e.message : t("errors.generic")) },
+                )
+              }
+            />
+          </fieldset>
+        ) : null}
+
+        {advanced ? (
+          <fieldset className="grid gap-3 md:grid-cols-5">
+            <legend className="mb-1 text-sm font-medium">{t("teams.limits")}</legend>
+            {LIMITS.map((k) => (
+              <Field key={k} label={t(`teams.limit.${k}`)}>
+                {(id) => (
+                  <Input
+                    id={id}
+                    type="number"
+                    min={k === "max_retries" || k === "max_replans" ? 0 : 1}
+                    value={limits[k] ?? 0}
+                    onChange={(e) =>
+                      setLimits((l) => ({
+                        ...l,
+                        [k]: Number(e.target.value) || 0,
+                      }))
+                    }
+                  />
+                )}
+              </Field>
+            ))}
+          </fieldset>
+        ) : null}
 
         <div className="flex gap-2">
           <Button type="submit" variant="primary" disabled={save.isPending || !name.trim() || rows.length === 0} data-testid="team-save">

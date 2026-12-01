@@ -1,0 +1,179 @@
+import { ExternalLink, Pencil, Plus, Rocket, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardBody, CardHeader } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Field";
+import { Ltr } from "@/components/ui/Ltr";
+import { EmptyState, ErrorState, LoadingRows } from "@/components/ui/States";
+import { toast } from "@/components/ui/Toast";
+import {
+  useBrowserProfiles,
+  useCreateProfile,
+  useDeleteProfile,
+  useLaunchProfile,
+  useRenameProfile,
+  useSetProfileGuard,
+  useTabs,
+} from "@/features/bridge/api/queries";
+
+export const GUARD_DEFAULT_URL = "https://arena.ai";
+export const TAMPERMONKEY_STORE_URL = "https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo";
+
+/** One Chrome profile per agent: its own sign-ins, its own userscript, its own tabs. */
+export function ProfilesCard() {
+  const { t } = useTranslation();
+  const profiles = useBrowserProfiles();
+  const tabs = useTabs();
+  const create = useCreateProfile();
+  const rename = useRenameProfile();
+  const remove = useDeleteProfile();
+  const launch = useLaunchProfile();
+  const guard = useSetProfileGuard();
+  const [name, setName] = useState("");
+
+  const tabTitle = (tabId: string): string => {
+    const tab = tabs.data?.find((x) => x.tab_id === tabId);
+    return tab ? tab.page_title || tab.adapter_id : tabId;
+  };
+
+  const open = (id: string, url: string | null) =>
+    launch.mutate(
+      { id, url },
+      {
+        onSuccess: (r) => toast(r.error ? "danger" : "info", r.error ? t("live.chromeNotFound") : t("live.launched")),
+        onError: (e) => toast("danger", e.message),
+      },
+    );
+
+  const submit = () => {
+    const value = name.trim();
+    if (!value) return;
+    create.mutate(value, {
+      onSuccess: () => {
+        setName("");
+        toast("success", t("profiles.created"));
+      },
+      onError: (e) => toast("danger", e.message),
+    });
+  };
+
+  return (
+    <Card aria-labelledby="profiles-title">
+      <CardHeader id="profiles-title" title={t("profiles.title")} description={t("profiles.description")} />
+      <CardBody className="flex flex-col gap-4">
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <Input
+            aria-label={t("profiles.nameLabel")}
+            placeholder={t("profiles.namePlaceholder")}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={40}
+            className="max-w-xs"
+            data-testid="profile-name"
+          />
+          <Button type="submit" variant="primary" disabled={!name.trim() || create.isPending} data-testid="profile-create">
+            <Plus className="size-4" aria-hidden="true" />
+            {t("profiles.create")}
+          </Button>
+        </form>
+
+        {profiles.isPending ? (
+          <LoadingRows rows={2} />
+        ) : profiles.isError ? (
+          <ErrorState message={t("errors.bridgeUnreachable")} offline onRetry={() => void profiles.refetch()} />
+        ) : profiles.data.profiles.length === 0 ? (
+          <EmptyState title={t("profiles.empty")} />
+        ) : (
+          <>
+            {!profiles.data.chrome_found ? <p className="text-sm text-nx-danger">{t("live.chromeNotFound")}</p> : null}
+            <ul className="flex flex-col divide-y divide-nx-border" data-testid="profile-list">
+              {profiles.data.profiles.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center gap-3 py-3" data-testid="profile-row">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-medium">{p.is_default ? t("profiles.defaultName") : p.name}</p>
+                      <Badge tone={p.running ? "success" : "neutral"}>{p.running ? t("profiles.running") : t("profiles.stopped")}</Badge>
+                      {p.is_default ? <Badge tone="info">{t("profiles.default")}</Badge> : null}
+                    </div>
+                    <p className="text-xs text-nx-muted">
+                      {t("profiles.port")} <Ltr>{p.port}</Ltr> · {t("profiles.tabs", { count: p.tab_ids.length })}
+                      {p.tab_ids.length > 0 ? <> · {p.tab_ids.map(tabTitle).join("، ")}</> : null}
+                    </p>
+                    {p.guard.enabled && (p.guard.last_action || p.guard.last_alert) ? (
+                      <p className="mt-1 text-xs" data-testid="guard-status">
+                        {p.guard.last_alert ? <span className="text-nx-warning">{t(`profiles.guardAlert.${p.guard.last_alert}`, { defaultValue: p.guard.last_alert })}</span> : null}
+                        {p.guard.last_alert && p.guard.last_action ? " · " : null}
+                        {p.guard.last_action ? <span className="text-nx-muted">{t(`profiles.guardAction.${p.guard.last_action.split(":")[1] ?? ""}`, { defaultValue: p.guard.last_action })}</span> : null}
+                      </p>
+                    ) : null}
+                  </div>
+                  <label className="flex items-center gap-2 text-xs" title={t("profiles.guardHelp")}>
+                    <input
+                      type="checkbox"
+                      checked={p.guard.enabled}
+                      disabled={guard.isPending}
+                      data-testid="profile-guard"
+                      onChange={(e) =>
+                        guard.mutate(
+                          { id: p.id, enabled: e.target.checked, url: p.guard.url || GUARD_DEFAULT_URL },
+                          { onError: (err) => toast("danger", err.message) },
+                        )
+                      }
+                    />
+                    {t("profiles.guard")}
+                  </label>
+                  <Button size="sm" variant="primary" onClick={() => open(p.id, null)} disabled={launch.isPending}>
+                    <Rocket className="size-3.5" aria-hidden="true" />
+                    {p.running ? t("profiles.newWindow") : t("profiles.open")}
+                  </Button>
+                  <Button size="sm" onClick={() => open(p.id, TAMPERMONKEY_STORE_URL)} disabled={launch.isPending}>
+                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                    {t("profiles.installTampermonkey")}
+                  </Button>
+                  {!p.is_default ? (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t("profiles.rename")}
+                        onClick={() => {
+                          const next = window.prompt(t("profiles.renamePrompt"), p.name);
+                          if (next && next.trim() && next.trim() !== p.name) {
+                            rename.mutate({ id: p.id, name: next.trim() }, { onError: (e) => toast("danger", e.message) });
+                          }
+                        }}
+                      >
+                        <Pencil className="size-3.5" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        aria-label={t("profiles.remove")}
+                        onClick={() => {
+                          if (window.confirm(t("profiles.removeConfirm", { name: p.name }))) {
+                            remove.mutate(p.id, { onSuccess: () => toast("success", t("profiles.removed")), onError: (e) => toast("danger", e.message) });
+                          }
+                        }}
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-nx-muted">{t("profiles.howTo")}</p>
+          </>
+        )}
+      </CardBody>
+    </Card>
+  );
+}

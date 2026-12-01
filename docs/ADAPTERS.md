@@ -18,6 +18,7 @@ Shipped adapters: `integrations/userscript/adapters/*.yaml`. Your edits are stor
 | `selectors.input / send / reply_container` | required: message box, send button, assistant message |
 | `selectors.stop / generating / reply_exclude / user_message` | optional: stop button, "still writing" indicator, text to leave out of replies, user messages |
 | `selectors.keep_working / create_pr / pr_ready / pr_link / repo_selector / new_session / tool_call_limit / feedback_close / agent_marker` | agent-mode controls |
+| selector text filter | any selector may end with `>> text=/regex/flags`, for example `button, [role='button'] >> text=/^keep\s*working$/i`. Only elements whose visible text (spaces collapsed) matches are kept. Use it when a button has a label but no stable class or id |
 | `stop_rules` | selectors and phrases that mean "a person is needed" (CAPTCHA, verification, login wall, terms prompt). The script **stops** and waits; it never solves them |
 | `error_rules` | `session_expired`, `rate_limited`, `provider_error` selectors and phrases |
 | `completion` | `stable_ms`, `timeout_ms`, `start_timeout_ms`, `idle_ms`, `tool_limit_settle_ms` |

@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useLiveBrowser } from "@/features/live-browser/store/liveStore";
 import { bridgeKeys } from "./api/queries";
-import { AppEventSchema, type Tab } from "./api/schemas";
+import { AppEventSchema, BrowserProfilesSchema, type Tab } from "./api/schemas";
 import { applyEvent } from "./hooks/useBridgeEvents";
 import { isLoopbackUrl } from "./store/bridgeAuth";
 import { queueDelta, useStreams } from "./store/streams";
@@ -102,5 +102,17 @@ describe("request status ordering", () => {
     setStatus("r9", "t1", "completed", null);
     setStatus("r9", "t1", "running", null);
     expect(useStreams.getState().entries.r9?.status).toBe("completed");
+  });
+});
+
+describe("browser profiles", () => {
+  it("accepts the bridge answer and refuses one without a port", () => {
+    const good = {
+      chrome_found: true,
+      profiles: [{ id: "default", name: "Default", is_default: true, port: 9333, running: false, managed: false, page_count: 0, tab_ids: [], guard: { enabled: false, url: "" } }],
+    };
+    expect(BrowserProfilesSchema.parse(good).profiles[0]?.id).toBe("default");
+    const bad = { chrome_found: true, profiles: [{ ...good.profiles[0], port: undefined }] };
+    expect(BrowserProfilesSchema.safeParse(bad).success).toBe(false);
   });
 });

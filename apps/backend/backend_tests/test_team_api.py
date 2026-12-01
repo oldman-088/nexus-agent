@@ -32,7 +32,7 @@ async def test_team_crud_and_validation(env: Env) -> None:
     assert r.status_code == 201
     team = r.json()
     assert (
-        team["pattern"] == "parallel" and team["limits"]["max_workers"] == 4 and team["limits"]["max_concurrency"] == 3
+        team["pattern"] == "parallel" and team["limits"]["max_workers"] == 4 and team["limits"]["max_concurrency"] == 64
     )  # defaults fill the rest
     assert [m["role"] for m in team["members"]] == ["manager", "coder"] and team["members"][0]["capabilities"] == [
         "planning"

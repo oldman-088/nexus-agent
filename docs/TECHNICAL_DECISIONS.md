@@ -198,3 +198,8 @@ Format: context → options → decision → consequences. Decisions fixed by SP
 - Rate limit: in-memory sliding window per session token hash (or address); health is exempt.
 - Backup: SQLite online backup plus key, repositories and sandbox files; restore refuses a non-empty folder.
 - Compose uses **host networking** so the loopback-only rule holds inside containers; the sandbox is unavailable there on purpose (no Docker socket).
+
+## TD-046 Open parallelism, chosen by the manager (owner's request, 2026-12-01)
+- The low parallelism limits were raised to machine safety ceilings in `app/core/capacity.py`: 64 parallel mission workers (`NEXUS_MAX_PARALLEL`), 64 concurrent agent runs (`NEXUS_CHAT_WORKERS`), 16 sandboxes (`NEXUS_MAX_SANDBOXES`).
+- The manager may set `parallel` in its plan; the engine uses it, bounded by the team's limits and worker count. Without it every worker may be used.
+- Ceilings remain because the specification requires hard limits on autonomous loops (section 3.2). One request per browser tab, approvals and step/time limits are unchanged.

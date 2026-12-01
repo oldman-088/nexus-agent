@@ -8,7 +8,7 @@ import { Ltr } from "@/components/ui/Ltr";
 import { ErrorState } from "@/components/ui/States";
 import { toast } from "@/components/ui/Toast";
 import { bridgeHealth } from "@/features/bridge/api/client";
-import { useAdapters, useCreatePairingCode, useDiagnostics, useLaunchBrowser, useTabs } from "@/features/bridge/api/queries";
+import { useAdapters, useBrowserProfiles, useCreatePairingCode, useDiagnostics, useLaunchProfile, useTabs } from "@/features/bridge/api/queries";
 import { ApiError } from "@/features/backend/api/client";
 import { useCreateConnection } from "@/features/backend/api/queries";
 import { useBridgeAuth } from "@/features/bridge/store/bridgeAuth";
@@ -96,7 +96,9 @@ export function ProviderStep({ setReady }: StepProps) {
   const { t } = useTranslation();
   const adapters = useAdapters();
   const { adapterId, patch } = useWizard();
-  const launch = useLaunchBrowser();
+  const launch = useLaunchProfile();
+  const profiles = useBrowserProfiles();
+  const [profileId, setProfileId] = useState("default");
   const adapter = adapters.data?.find((a) => a.id === adapterId);
   useEffect(() => setReady(Boolean(adapter?.usable)), [adapter, setReady]);
   const origin = adapter?.origins[0];
@@ -123,9 +125,21 @@ export function ProviderStep({ setReady }: StepProps) {
               <ExternalLink className="size-4" aria-hidden="true" />
               {t("wizard.provider.openNormal")}
             </a>
+            {profiles.data && profiles.data.profiles.length > 1 ? (
+              <Select aria-label={t("profiles.choose")} value={profileId} onChange={(e) => setProfileId(e.target.value)} className="h-10 w-auto">
+                {profiles.data.profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.is_default ? t("profiles.defaultName") : p.name}
+                  </option>
+                ))}
+              </Select>
+            ) : null}
             <Button
               onClick={() =>
-                launch.mutate(origin, { onSuccess: (r) => toast(r.error ? "danger" : "info", r.error ? t("live.chromeNotFound") : t("live.launched")) })
+                launch.mutate(
+                  { id: profileId, url: origin },
+                  { onSuccess: (r) => toast(r.error ? "danger" : "info", r.error ? t("live.chromeNotFound") : t("live.launched")) },
+                )
               }
             >
               {t("live.openManaged")}

@@ -62,6 +62,13 @@ class BridgeClient:
     async def tab(self, tab_id: str) -> dict[str, Any]:
         return await self._json("GET", f"/v1/tabs/{tab_id}")
 
+    async def profiles(self) -> list[dict[str, Any]]:
+        """Browser profiles the bridge manages, each with the tabs (``tab_ids``) it holds right now."""
+        return list((await self._json("GET", "/v1/browser/profiles", wait_s=20.0)).get("profiles", []))
+
+    async def launch_profile(self, profile_id: str, url: str | None) -> dict[str, Any]:
+        return await self._json("POST", f"/v1/browser/profiles/{profile_id}/launch", {"url": url}, wait_s=20.0)
+
     async def adapter(self, adapter_id: str) -> dict[str, Any]:
         return await self._json("GET", f"/v1/adapters/{adapter_id}")
 

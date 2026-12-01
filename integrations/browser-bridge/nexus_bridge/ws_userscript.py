@@ -266,12 +266,15 @@ def _on_state(hub: Hub, tab: TabSession, msg: StateMsg) -> None:
         tab.agent_state = msg.agent_state
         tab.record(f"agent:{msg.agent_state.value}")
     if msg.condition == "ok":
-        # Only a human Resume clears a blocked state; "ok" just refreshes page info.
+        if tab.page_ok_since is None:
+            tab.page_ok_since = time.monotonic()
+        # Only a human Resume (or the profile guard, once the page itself has reported no check) clears a block.
         if tab.state == TabState.PROVIDER_UNAVAILABLE:
             hub.set_state(tab, hub.idle_state(tab))
         else:
             hub.publish_tab(tab)
         return
+    tab.page_ok_since = None
     state = CONDITION_STATES[msg.condition]
     if state == TabState.WAITING_FOR_USER:
         tab.agent_state = AgentPageState.NEEDS_HUMAN

@@ -16,7 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .adapters import AdapterError
 from .hub import Hub, HubError
-from .liveview import CdpError, CdpSession, LiveEnvelope, ManagedBrowser, SimpleIn, SwitchIn, apply_input
+from .liveview import CdpError, CdpSession, LiveEnvelope, SimpleIn, SwitchIn, apply_input
+from .profiles import BrowserPool, ProfileError
 from .protocol import AGENT_COMMANDS, BRIDGE_VERSION, MAX_PROMPT_CHARS, AttentionOut, CloseCode, RotateOut
 from .store import SavedConnection, TermsConfirmation
 from .userscript import build_userscript
@@ -62,6 +63,15 @@ class LaunchBody(_Body):
     url: str | None = Field(default=None, max_length=2000)
 
 
+class ProfileBody(_Body):
+    name: str = Field(min_length=1, max_length=40)
+
+
+class GuardBody(_Body):
+    enabled: bool
+    url: str = Field(default="", max_length=2000)
+
+
 def _http(exc: HubError) -> HTTPException:
     return HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message})
 
@@ -70,7 +80,7 @@ def _check_token(hub: Hub, token: str | None) -> bool:
     return bool(token) and hmac.compare_digest(str(token), hub.api_token)
 
 
-def build_router(hub: Hub, browser: ManagedBrowser) -> APIRouter:
+def build_router(hub: Hub, browser: BrowserPool) -> APIRouter:
     def auth(authorization: str | None = Header(default=None)) -> None:
         token = authorization[7:].strip() if authorization and authorization.startswith("Bearer ") else None
         if not _check_token(hub, token):
@@ -396,6 +406,65 @@ def build_router(hub: Hub, browser: ManagedBrowser) -> APIRouter:
                 raise HTTPException(status_code=422, detail={"code": "invalid_url", "message": "Only http(s) URLs."})
         return await browser.launch(body.url)
 
+    # ---------------------------------------------------------------- browser profiles (one Chrome per profile)
+    def _profile_http(exc: ProfileError) -> HTTPException:
+        return HTTPException(status_code=exc.status, detail={"code": exc.code, "message": exc.message})
+
+    @r.get("/browser/profiles")
+    async def list_profiles() -> dict[str, Any]:
+        origins = {t.origin for t in hub.tabs.values()} | hub.adapters.allowed_page_origins()
+        profiles = await browser.status(origins)
+        by_key: dict[str, str] = {}
+        for t in hub.tabs.values():
+            by_key[t.tab_key] = t.tab_id
+        for p in profiles:
+            keys = p.pop("tab_keys")
+            p["tab_ids"] = [by_key[k] for k in keys if k in by_key]
+        return {"profiles": profiles, "chrome_found": browser.default.find_chrome() is not None}
+
+    @r.post("/browser/profiles", status_code=201)
+    async def create_profile(body: ProfileBody) -> dict[str, Any]:
+        try:
+            rec = browser.create(body.name)
+        except ProfileError as exc:
+            raise _profile_http(exc) from exc
+        hub.publish("browser.profile.created", {"profile_id": rec.id})
+        return {"id": rec.id, "name": rec.name, "port": rec.port}
+
+    @r.put("/browser/profiles/{profile_id}")
+    async def rename_profile(profile_id: str, body: ProfileBody) -> dict[str, Any]:
+        try:
+            rec = browser.rename(profile_id, body.name)
+        except ProfileError as exc:
+            raise _profile_http(exc) from exc
+        return {"id": rec.id, "name": rec.name, "port": rec.port}
+
+    @r.delete("/browser/profiles/{profile_id}")
+    async def delete_profile(profile_id: str) -> dict[str, Any]:
+        try:
+            removed = browser.remove(profile_id)
+        except ProfileError as exc:
+            raise _profile_http(exc) from exc
+        hub.publish("browser.profile.removed", {"profile_id": profile_id})
+        return {"removed": removed}
+
+    @r.put("/browser/profiles/{profile_id}/guard")
+    async def set_profile_guard(profile_id: str, body: GuardBody) -> dict[str, Any]:
+        try:
+            cfg = browser.set_guard(profile_id, body.enabled, body.url)
+        except ProfileError as exc:
+            raise _profile_http(exc) from exc
+        return {"enabled": cfg.enabled, "url": cfg.url}
+
+    @r.post("/browser/profiles/{profile_id}/launch")
+    async def launch_profile(profile_id: str, body: LaunchBody) -> dict[str, Any]:
+        if body.url is not None and normalize_origin(body.url) is None:
+            raise HTTPException(status_code=422, detail={"code": "invalid_url", "message": "Only http(s) URLs."})
+        try:
+            return await browser.launch_profile(profile_id, body.url)
+        except ProfileError as exc:
+            raise _profile_http(exc) from exc
+
     return r
 
 
@@ -422,7 +491,7 @@ async def _app_ws_auth(hub: Hub, ws: WebSocket) -> bool:
     return True
 
 
-def register_routes(app: FastAPI, hub: Hub, browser: ManagedBrowser) -> None:
+def register_routes(app: FastAPI, hub: Hub, browser: BrowserPool) -> None:
     app.include_router(build_router(hub, browser))
 
     @app.get("/health")
@@ -473,7 +542,7 @@ def register_routes(app: FastAPI, hub: Hub, browser: ManagedBrowser) -> None:
         await _live_session(hub, browser, ws, tab_id)
 
 
-async def _live_session(hub: Hub, browser: ManagedBrowser, ws: WebSocket, tab_id: str) -> None:
+async def _live_session(hub: Hub, browser: BrowserPool, ws: WebSocket, tab_id: str) -> None:
     tab = hub.tabs.get(tab_id)
     if tab is None:
         await ws.send_text(json.dumps({"type": "unavailable", "reason": "tab_not_found"}))
@@ -493,7 +562,7 @@ async def _live_session(hub: Hub, browser: ManagedBrowser, ws: WebSocket, tab_id
 
 
 async def _stream_target(
-    hub: Hub, browser: ManagedBrowser, ws: WebSocket, target: dict[str, Any]
+    hub: Hub, browser: BrowserPool, ws: WebSocket, target: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Stream one target. Returns another target when the owner switches tabs, else None."""
     session = CdpSession(str(target["webSocketDebuggerUrl"]))

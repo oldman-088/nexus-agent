@@ -50,7 +50,7 @@ for (const lang of ["ar", "en"] as const) {
     // ---- 3. Create an agent that may use two tools; http_get always asks first.
     await app.goto(`http://127.0.0.1:4173/#/agents/new`);
     await app.getByTestId("agent-name").fill("Helper");
-    await app.getByTestId("agent-connection").selectOption({ index: 1 });
+    await app.getByTestId("choice-arena").click(); // the paired browser tab; picking the card selects its connection
     await app.getByTestId("tool-calculator").check();
     await app.getByTestId("tool-http_get").check();
     await app.getByTestId("allowed-hosts").fill("127.0.0.1:4500");

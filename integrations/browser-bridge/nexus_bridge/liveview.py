@@ -194,6 +194,63 @@ class ManagedBrowser:
         async with httpx.AsyncClient(timeout=3) as client:
             await client.get(f"{self.cdp_url}/json/activate/{target_id}")
 
+    async def tab_marker(self, target: dict[str, Any]) -> str | None:
+        """The ``data-nexus-tab`` marker the userscript sets on a page (the only thing read through CDP)."""
+        session = CdpSession(str(target["webSocketDebuggerUrl"]))
+        try:
+            await session.open()
+            result = await session.call(
+                "Runtime.evaluate",
+                {"expression": "document.documentElement.dataset.nexusTab || ''", "returnByValue": True},
+                wait_s=3,
+            )
+            value = result.get("result", {}).get("value")
+            return value if isinstance(value, str) and value else None
+        except (CdpError, OSError, TimeoutError, KeyError):
+            return None
+        finally:
+            await session.close()
+
+    async def inspect(self, target: dict[str, Any]) -> tuple[str | None, str | None]:
+        """The userscript's tab marker and whether the page is visible. Nothing else of the page is read."""
+        session = CdpSession(str(target["webSocketDebuggerUrl"]))
+        try:
+            await session.open()
+            result = await session.call(
+                "Runtime.evaluate",
+                {
+                    "expression": (
+                        "JSON.stringify([document.documentElement.dataset.nexusTab||'',document.visibilityState])"
+                    ),
+                    "returnByValue": True,
+                },
+                wait_s=3,
+            )
+            raw = result.get("result", {}).get("value")
+            marker, visibility = json.loads(raw) if isinstance(raw, str) else ("", "")
+            return (marker or None), (visibility or None)
+        except (CdpError, OSError, TimeoutError, ValueError, KeyError):
+            return None, None
+        finally:
+            await session.close()
+
+    async def reload(self, target: dict[str, Any]) -> None:
+        """Load the page again. This only re-runs the userscript; nothing is typed or sent to the site."""
+        session = CdpSession(str(target["webSocketDebuggerUrl"]))
+        try:
+            await session.open()
+            await session.call("Page.reload", {"ignoreCache": False}, wait_s=5)
+        finally:
+            await session.close()
+
+    def stop(self) -> bool:
+        """Close the browser this bridge started. A browser the owner started themselves is never touched."""
+        proc = self.process
+        if proc is None or proc.poll() is not None:
+            return False
+        proc.terminate()
+        return True
+
     async def find_target(self, origin: str, tab_key: str) -> dict[str, Any] | None:
         for target in await self.targets():
             url = str(target.get("url") or "")

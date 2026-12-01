@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from app.workforce import prompts as P
 
 from .conftest import Env
@@ -574,3 +575,26 @@ async def test_cancel_after_a_pause_and_resume_between_tasks(env: Env) -> None:
     assert (await env.api("POST", f"/missions/{m['id']}/cancel")).status_code == 200
     await wait_status(env, m["id"], "cancelled", wait_s=10)
     assert not env.c.workforce.is_live(m["id"])
+
+
+@pytest.mark.parametrize(("wanted", "together"), [(1, 1), (None, 2), (50, 2)])
+async def test_the_manager_chooses_how_many_run_in_parallel(env: Env, wanted: int | None, together: int) -> None:
+    def planner(prompt: str, _system: str) -> str | None:
+        if not prompt.startswith(P.PLANNER + "\n"):
+            return None
+        tasks = [{"id": f"t{i}", "title": f"Write part {i}", "role": "coder", "depends_on": []} for i in (1, 2)]
+        return json.dumps({"tasks": tasks} if wanted is None else {"parallel": wanted, "tasks": tasks})
+
+    use_func(env, planner, delay=15)
+    team = await make_team(env, coders=2)
+    mission = await new_mission(env, team["team"]["id"])
+    done = await drive(env, mission["id"])
+    assert done["mission"]["status"] == "completed", done["mission"]["error"]
+    running = peak = 0
+    for e in await events(env, mission["run_id"]):
+        if e["event_type"] == "task.started":
+            running += 1
+            peak = max(peak, running)
+        elif e["event_type"] in ("task.completed", "task.failed"):
+            running -= 1
+    assert peak == together

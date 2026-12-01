@@ -82,3 +82,25 @@ PR states: `open` (in review), `approved`, `changes_requested`, `merged`, `close
 
 ## Connections
 `kind: "custom"` with `config: {"engine": "demo", "delay_ms": 0..2000}` creates the scripted demo model (TD-035).
+
+
+---
+
+# Phase 4: workflows
+
+Permissions: `workflows:read` (viewer+), `workflows:write` (member+).
+
+| Method and path | What |
+|---|---|
+| `GET /workflows`, `POST /workflows` | list; create `{name, description?, definition?}` |
+| `GET /workflows/{id}` | workflow, draft, version list |
+| `PUT /workflows/{id}` | save draft `{name, description, definition, revision}`; `409 stale_draft` |
+| `DELETE /workflows/{id}` | soft delete |
+| `POST /workflows/validate` | `{definition, workflow_id?}` → `{issues:[{code,message,node_id,edge_id}]}` |
+| `POST /workflows/{id}/publish` | immutable version; `422 invalid_workflow` |
+| `GET /workflows/{id}/versions/{n}` | one version |
+| `GET /workflows/{id}/runs`, `POST /workflows/{id}/runs` | list; start `{input, version}` (`null` = saved draft); `423` while the emergency stop is engaged |
+| `GET /workflow-runs/{run_id}` | status, output, per-node state, definition |
+| `GET /workflow-templates` | built-in templates |
+
+Cancel, resume, events and approvals use the existing run and approval endpoints. A workflow approval has `tool = "workflow_approval"` (or the tool's name) and an empty `agent_id`.

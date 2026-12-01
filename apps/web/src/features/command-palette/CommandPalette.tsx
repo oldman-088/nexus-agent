@@ -46,6 +46,7 @@ export function CommandPalette() {
     { id: "go-bridge", label: t("palette.goBridge"), run: () => void navigate("/bridge") },
     { id: "go-prs", label: t("palette.goPrs"), run: () => void navigate("/pull-requests") },
     { id: "go-orgmap", label: t("palette.goOrgMap"), run: () => void navigate("/org-map") },
+    { id: "go-workflows", label: t("palette.goWorkflows"), run: () => void navigate("/workflows") },
     { id: "go-chat", label: t("palette.goChat"), run: () => void navigate("/chat") },
     { id: "go-runs", label: t("palette.goRuns"), run: () => void navigate("/runs") },
     { id: "go-approvals", label: t("palette.goApprovals"), run: () => void navigate("/approvals") },

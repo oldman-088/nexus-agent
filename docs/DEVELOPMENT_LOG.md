@@ -127,3 +127,29 @@ The first run on 2026-12-01 passed all tests but failed ruff lint, ruff format a
 - CI has not run on GitHub.
 
 **Next step:** Phase 4 — workflow engine and visual studio.
+
+## Session 5 — 2026-12-01 — Phase 4 (workflow engine and Studio)
+
+**Environment:** Linux 7.0.0-43, Python 3.12.3, Node 22.23.3, npm 10.9.9, uv 0.5.9, Docker 29.1.3, network available. Branch `phase4` (from `phase3`).
+
+**Delivered:** workflow schema and templates in `packages/contracts`, migration 0003, validation and immutable versions, LangGraph execution with SQLite/PostgreSQL checkpoints, 11 node types, approvals, restart recovery, cancel and emergency stop, API, and the Workflows list and Studio screens in ar/en/fa.
+
+**Verification (`bash scripts/check.sh`, 2026-12-01):** all 16 steps passed: ruff, mypy strict (86 files), pytest **243**, adapter schema, event types, workflow validators, ESLint, typecheck, vitest (web 29, desktop 5, userscript 38), builds, i18n parity (954 keys × ar/en/fa), migrations and checkpointer on SQLite and PostgreSQL 16, startup check, **38** Playwright tests. The Definition of Done is covered by `workflows.spec.ts` in English and Arabic: build in the Studio → publish → run → approval pause → backend restart → approve → completed → timeline shows each node. In the single-process desktop setup, backend restart and worker restart are the same restart.
+
+**Found by tests and fixed:** the minimap covered nodes; the export menu stretched across the toolbar; open screens learned late that a run was waiting for approval.
+
+**Data safety:** migration 0003 rebuilds `runs`; foreign keys are now off during migrations so approvals are not cascade-deleted (`test_migrations.py`).
+
+**Decisions:** TD-037…TD-039. **Reused code:** none. **Dependencies:** see "Added in Phase 4" in `DEPENDENCY_AUDIT.md`.
+
+**Not done / partial (honest list):**
+- Second set of node types (Loop, Memory, Knowledge Retrieval, Python, Shell, Browser, File): not started.
+- Agent nodes make one model turn and do not use the agent's tools. Tested with fake and demo models only; Agent and Team nodes have no browser test.
+- Cancelling a workflow does **not** cancel a mission its Team node already started (the emergency stop does stop missions).
+- The Approvals page shows no agent name for workflow approvals.
+- The Studio does not edit teams or agents on the canvas (spec 8.3-E "Team Builder").
+- `npm audit` reports one critical advisory in a development-only package (`cross-spawn`, via ESLint); not fixed.
+- The intermittent pytest hang noted in session 4 did not recur here and is still unexplained.
+- Earlier open items remain (real Tampermonkey, real Ollama/API, chat extras, `docker compose up`, CI never run on GitHub).
+
+**Next step:** Phase 5 — sandboxed execution and the Agent Workspace.

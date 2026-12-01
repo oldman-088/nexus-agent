@@ -114,8 +114,8 @@ export const RunStatus = z.enum(["queued", "running", "waiting_approval", "pause
 export type RunStatusT = z.infer<typeof RunStatus>;
 export const RunSchema = z.object({
   id: z.string(),
-  agent_id: z.string(),
-  agent_version_id: z.string(),
+  agent_id: z.string().nullable(),
+  agent_version_id: z.string().nullable(),
   conversation_id: z.string().nullable(),
   connection_id: z.string().nullable(),
   status: RunStatus,

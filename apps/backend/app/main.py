@@ -17,12 +17,20 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api import routes_agents, routes_auth, routes_chat, routes_connections, routes_system, routes_team
+from app.api import (
+    routes_agents,
+    routes_auth,
+    routes_chat,
+    routes_connections,
+    routes_system,
+    routes_team,
+    routes_workflows,
+)
 from app.connections.bridge_client import BridgeClient
 from app.connections.factory import ConnectionFactory
 from app.core.config import Settings
 from app.core.crypto import SecretBox
-from app.core.rbac import Forbidden
+from app.core.rbac import AuthContext, Forbidden
 from app.db import models
 from app.db.base import Database
 from app.db.migrate import upgrade_to_head
@@ -32,8 +40,11 @@ from app.runtimes.native import NativeReActRuntime, shutdown_tasks
 from app.services.approvals import ApprovalHub
 from app.services.auth import seed_rbac
 from app.services.errors import AppError
+from app.services.missions import MissionBody, create_mission
 from app.services.workers import WorkerPool
 from app.tools.gateway import ToolGateway
+from app.workflows.engine import WorkflowEngine, open_checkpointer
+from app.workflows.nodes import NodeServices
 from app.workforce.context import WorkforceDeps
 from app.workforce.engine import WorkforceEngine
 
@@ -53,6 +64,7 @@ class Container:
     runtime: NativeReActRuntime
     pool: WorkerPool
     workforce: WorkforceEngine
+    workflows: WorkflowEngine
     repos_dir: Path
     cancel_org_runs: Any
     cancel_agent_runs: Any
@@ -113,6 +125,22 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         WorkforceDeps(db=db, bus=bus, approvals=approvals, build_connection=build, repos_dir=repos_dir)
     )
 
+    async def start_mission(ctx: AuthContext, team_id: str, title: str, objective: str, auto: bool) -> str:
+        body = MissionBody(team_id=team_id, title=title, objective=objective, auto_approve_plan=auto)
+        async with db.session() as s:
+            return (await create_mission(s, ctx, body, engine, repos_dir)).id
+
+    workflows = WorkflowEngine(
+        NodeServices(
+            db=db,
+            gateway=gateway,
+            build_connection=build,
+            start_mission=start_mission,
+            step_timeout_s=settings.step_timeout_s,
+        ),
+        approvals,
+    )
+
     async def cancel_runs(org: str | None, agent: str | None) -> int:
         """Cancel live chat runs (emergency stop for an organization, or a stop for one agent)."""
         async with db.session() as s:
@@ -127,10 +155,10 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         return len(ids)
 
     async def cancel_org(org: str) -> int:
-        return await cancel_runs(org, None)
+        return await cancel_runs(org, None) + await workflows.cancel_org(org)
 
     async def cancel_agent(agent: str) -> int:
-        return await cancel_runs(None, agent)
+        return await cancel_runs(None, agent) + await workflows.cancel_agent(agent)
 
     return Container(
         settings,
@@ -144,6 +172,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         runtime,
         pool,
         engine,
+        workflows,
         repos_dir,
         cancel_org,
         cancel_agent,
@@ -168,21 +197,25 @@ def create_app(
         async with container.db.session() as s:
             await seed_rbac(s)  # new permissions reach existing installations too
             await s.commit()
-        if start_workers:
-            await container.pool.start()
-            await container.workforce.recover()
-        log.info("backend ready")
-        try:
-            yield
-        finally:
-            await container.workforce.shutdown()
-            tasks = shutdown_tasks(container.runtime)
-            for t in tasks:
-                with contextlib.suppress(BaseException):
-                    await t
-            await container.pool.stop()
-            await container.bridge.aclose()
-            await container.db.dispose()
+        async with open_checkpointer(settings.db_url) as checkpointer:
+            container.workflows.checkpointer = checkpointer
+            if start_workers:
+                await container.pool.start()
+                await container.workforce.recover()
+                await container.workflows.recover()
+            log.info("backend ready")
+            try:
+                yield
+            finally:
+                await container.workflows.shutdown()
+                await container.workforce.shutdown()
+                tasks = shutdown_tasks(container.runtime)
+                for t in tasks:
+                    with contextlib.suppress(BaseException):
+                        await t
+                await container.pool.stop()
+                await container.bridge.aclose()
+                await container.db.dispose()
 
     app = FastAPI(title="NEXUS backend", version="0.2.0", lifespan=lifespan)
     app.state.c = container
@@ -205,6 +238,14 @@ def create_app(
             content={"detail": {"code": "forbidden", "message": f"Missing permission: {exc.permission}"}},
         )
 
-    for module in (routes_auth, routes_agents, routes_connections, routes_chat, routes_system, routes_team):
+    for module in (
+        routes_auth,
+        routes_agents,
+        routes_connections,
+        routes_chat,
+        routes_system,
+        routes_team,
+        routes_workflows,
+    ):
         app.include_router(module.router, prefix="/api/v1")
     return app

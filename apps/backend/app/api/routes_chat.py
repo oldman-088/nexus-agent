@@ -7,12 +7,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.core.rbac import require
-from app.db.models import Approval, Run
+from app.db.models import Approval, Run, WorkflowRun
+from app.events.store import append_event
 from app.runtimes.base import UnsupportedOperation
 from app.services import approvals as approvals_svc
 from app.services import chat as chat_svc
 from app.services import runs as runs_svc
 from app.services.errors import AppError
+from app.services.missions import engaged as emergency_engaged
 
 from .deps import Ctx, Session
 
@@ -177,11 +179,12 @@ async def cancel(run_id: str, ctx: Ctx, session: Session, request: Request) -> d
     c = request.app.state.c
     run = await runs_svc.get_run(session, ctx, run_id)
     runs_svc.ensure_cancellable(run)
+    if await session.get(WorkflowRun, run_id) is not None:
+        await c.workflows.cancel(run_id)
+        return {"cancelling": True}
     live = run_id in c.runtime._tasks
     await c.runtime.cancel(run_id)
     if not live:  # paused/queued: nothing is executing, so record the cancellation here
-        from app.events.store import append_event
-
         run.status = "cancelled"
         import time as _t
 
@@ -204,6 +207,23 @@ async def resume(run_id: str, body: ResumeBody, ctx: Ctx, session: Session, requ
     require(ctx, "chat:use")
     c = request.app.state.c
     run = await runs_svc.get_run(session, ctx, run_id)
+    if await session.get(WorkflowRun, run.id) is not None:
+        if run.status != "paused":
+            raise AppError("cannot_resume", "Only a paused run can be resumed.", 409)
+        if await emergency_engaged(session, ctx.organization_id):
+            raise AppError("emergency_stop_engaged", "The emergency stop is engaged. Clear it first.", 423)
+        run.status = "queued"
+        await append_event(
+            session,
+            organization_id=ctx.organization_id,
+            event_type="run.resumed",
+            run_id=run.id,
+            source_runtime="langgraph",
+            payload={"resend": body.resend},
+        )
+        await session.commit()
+        c.workflows.kick(run.id)
+        return {"resuming": True}
     try:
         await c.runtime.resume(run.id, {"resend": body.resend})
     except UnsupportedOperation as exc:

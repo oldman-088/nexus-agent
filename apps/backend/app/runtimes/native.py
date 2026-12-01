@@ -101,7 +101,7 @@ class NativeReActRuntime:
         return RunCtx(
             run_id=run.id,
             organization_id=run.organization_id,
-            agent_id=run.agent_id,
+            agent_id=run.agent_id or "",  # only agent runs reach this runtime
             agent_name=agent.name if agent else "",
             spec=spec or {},
             conversation_id=run.conversation_id,

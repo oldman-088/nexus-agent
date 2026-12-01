@@ -164,3 +164,17 @@ Pinned exactly in `integrations/browser-bridge/pyproject.toml`; `uv.lock` is com
 - Git 2.43 (GPL-2.0) is an external program the backend runs with fixed arguments; it is **not** linked or bundled.
 - No new Python dependency in Phase 3. `npm audit`: 0 vulnerabilities. Python advisories are still **not** scanned (no `pip-audit`).
 
+
+## Added in Phase 4 (verified from installed packages, 2026-12-01)
+
+| Package | Version | License | Use |
+|---|---|---|---|
+| langgraph | 1.2.24 | MIT | workflow execution |
+| langgraph-checkpoint-sqlite | 3.1.3 | MIT | checkpoints (SQLite) |
+| langgraph-checkpoint-postgres | 3.2.1 | MIT | checkpoints (PostgreSQL) |
+| ajv (web) | 8.20.0 | MIT | precompiled node config validators |
+| yaml (web) | 2.9.1 | ISC | JSON/YAML view and import |
+
+- Transitive Python packages include langchain-core, langsmith, langgraph-sdk, orjson, ormsgpack, sqlite-vec, xxhash, zstandard (MIT/Apache-2.0/BSD) and **psycopg-pool (LGPL-3.0, unmodified package use, like psycopg)**.
+- LangSmith tracing is a library feature that is off unless its environment variables are set; NEXUS sets none. A user who sets them in the environment would send traces to LangSmith.
+- `npm audit` (2026-12-01): **1 critical advisory** in `cross-spawn` 7.0.6 (GHSA-ghv9-86vm-4v8m, Windows batch files), pulled in by ESLint, a development tool only. It was already in the lock file before this phase and is **not fixed** here. Python advisories are still not scanned.

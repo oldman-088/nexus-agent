@@ -102,3 +102,16 @@ The managed browser is started with `--remote-debugging-port` and `--remote-debu
 - A replan waits for running tasks to finish, and they may be waiting for the owner's merge approval.
 - Branches of closed PRs are kept in the mission repository (they are small and local).
 - Open-in-IDE links use the `vscode://` and `jetbrains://` URL schemes; they work only if the OS has registered a handler.
+
+---
+
+# Phase 4 additions: workflows
+
+| Rule | Where / test |
+|---|---|
+| Templates are plain substitution: nothing in a workflow is evaluated or executed | `definition.render`; `test_rendering_substitutes_and_never_evaluates` |
+| Tool and HTTP nodes go through the Tool Gateway (schema, allow-list, approval, audit) | `nodes.py`; `test_http_request_needs_approval_and_an_allowed_host` |
+| Sub-workflows, agents and teams are resolved inside the caller's organization only | `services/workflows.py` |
+| Cancel and the emergency stop end workflow runs and expire their approvals | `test_cancel_expires_the_approval_and_emergency_stop_blocks_new_runs` |
+
+Known limitations: the allowed hosts of an HTTP or Tool node are chosen by whoever edits the workflow (the call still needs an approval); a Team node with automatic plan approval still requires approval for every merge; node outputs are stored in checkpoints and node state without encryption, like other run data.

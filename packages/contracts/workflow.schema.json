@@ -1,0 +1,418 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "$comment": "Workflow definition (schema_version 1). 'x-node-types' holds the config schema and output branches of every node type; the Studio builds its forms from it and the backend validates with it.",
+ "type": "object",
+ "required": [
+  "schema_version",
+  "nodes",
+  "edges"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "schema_version": {
+   "const": 1
+  },
+  "nodes": {
+   "type": "array",
+   "maxItems": 100,
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "type",
+     "config"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,39}$"
+     },
+     "type": {
+      "enum": [
+       "start",
+       "end",
+       "agent",
+       "team",
+       "tool",
+       "http_request",
+       "condition",
+       "parallel",
+       "merge",
+       "human_approval",
+       "subworkflow"
+      ]
+     },
+     "label": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "config": {
+      "type": "object"
+     },
+     "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "x",
+       "y"
+      ],
+      "properties": {
+       "x": {
+        "type": "number"
+       },
+       "y": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   }
+  },
+  "edges": {
+   "type": "array",
+   "maxItems": 300,
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "source",
+     "target"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+     },
+     "source": {
+      "type": "string"
+     },
+     "target": {
+      "type": "string"
+     },
+     "branch": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "x-node-types": {
+  "start": {
+   "category": "flow",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "input_hint": {
+      "type": "string",
+      "title": "input_hint",
+      "maxLength": 300
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  "end": {
+   "category": "flow",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "output": {
+      "type": "string",
+      "title": "output",
+      "maxLength": 8000,
+      "default": "{{previous}}",
+      "x-widget": "template"
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  "agent": {
+   "category": "ai",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "agent_id": {
+      "type": "string",
+      "title": "agent_id",
+      "minLength": 1,
+      "x-widget": "agent"
+     },
+     "prompt": {
+      "type": "string",
+      "title": "prompt",
+      "maxLength": 8000,
+      "minLength": 1,
+      "default": "{{previous}}",
+      "x-widget": "template"
+     }
+    },
+    "required": [
+     "agent_id",
+     "prompt"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "team": {
+   "category": "ai",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "team_id": {
+      "type": "string",
+      "title": "team_id",
+      "minLength": 1,
+      "x-widget": "team"
+     },
+     "title": {
+      "type": "string",
+      "title": "title",
+      "minLength": 1,
+      "maxLength": 200
+     },
+     "objective": {
+      "type": "string",
+      "title": "objective",
+      "maxLength": 8000,
+      "minLength": 1,
+      "default": "{{previous}}",
+      "x-widget": "template"
+     },
+     "auto_approve_plan": {
+      "type": "boolean",
+      "title": "auto_approve_plan",
+      "default": false
+     }
+    },
+    "required": [
+     "team_id",
+     "title",
+     "objective"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "tool": {
+   "category": "action",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "tool": {
+      "type": "string",
+      "title": "tool",
+      "minLength": 1,
+      "x-widget": "tool"
+     },
+     "arguments": {
+      "type": "object",
+      "title": "arguments",
+      "x-widget": "json",
+      "default": {}
+     },
+     "allowed_hosts": {
+      "type": "array",
+      "title": "allowed_hosts",
+      "x-widget": "lines",
+      "items": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "maxItems": 20
+     },
+     "require_approval": {
+      "type": "boolean",
+      "title": "require_approval",
+      "default": false
+     }
+    },
+    "required": [
+     "tool",
+     "arguments"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "http_request": {
+   "category": "action",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string",
+      "title": "url",
+      "maxLength": 8000,
+      "minLength": 1,
+      "x-widget": "template"
+     },
+     "allowed_hosts": {
+      "type": "array",
+      "title": "allowed_hosts",
+      "x-widget": "lines",
+      "items": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200
+      },
+      "maxItems": 20,
+      "minItems": 1
+     }
+    },
+    "required": [
+     "url",
+     "allowed_hosts"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "condition": {
+   "category": "logic",
+   "branches": [
+    "true",
+    "false"
+   ],
+   "config": {
+    "type": "object",
+    "properties": {
+     "left": {
+      "type": "string",
+      "title": "left",
+      "maxLength": 8000,
+      "minLength": 1,
+      "default": "{{previous}}",
+      "x-widget": "template"
+     },
+     "operator": {
+      "type": "string",
+      "title": "operator",
+      "enum": [
+       "equals",
+       "not_equals",
+       "contains",
+       "not_contains",
+       "greater_than",
+       "less_than",
+       "is_empty",
+       "is_not_empty"
+      ],
+      "default": "contains"
+     },
+     "right": {
+      "type": "string",
+      "title": "right",
+      "maxLength": 8000,
+      "x-widget": "template"
+     }
+    },
+    "required": [
+     "left",
+     "operator"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "parallel": {
+   "category": "logic",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  "merge": {
+   "category": "logic",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "title": "mode",
+      "enum": [
+       "object",
+       "text"
+      ],
+      "default": "object"
+     }
+    },
+    "required": [
+     "mode"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "human_approval": {
+   "category": "human",
+   "branches": [
+    "approved",
+    "rejected"
+   ],
+   "config": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "message",
+      "maxLength": 8000,
+      "minLength": 1,
+      "default": "{{previous}}",
+      "x-widget": "template"
+     }
+    },
+    "required": [
+     "message"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "subworkflow": {
+   "category": "flow",
+   "branches": [],
+   "config": {
+    "type": "object",
+    "properties": {
+     "workflow_id": {
+      "type": "string",
+      "title": "workflow_id",
+      "minLength": 1,
+      "x-widget": "workflow"
+     },
+     "version": {
+      "type": "integer",
+      "title": "version",
+      "minimum": 1
+     },
+     "input": {
+      "type": "string",
+      "title": "input",
+      "maxLength": 8000,
+      "default": "{{previous}}",
+      "x-widget": "template"
+     }
+    },
+    "required": [
+     "workflow_id",
+     "version"
+    ],
+    "additionalProperties": false
+   }
+  }
+ }
+}

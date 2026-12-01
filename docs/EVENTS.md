@@ -26,3 +26,7 @@ A mission is a run: its events carry the mission run's `run_id`, the worker's `a
 **Extension beyond the specification's list:** `message.sent` (message bus) is announced so the Command Bridge and the agent flow can update live.
 Still not emitted (no feature yet): `agent.code`, `artifact.created`, `memory.updated`.
 
+
+## Workflow events (Phase 4, extensions to the spec list)
+
+`workflow.node.started`, `workflow.node.completed` (`branch`, `duration_ms`, `output_preview`), `workflow.node.failed` (`code`, `message`), `workflow.node.waiting` (`reason`: `approval` or `mission`), `workflow.node.skipped`. All carry `node_id`, `node_type`, `label` and `source_runtime = "langgraph"`. In `run.created`, `agent_version` is now optional and `workflow_id` / `workflow_version` were added.

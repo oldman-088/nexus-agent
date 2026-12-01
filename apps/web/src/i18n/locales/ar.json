@@ -19,7 +19,8 @@
     "missions": "المهام",
     "bridge": "جسر القيادة",
     "prs": "طلبات الدمج",
-    "orgmap": "خريطة المؤسسة"
+    "orgmap": "خريطة المؤسسة",
+    "workflows": "مسارات العمل"
   },
   "common": {
     "back": "رجوع",
@@ -121,7 +122,8 @@
     "goMissions": "اذهب إلى المهام",
     "goBridge": "افتح جسر القيادة",
     "goPrs": "اذهب إلى طلبات الدمج",
-    "goOrgMap": "اذهب إلى خريطة المؤسسة"
+    "goOrgMap": "اذهب إلى خريطة المؤسسة",
+    "goWorkflows": "الذهاب إلى مسارات العمل"
   },
   "connections": {
     "title": "الاتصالات",
@@ -669,8 +671,11 @@
       "tool": "الأدوات",
       "approval": "الموافقات",
       "provider": "المزوّد",
-      "errors": "المشكلات"
-    }
+      "errors": "المشكلات",
+      "node": "العقد"
+    },
+    "resume": "استئناف",
+    "workflowRun": "تشغيل مسار عمل"
   },
   "platform": {
     "title": "اتصالات النماذج",
@@ -997,5 +1002,167 @@
       "agent": "وكيل",
       "conn": "اتصال"
     }
+  },
+  "studio": {
+    "listTitle": "مسارات العمل",
+    "listSubtitle": "صمّم العملية كمخطط، جرّبها ثم انشرها.",
+    "new": "مسار عمل جديد",
+    "untitled": "مسار عمل بلا اسم",
+    "import": "استيراد ملف",
+    "importFailed": "هذا الملف ليس تعريف مسار عمل.",
+    "emptyTitle": "لا توجد مسارات عمل بعد",
+    "emptyHelp": "ابدأ من قالب أو أنشئ مسارًا فارغًا.",
+    "unpublished": "مسودة فقط",
+    "versionN": "الإصدار {{n}}",
+    "open": "فتح",
+    "deleteWorkflow": "حذف {{name}}",
+    "deleteConfirm": "حذف {{name}}؟ تبقى التشغيلات السابقة في السجل.",
+    "gallery": "القوالب",
+    "galleryHelp": "يتحول القالب إلى مسودة خاصة بك قابلة للتعديل.",
+    "useTemplate": "استخدم القالب",
+    "back": "كل مسارات العمل",
+    "title": "الاستوديو: {{name}}",
+    "notFound": "تعذر تحميل مسار العمل.",
+    "toolbar": "أدوات المحرر",
+    "name": "اسم مسار العمل",
+    "unsaved": "تغييرات غير محفوظة",
+    "allSaved": "محفوظ",
+    "leaveUnsaved": "المغادرة دون حفظ التغييرات؟",
+    "undo": "تراجع",
+    "redo": "إعادة",
+    "copy": "نسخ",
+    "paste": "لصق",
+    "duplicate": "تكرار",
+    "delete": "حذف",
+    "selectAll": "تحديد الكل",
+    "autoLayout": "ترتيب تلقائي",
+    "menu": "إجراءات اللوحة",
+    "code": "الشفرة",
+    "json": "JSON",
+    "yaml": "YAML",
+    "format": "التنسيق",
+    "codeLabel": "تعريف مسار العمل",
+    "export": "تصدير",
+    "restore": "استرجاع إصدار",
+    "saveDraft": "حفظ المسودة",
+    "savedToast": "حُفظت المسودة",
+    "publish": "نشر إصدار",
+    "publishedToast": "نُشر الإصدار {{n}}",
+    "palette": "المكونات",
+    "canvas": "لوحة مسار العمل",
+    "pickNode": "حدّد عقدة واحدة لضبطها.",
+    "problemList": "المشكلات",
+    "choose": "اختر…",
+    "badJson": "ليست JSON صالحة بعد.",
+    "templateHint": "{{braces}} يُدرج المُدخل أو ناتج عقدة سابقة.",
+    "lastOutput": "آخر ناتج",
+    "test": "تشغيل تجريبي",
+    "testInput": "مُدخل تجريبي",
+    "testTarget": "تشغيل",
+    "draft": "المسودة الحالية",
+    "runTest": "شغّل",
+    "openTimeline": "فتح السجل الزمني",
+    "resume": "استئناف",
+    "needsApproval": "بانتظار قرارك",
+    "approve": "موافقة",
+    "reject": "رفض",
+    "node": {
+      "start": "البداية",
+      "end": "النهاية",
+      "agent": "وكيل",
+      "team": "فريق",
+      "tool": "أداة",
+      "http_request": "طلب HTTP",
+      "condition": "شرط",
+      "parallel": "تفريع متوازٍ",
+      "merge": "دمج",
+      "human_approval": "موافقة بشرية",
+      "subworkflow": "مسار فرعي",
+      "sub_input": "مُدخل المسار الفرعي",
+      "sub_start": "بداية المسار الفرعي",
+      "sub_end": "نهاية المسار الفرعي",
+      "sub_output": "ناتج المسار الفرعي"
+    },
+    "category": {
+      "flow": "التدفق",
+      "ai": "الوكلاء",
+      "action": "الإجراءات",
+      "logic": "المنطق",
+      "human": "البشر"
+    },
+    "branch": {
+      "true": "صحيح",
+      "false": "خطأ",
+      "approved": "موافق",
+      "rejected": "مرفوض"
+    },
+    "status": {
+      "running": "قيد التنفيذ",
+      "waiting": "بانتظار",
+      "completed": "مكتملة",
+      "failed": "فشلت",
+      "skipped": "متجاوزة",
+      "cancelled": "ملغاة"
+    },
+    "enum": {
+      "equals": "يساوي",
+      "not_equals": "لا يساوي",
+      "contains": "يحتوي",
+      "not_contains": "لا يحتوي",
+      "greater_than": "أكبر من",
+      "less_than": "أصغر من",
+      "is_empty": "فارغ",
+      "is_not_empty": "غير فارغ",
+      "object": "كائن (حسب العقدة)",
+      "text": "نص"
+    },
+    "field": {
+      "label": "التسمية",
+      "input_hint": "تلميح المُدخل",
+      "output": "الناتج",
+      "agent_id": "الوكيل",
+      "prompt": "التعليمة",
+      "team_id": "الفريق",
+      "title": "عنوان المهمة",
+      "objective": "الهدف",
+      "auto_approve_plan": "الموافقة على الخطة تلقائيًا",
+      "tool": "الأداة",
+      "arguments": "المعاملات (JSON)",
+      "allowed_hosts": "المضيفون المسموحون (واحد في كل سطر)",
+      "require_approval": "طلب الموافقة دائمًا",
+      "url": "الرابط",
+      "left": "القيمة",
+      "operator": "المقارنة",
+      "right": "قارن بـ",
+      "mode": "طريقة الدمج",
+      "message": "رسالة للموافِق",
+      "workflow_id": "مسار العمل",
+      "version": "الإصدار المنشور",
+      "input": "المُدخل"
+    },
+    "template": {
+      "approval_gate": {
+        "name": "بوابة موافقة",
+        "description": "احسب ثم اسأل شخصًا قبل الإنهاء."
+      },
+      "parallel_merge": {
+        "name": "توازٍ ثم دمج",
+        "description": "شغّل أداتين في وقت واحد واجمع النتيجتين."
+      },
+      "condition_route": {
+        "name": "توجيه بشرط",
+        "description": "اسلك أحد مسارين بحسب المُدخل."
+      },
+      "agent_review": {
+        "name": "مسودة وكيل ومراجعة",
+        "description": "يكتب الوكيل ويوافق شخص. اختر الوكيل أولًا."
+      }
+    },
+    "problems_zero": "لا مشكلات",
+    "problems_one": "مشكلة واحدة",
+    "problems_two": "مشكلتان",
+    "problems_few": "{{count}} مشكلات",
+    "problems_many": "{{count}} مشكلة",
+    "problems_other": "{{count}} مشكلة"
   }
 }

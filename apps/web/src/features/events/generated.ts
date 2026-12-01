@@ -2,7 +2,7 @@
 import { z } from "zod";
 
 export const EVENT_PAYLOADS = {
-  "run.created": z.object({ input_chars: z.number().int(), conversation_id: z.string().nullable().optional(), agent_version: z.number().int(), connection_id: z.string().nullable().optional() }),
+  "run.created": z.object({ input_chars: z.number().int(), conversation_id: z.string().nullable().optional(), agent_version: z.number().int().nullable().optional(), connection_id: z.string().nullable().optional(), workflow_id: z.string().nullable().optional(), workflow_version: z.number().int().nullable().optional() }),
   "run.started": z.object({  }),
   "run.paused": z.object({ reason: z.string() }),
   "run.resumed": z.object({ resend: z.boolean() }),
@@ -46,6 +46,11 @@ export const EVENT_PAYLOADS = {
   "emergency_stop.engaged": z.object({ reason: z.string() }),
   "emergency_stop.cleared": z.object({  }),
   "message.sent": z.object({ message_id: z.string(), kind: z.string(), sender: z.string(), recipient: z.string().nullable().optional(), topic: z.string().nullable().optional(), mission_id: z.string().nullable().optional(), correlation_id: z.string() }),
+  "workflow.node.started": z.object({ node_id: z.string(), node_type: z.string(), label: z.string() }),
+  "workflow.node.completed": z.object({ node_id: z.string(), node_type: z.string(), label: z.string(), branch: z.string().nullable().optional(), duration_ms: z.number().int(), output_preview: z.string() }),
+  "workflow.node.failed": z.object({ node_id: z.string(), node_type: z.string(), label: z.string(), code: z.string(), message: z.string() }),
+  "workflow.node.waiting": z.object({ node_id: z.string(), node_type: z.string(), label: z.string(), approval_id: z.string().nullable().optional(), reason: z.string() }),
+  "workflow.node.skipped": z.object({ node_id: z.string(), node_type: z.string(), label: z.string() }),
 } as const;
 
 export type EventType = keyof typeof EVENT_PAYLOADS;

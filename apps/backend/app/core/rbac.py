@@ -21,10 +21,12 @@ PERMISSIONS = (
     "missions:read",
     "missions:write",
     "system:emergency_stop",
+    "workflows:read",
+    "workflows:write",
 )
 
-_VIEWER = {"agents:read", "connections:read", "runs:read", "missions:read"}
-_MEMBER = _VIEWER | {"agents:write", "chat:use", "runs:cancel", "approvals:decide", "missions:write"}
+_VIEWER = {"agents:read", "connections:read", "runs:read", "missions:read", "workflows:read"}
+_MEMBER = _VIEWER | {"agents:write", "chat:use", "runs:cancel", "approvals:decide", "missions:write", "workflows:write"}
 _ADMIN = _MEMBER | {"connections:write", "audit:read", "settings:write", "system:emergency_stop"}
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "viewer": frozenset(_VIEWER),

@@ -263,3 +263,8 @@ body {
   text-align: start;
   overflow: hidden;
 }
+
+.react-flow .nx-edge-invalid .react-flow__edge-path {
+  stroke: var(--nx-danger);
+  stroke-dasharray: 6 4;
+}

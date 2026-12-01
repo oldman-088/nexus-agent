@@ -1,6 +1,6 @@
 # NEXUS AGENT OS
 
-A local-first, multi-agent workspace. **Phase 3** (this repository state) adds software **teams**: a manager plans a mission as a task graph, workers build in parallel on their own git branches, a reviewer checks every pull request, and nothing is merged until you approve it, all watched live on the **Command Bridge**. **Phase 2** completed the MVP: you create an owner account, connect a model
+A local-first, multi-agent workspace. **Phase 4** adds **workflows**: build a process as a graph in the Studio, publish versions, and run it with approvals that survive restarts. **Phase 3** (this repository state) adds software **teams**: a manager plans a mission as a task graph, workers build in parallel on their own git branches, a reviewer checks every pull request, and nothing is merged until you approve it, all watched live on the **Command Bridge**. **Phase 2** completed the MVP: you create an owner account, connect a model
 (a browser tab you are signed in to, a local Ollama model, or an opt-in OpenAI-compatible API), create **versioned agents**, **chat with them with streaming**,
 let them use **safe tools behind your approval**, and see every run in a **timeline that survives a restart**. Underneath it is the Phase 1 Local Browser Bridge,
 userscript and live-browser takeover. Software teams, workflows, the sandbox and memory arrive in later phases (see `docs/IMPLEMENTATION_STATUS.md`).
@@ -66,6 +66,7 @@ translation parity check, event-type freshness, migrations on SQLite and Postgre
 |---|---|
 | `apps/backend/` | Python backend (FastAPI + SQLAlchemy + Alembic): auth, agents, connections, runtime, events |
 | `apps/backend/app/workforce/`, `software_team/` | Mission engine (plans, scheduling, retries, replans) and the NEXUS-owned git layer |
+| `apps/backend/app/workflows/`, `packages/contracts/` | Workflow engine (LangGraph) and the shared definition schema |
 | `integrations/browser-bridge/` | Python local bridge (FastAPI): pairing, sessions, per-tab queue, live view |
 | `integrations/userscript/` | TypeScript userscript + YAML adapters |
 | `integrations/mock-provider/` | Local fake provider site used by every test |

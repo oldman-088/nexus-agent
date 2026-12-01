@@ -19,7 +19,8 @@
     "missions": "Missions",
     "bridge": "Command Bridge",
     "prs": "Pull requests",
-    "orgmap": "Org map"
+    "orgmap": "Org map",
+    "workflows": "Workflows"
   },
   "common": {
     "back": "Back",
@@ -121,7 +122,8 @@
     "goMissions": "Go to Missions",
     "goBridge": "Open the Command Bridge",
     "goPrs": "Go to Pull requests",
-    "goOrgMap": "Go to the Org map"
+    "goOrgMap": "Go to the Org map",
+    "goWorkflows": "Go to Workflows"
   },
   "connections": {
     "title": "Connections",
@@ -657,8 +659,11 @@
       "tool": "Tools",
       "approval": "Approvals",
       "provider": "Provider",
-      "errors": "Problems"
-    }
+      "errors": "Problems",
+      "node": "Nodes"
+    },
+    "resume": "Resume",
+    "workflowRun": "Workflow run"
   },
   "platform": {
     "title": "Model connections",
@@ -985,5 +990,163 @@
       "agent": "Agent",
       "conn": "Connection"
     }
+  },
+  "studio": {
+    "listTitle": "Workflows",
+    "listSubtitle": "Design a process as a graph, test it, publish it.",
+    "new": "New workflow",
+    "untitled": "Untitled workflow",
+    "import": "Import file",
+    "importFailed": "That file is not a workflow definition.",
+    "emptyTitle": "No workflows yet",
+    "emptyHelp": "Start from a template or create an empty one.",
+    "unpublished": "Draft only",
+    "versionN": "Version {{n}}",
+    "open": "Open",
+    "deleteWorkflow": "Delete {{name}}",
+    "deleteConfirm": "Delete {{name}}? Past runs stay in the history.",
+    "gallery": "Templates",
+    "galleryHelp": "A template becomes your own editable draft.",
+    "useTemplate": "Use template",
+    "back": "All workflows",
+    "title": "Studio: {{name}}",
+    "notFound": "This workflow could not be loaded.",
+    "toolbar": "Editor tools",
+    "name": "Workflow name",
+    "unsaved": "Unsaved changes",
+    "allSaved": "Saved",
+    "leaveUnsaved": "Leave without saving your changes?",
+    "undo": "Undo",
+    "redo": "Redo",
+    "copy": "Copy",
+    "paste": "Paste",
+    "duplicate": "Duplicate",
+    "delete": "Delete",
+    "selectAll": "Select all",
+    "autoLayout": "Auto layout",
+    "menu": "Canvas actions",
+    "code": "Code",
+    "json": "JSON",
+    "yaml": "YAML",
+    "format": "Format",
+    "codeLabel": "Workflow definition",
+    "export": "Export",
+    "restore": "Restore version",
+    "saveDraft": "Save draft",
+    "savedToast": "Draft saved",
+    "publish": "Publish version",
+    "publishedToast": "Version {{n}} published",
+    "palette": "Components",
+    "canvas": "Workflow canvas",
+    "pickNode": "Select one node to configure it.",
+    "problemList": "Problems",
+    "choose": "Choose…",
+    "badJson": "Not valid JSON yet.",
+    "templateHint": "{{braces}} inserts the input or an earlier node.",
+    "lastOutput": "Last output",
+    "test": "Test run",
+    "testInput": "Sample input",
+    "testTarget": "Run",
+    "draft": "Current draft",
+    "runTest": "Run",
+    "openTimeline": "Open timeline",
+    "resume": "Resume",
+    "needsApproval": "Waiting for you",
+    "approve": "Approve",
+    "reject": "Reject",
+    "node": {
+      "start": "Start",
+      "end": "End",
+      "agent": "Agent",
+      "team": "Team",
+      "tool": "Tool",
+      "http_request": "HTTP request",
+      "condition": "Condition",
+      "parallel": "Parallel",
+      "merge": "Merge",
+      "human_approval": "Human approval",
+      "subworkflow": "Sub-workflow",
+      "sub_input": "Sub-workflow input",
+      "sub_start": "Sub-workflow start",
+      "sub_end": "Sub-workflow end",
+      "sub_output": "Sub-workflow result"
+    },
+    "category": {
+      "flow": "Flow",
+      "ai": "Agents",
+      "action": "Actions",
+      "logic": "Logic",
+      "human": "People"
+    },
+    "branch": {
+      "true": "true",
+      "false": "false",
+      "approved": "approved",
+      "rejected": "rejected"
+    },
+    "status": {
+      "running": "Running",
+      "waiting": "Waiting",
+      "completed": "Completed",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "cancelled": "Cancelled"
+    },
+    "enum": {
+      "equals": "equals",
+      "not_equals": "does not equal",
+      "contains": "contains",
+      "not_contains": "does not contain",
+      "greater_than": "greater than",
+      "less_than": "less than",
+      "is_empty": "is empty",
+      "is_not_empty": "is not empty",
+      "object": "Object (by node)",
+      "text": "Text"
+    },
+    "field": {
+      "label": "Label",
+      "input_hint": "Input hint",
+      "output": "Output",
+      "agent_id": "Agent",
+      "prompt": "Prompt",
+      "team_id": "Team",
+      "title": "Mission title",
+      "objective": "Objective",
+      "auto_approve_plan": "Approve the plan automatically",
+      "tool": "Tool",
+      "arguments": "Arguments (JSON)",
+      "allowed_hosts": "Allowed hosts (one per line)",
+      "require_approval": "Always ask for approval",
+      "url": "URL",
+      "left": "Value",
+      "operator": "Comparison",
+      "right": "Compare with",
+      "mode": "Combine as",
+      "message": "Message to the approver",
+      "workflow_id": "Workflow",
+      "version": "Published version",
+      "input": "Input"
+    },
+    "template": {
+      "approval_gate": {
+        "name": "Approval gate",
+        "description": "Calculate, then ask a person before finishing."
+      },
+      "parallel_merge": {
+        "name": "Parallel and merge",
+        "description": "Run two tools at the same time and join the results."
+      },
+      "condition_route": {
+        "name": "Condition routing",
+        "description": "Take one of two paths based on the input."
+      },
+      "agent_review": {
+        "name": "Agent draft and review",
+        "description": "An agent writes, a person approves. Choose the agent first."
+      }
+    },
+    "problems_one": "{{count}} problem",
+    "problems_other": "{{count}} problems"
   }
 }

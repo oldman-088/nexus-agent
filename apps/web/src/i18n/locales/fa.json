@@ -19,7 +19,8 @@
     "missions": "مأموریت‌ها",
     "bridge": "پل فرماندهی",
     "prs": "درخواست‌های ادغام",
-    "orgmap": "نقشه سازمان"
+    "orgmap": "نقشه سازمان",
+    "workflows": "گردش‌کارها"
   },
   "common": {
     "back": "بازگشت",
@@ -121,7 +122,8 @@
     "goMissions": "رفتن به مأموریت‌ها",
     "goBridge": "باز کردن پل فرماندهی",
     "goPrs": "رفتن به درخواست‌های ادغام",
-    "goOrgMap": "رفتن به نقشه سازمان"
+    "goOrgMap": "رفتن به نقشه سازمان",
+    "goWorkflows": "رفتن به گردش‌کارها"
   },
   "connections": {
     "title": "اتصال‌ها",
@@ -657,8 +659,11 @@
       "tool": "ابزارها",
       "approval": "تأییدها",
       "provider": "ارائه‌دهنده",
-      "errors": "مشکلات"
-    }
+      "errors": "مشکلات",
+      "node": "گره‌ها"
+    },
+    "resume": "ازسرگیری",
+    "workflowRun": "اجرای گردش‌کار"
   },
   "platform": {
     "title": "اتصال‌های مدل",
@@ -985,5 +990,163 @@
       "agent": "عامل",
       "conn": "اتصال"
     }
+  },
+  "studio": {
+    "listTitle": "گردش‌کارها",
+    "listSubtitle": "فرایند را به شکل نمودار طراحی، آزمایش و منتشر کنید.",
+    "new": "گردش‌کار تازه",
+    "untitled": "گردش‌کار بی‌نام",
+    "import": "درون‌ریزی پرونده",
+    "importFailed": "این پرونده تعریف گردش‌کار نیست.",
+    "emptyTitle": "هنوز گردش‌کاری نیست",
+    "emptyHelp": "از یک الگو شروع کنید یا گردش‌کار خالی بسازید.",
+    "unpublished": "فقط پیش‌نویس",
+    "versionN": "نسخهٔ {{n}}",
+    "open": "باز کردن",
+    "deleteWorkflow": "حذف {{name}}",
+    "deleteConfirm": "{{name}} حذف شود؟ اجراهای پیشین در تاریخچه می‌مانند.",
+    "gallery": "الگوها",
+    "galleryHelp": "هر الگو به پیش‌نویسی قابل ویرایش برای شما تبدیل می‌شود.",
+    "useTemplate": "استفاده از الگو",
+    "back": "همهٔ گردش‌کارها",
+    "title": "استودیو: {{name}}",
+    "notFound": "بارگذاری این گردش‌کار ممکن نشد.",
+    "toolbar": "ابزارهای ویرایشگر",
+    "name": "نام گردش‌کار",
+    "unsaved": "تغییرات ذخیره‌نشده",
+    "allSaved": "ذخیره شده",
+    "leaveUnsaved": "بدون ذخیرهٔ تغییرات خارج می‌شوید؟",
+    "undo": "واگرد",
+    "redo": "ازنو",
+    "copy": "رونوشت",
+    "paste": "چسباندن",
+    "duplicate": "تکثیر",
+    "delete": "حذف",
+    "selectAll": "انتخاب همه",
+    "autoLayout": "چیدمان خودکار",
+    "menu": "کنش‌های بوم",
+    "code": "کد",
+    "json": "JSON",
+    "yaml": "YAML",
+    "format": "قالب",
+    "codeLabel": "تعریف گردش‌کار",
+    "export": "برون‌ریزی",
+    "restore": "بازیابی نسخه",
+    "saveDraft": "ذخیرهٔ پیش‌نویس",
+    "savedToast": "پیش‌نویس ذخیره شد",
+    "publish": "انتشار نسخه",
+    "publishedToast": "نسخهٔ {{n}} منتشر شد",
+    "palette": "اجزا",
+    "canvas": "بوم گردش‌کار",
+    "pickNode": "برای پیکربندی، یک گره را انتخاب کنید.",
+    "problemList": "مشکلات",
+    "choose": "انتخاب کنید…",
+    "badJson": "هنوز JSON معتبر نیست.",
+    "templateHint": "{{braces}} ورودی یا خروجی گره پیشین را درج می‌کند.",
+    "lastOutput": "آخرین خروجی",
+    "test": "اجرای آزمایشی",
+    "testInput": "ورودی نمونه",
+    "testTarget": "اجرا",
+    "draft": "پیش‌نویس فعلی",
+    "runTest": "اجرا کن",
+    "openTimeline": "گشودن خط زمان",
+    "resume": "ازسرگیری",
+    "needsApproval": "در انتظار تصمیم شما",
+    "approve": "تأیید",
+    "reject": "رد",
+    "node": {
+      "start": "آغاز",
+      "end": "پایان",
+      "agent": "عامل",
+      "team": "تیم",
+      "tool": "ابزار",
+      "http_request": "درخواست HTTP",
+      "condition": "شرط",
+      "parallel": "موازی",
+      "merge": "ادغام",
+      "human_approval": "تأیید انسانی",
+      "subworkflow": "زیرگردش‌کار",
+      "sub_input": "ورودی زیرگردش‌کار",
+      "sub_start": "آغاز زیرگردش‌کار",
+      "sub_end": "پایان زیرگردش‌کار",
+      "sub_output": "نتیجهٔ زیرگردش‌کار"
+    },
+    "category": {
+      "flow": "جریان",
+      "ai": "عامل‌ها",
+      "action": "کنش‌ها",
+      "logic": "منطق",
+      "human": "انسان"
+    },
+    "branch": {
+      "true": "درست",
+      "false": "نادرست",
+      "approved": "تأییدشده",
+      "rejected": "ردشده"
+    },
+    "status": {
+      "running": "در حال اجرا",
+      "waiting": "در انتظار",
+      "completed": "کامل شد",
+      "failed": "ناموفق",
+      "skipped": "رد شد",
+      "cancelled": "لغو شد"
+    },
+    "enum": {
+      "equals": "برابر است",
+      "not_equals": "برابر نیست",
+      "contains": "دربر دارد",
+      "not_contains": "دربر ندارد",
+      "greater_than": "بزرگ‌تر از",
+      "less_than": "کوچک‌تر از",
+      "is_empty": "خالی است",
+      "is_not_empty": "خالی نیست",
+      "object": "شیء (به تفکیک گره)",
+      "text": "متن"
+    },
+    "field": {
+      "label": "برچسب",
+      "input_hint": "راهنمای ورودی",
+      "output": "خروجی",
+      "agent_id": "عامل",
+      "prompt": "دستور",
+      "team_id": "تیم",
+      "title": "عنوان مأموریت",
+      "objective": "هدف",
+      "auto_approve_plan": "تأیید خودکار برنامه",
+      "tool": "ابزار",
+      "arguments": "آرگومان‌ها (JSON)",
+      "allowed_hosts": "میزبان‌های مجاز (هر خط یکی)",
+      "require_approval": "همیشه تأیید بخواه",
+      "url": "نشانی",
+      "left": "مقدار",
+      "operator": "مقایسه",
+      "right": "مقایسه با",
+      "mode": "شیوهٔ ادغام",
+      "message": "پیام برای تأییدکننده",
+      "workflow_id": "گردش‌کار",
+      "version": "نسخهٔ منتشرشده",
+      "input": "ورودی"
+    },
+    "template": {
+      "approval_gate": {
+        "name": "دروازهٔ تأیید",
+        "description": "محاسبه کن و پیش از پایان از یک نفر بپرس."
+      },
+      "parallel_merge": {
+        "name": "موازی و ادغام",
+        "description": "دو ابزار را هم‌زمان اجرا و نتایج را یکی کن."
+      },
+      "condition_route": {
+        "name": "مسیریابی شرطی",
+        "description": "بر پایهٔ ورودی یکی از دو مسیر را برو."
+      },
+      "agent_review": {
+        "name": "پیش‌نویس عامل و بازبینی",
+        "description": "عامل می‌نویسد و انسان تأیید می‌کند. ابتدا عامل را انتخاب کنید."
+      }
+    },
+    "problems_one": "{{count}} مشکل",
+    "problems_other": "{{count}} مشکل"
   }
 }

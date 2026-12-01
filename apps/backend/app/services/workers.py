@@ -10,7 +10,7 @@ import time
 from sqlalchemy import select
 
 from app.db.base import Database
-from app.db.models import Run
+from app.db.models import Run, WorkflowRun
 from app.events.store import append_event
 from app.runtimes.base import RunSpec
 from app.runtimes.native import NativeReActRuntime
@@ -53,7 +53,14 @@ class WorkerPool:
         paused = 0
         async with self.db.session() as s:
             rows = (
-                (await s.execute(select(Run).where(Run.status.in_(("queued", "running", "waiting_approval")))))
+                (
+                    await s.execute(
+                        select(Run).where(
+                            Run.status.in_(("queued", "running", "waiting_approval")),
+                            Run.id.not_in(select(WorkflowRun.run_id)),  # the workflow engine recovers its own
+                        )
+                    )
+                )
                 .scalars()
                 .all()
             )

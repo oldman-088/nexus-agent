@@ -1,0 +1,366 @@
+[
+ {
+  "key": "approval_gate",
+  "definition": {
+   "schema_version": 1,
+   "nodes": [
+    {
+     "id": "start",
+     "type": "start",
+     "label": "",
+     "config": {},
+     "position": {
+      "x": 0,
+      "y": 0
+     }
+    },
+    {
+     "id": "calc",
+     "type": "tool",
+     "label": "",
+     "config": {
+      "tool": "calculator",
+      "arguments": {
+       "expression": "{{input}}"
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 110
+     }
+    },
+    {
+     "id": "review",
+     "type": "human_approval",
+     "label": "",
+     "config": {
+      "message": "Result: {{calc.result}}"
+     },
+     "position": {
+      "x": 0,
+      "y": 220
+     }
+    },
+    {
+     "id": "done",
+     "type": "end",
+     "label": "",
+     "config": {
+      "output": "Approved: {{calc.result}}"
+     },
+     "position": {
+      "x": -140,
+      "y": 340
+     }
+    },
+    {
+     "id": "stopped",
+     "type": "end",
+     "label": "",
+     "config": {
+      "output": "Rejected"
+     },
+     "position": {
+      "x": 140,
+      "y": 340
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "start-calc",
+     "source": "start",
+     "target": "calc",
+     "branch": null
+    },
+    {
+     "id": "calc-review",
+     "source": "calc",
+     "target": "review",
+     "branch": null
+    },
+    {
+     "id": "review-done-approved",
+     "source": "review",
+     "target": "done",
+     "branch": "approved"
+    },
+    {
+     "id": "review-stopped-rejected",
+     "source": "review",
+     "target": "stopped",
+     "branch": "rejected"
+    }
+   ]
+  }
+ },
+ {
+  "key": "parallel_merge",
+  "definition": {
+   "schema_version": 1,
+   "nodes": [
+    {
+     "id": "start",
+     "type": "start",
+     "label": "",
+     "config": {},
+     "position": {
+      "x": 0,
+      "y": 0
+     }
+    },
+    {
+     "id": "fan",
+     "type": "parallel",
+     "label": "",
+     "config": {},
+     "position": {
+      "x": 0,
+      "y": 110
+     }
+    },
+    {
+     "id": "now",
+     "type": "tool",
+     "label": "",
+     "config": {
+      "tool": "current_time",
+      "arguments": {}
+     },
+     "position": {
+      "x": -140,
+      "y": 220
+     }
+    },
+    {
+     "id": "calc",
+     "type": "tool",
+     "label": "",
+     "config": {
+      "tool": "calculator",
+      "arguments": {
+       "expression": "{{input}}"
+      }
+     },
+     "position": {
+      "x": 140,
+      "y": 220
+     }
+    },
+    {
+     "id": "join",
+     "type": "merge",
+     "label": "",
+     "config": {
+      "mode": "object"
+     },
+     "position": {
+      "x": 0,
+      "y": 330
+     }
+    },
+    {
+     "id": "done",
+     "type": "end",
+     "label": "",
+     "config": {
+      "output": "{{join}}"
+     },
+     "position": {
+      "x": 0,
+      "y": 440
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "start-fan",
+     "source": "start",
+     "target": "fan",
+     "branch": null
+    },
+    {
+     "id": "fan-now",
+     "source": "fan",
+     "target": "now",
+     "branch": null
+    },
+    {
+     "id": "fan-calc",
+     "source": "fan",
+     "target": "calc",
+     "branch": null
+    },
+    {
+     "id": "now-join",
+     "source": "now",
+     "target": "join",
+     "branch": null
+    },
+    {
+     "id": "calc-join",
+     "source": "calc",
+     "target": "join",
+     "branch": null
+    },
+    {
+     "id": "join-done",
+     "source": "join",
+     "target": "done",
+     "branch": null
+    }
+   ]
+  }
+ },
+ {
+  "key": "condition_route",
+  "definition": {
+   "schema_version": 1,
+   "nodes": [
+    {
+     "id": "start",
+     "type": "start",
+     "label": "",
+     "config": {},
+     "position": {
+      "x": 0,
+      "y": 0
+     }
+    },
+    {
+     "id": "check",
+     "type": "condition",
+     "label": "",
+     "config": {
+      "left": "{{input}}",
+      "operator": "contains",
+      "right": "urgent"
+     },
+     "position": {
+      "x": 0,
+      "y": 110
+     }
+    },
+    {
+     "id": "high",
+     "type": "end",
+     "label": "",
+     "config": {
+      "output": "Priority: high"
+     },
+     "position": {
+      "x": -140,
+      "y": 230
+     }
+    },
+    {
+     "id": "normal",
+     "type": "end",
+     "label": "",
+     "config": {
+      "output": "Priority: normal"
+     },
+     "position": {
+      "x": 140,
+      "y": 230
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "start-check",
+     "source": "start",
+     "target": "check",
+     "branch": null
+    },
+    {
+     "id": "check-high-true",
+     "source": "check",
+     "target": "high",
+     "branch": "true"
+    },
+    {
+     "id": "check-normal-false",
+     "source": "check",
+     "target": "normal",
+     "branch": "false"
+    }
+   ]
+  }
+ },
+ {
+  "key": "agent_review",
+  "definition": {
+   "schema_version": 1,
+   "nodes": [
+    {
+     "id": "start",
+     "type": "start",
+     "label": "",
+     "config": {},
+     "position": {
+      "x": 0,
+      "y": 0
+     }
+    },
+    {
+     "id": "draft",
+     "type": "agent",
+     "label": "",
+     "config": {
+      "agent_id": "",
+      "prompt": "Write a short answer to: {{input}}"
+     },
+     "position": {
+      "x": 0,
+      "y": 110
+     }
+    },
+    {
+     "id": "review",
+     "type": "human_approval",
+     "label": "",
+     "config": {
+      "message": "{{draft}}"
+     },
+     "position": {
+      "x": 0,
+      "y": 220
+     }
+    },
+    {
+     "id": "done",
+     "type": "end",
+     "label": "",
+     "config": {
+      "output": "{{draft}}"
+     },
+     "position": {
+      "x": 0,
+      "y": 330
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "start-draft",
+     "source": "start",
+     "target": "draft",
+     "branch": null
+    },
+    {
+     "id": "draft-review",
+     "source": "draft",
+     "target": "review",
+     "branch": null
+    },
+    {
+     "id": "review-done-approved",
+     "source": "review",
+     "target": "done",
+     "branch": "approved"
+    }
+   ]
+  }
+ }
+]

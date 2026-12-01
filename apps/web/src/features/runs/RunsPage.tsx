@@ -18,7 +18,7 @@ export function RunsPage() {
   const [status, setStatus] = useState("");
   const agents = useAgents();
   const runs = useRuns(agent || null, status || null);
-  const nameOf = (id: string): string => agents.data?.find((a) => a.id === id)?.name ?? id;
+  const nameOf = (id: string | null): string => (id ? (agents.data?.find((a) => a.id === id)?.name ?? id) : t("runs.workflowRun"));
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -59,7 +59,7 @@ export function RunsPage() {
               {runs.data.map((r) => (
                 <tr key={r.id} className="border-t border-nx-border">
                   <td className="max-w-80 p-3">
-                    <Link to={`/runs/${r.id}`} className="block truncate text-nx-accent hover:underline" dir="auto">{r.input}</Link>
+                    <Link to={`/runs/${r.id}`} className="block truncate text-nx-accent hover:underline" dir="auto">{r.input || r.id}</Link>
                     <Ltr className="text-nx-muted">{r.id}</Ltr>
                   </td>
                   <td className="p-3">{nameOf(r.agent_id)}</td>

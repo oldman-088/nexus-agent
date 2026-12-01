@@ -45,6 +45,12 @@ export function applyBackendEvent(qc: QueryClient, ev: EventWire): void {
     invalidateMission(qc);
     return;
   }
+  if (ev.source_runtime === "langgraph") {
+    for (const k of [["workflow-run"], ["approvals"], ["runs"]]) void qc.invalidateQueries({ queryKey: k });
+    if (runId) void qc.invalidateQueries({ queryKey: keys.run(runId) });
+    void qc.invalidateQueries({ queryKey: keys.dashboard });
+    return;
+  }
   if (ev.source_runtime === "software_team" || type === "message.sent") {
     invalidateMission(qc);
     if (type === "run.completed" || type === "run.failed" || type === "run.cancelled") useLiveStreams.getState().clearRun(runId ?? "");

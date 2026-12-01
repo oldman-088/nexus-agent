@@ -12,16 +12,24 @@
           "nullable": true
         },
         "agent_version": {
-          "type": "integer"
+          "type": "integer",
+          "nullable": true
         },
         "connection_id": {
           "type": "string",
           "nullable": true
+        },
+        "workflow_id": {
+          "type": "string",
+          "nullable": true
+        },
+        "workflow_version": {
+          "type": "integer",
+          "nullable": true
         }
       },
       "required": [
-        "input_chars",
-        "agent_version"
+        "input_chars"
       ]
     },
     "run.started": {
@@ -746,6 +754,124 @@
         "kind",
         "sender",
         "correlation_id"
+      ]
+    },
+    "workflow.node.started": {
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "node_type": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "node_type",
+        "label"
+      ]
+    },
+    "workflow.node.completed": {
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "node_type": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string",
+          "nullable": true
+        },
+        "duration_ms": {
+          "type": "integer"
+        },
+        "output_preview": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "node_type",
+        "label",
+        "duration_ms",
+        "output_preview"
+      ]
+    },
+    "workflow.node.failed": {
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "node_type": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "node_type",
+        "label",
+        "code",
+        "message"
+      ]
+    },
+    "workflow.node.waiting": {
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "node_type": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "approval_id": {
+          "type": "string",
+          "nullable": true
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "node_type",
+        "label",
+        "reason"
+      ]
+    },
+    "workflow.node.skipped": {
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "node_type": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "node_type",
+        "label"
       ]
     }
   }

@@ -11,8 +11,10 @@ class RunCreatedPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     input_chars: int
     conversation_id: str | None = None
-    agent_version: int
+    agent_version: int | None = None
     connection_id: str | None = None
+    workflow_id: str | None = None
+    workflow_version: int | None = None
 
 
 class RunStartedPayload(BaseModel):
@@ -308,6 +310,48 @@ class MessageSentPayload(BaseModel):
     correlation_id: str
 
 
+class WorkflowNodeStartedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node_id: str
+    node_type: str
+    label: str
+
+
+class WorkflowNodeCompletedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node_id: str
+    node_type: str
+    label: str
+    branch: str | None = None
+    duration_ms: int
+    output_preview: str
+
+
+class WorkflowNodeFailedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node_id: str
+    node_type: str
+    label: str
+    code: str
+    message: str
+
+
+class WorkflowNodeWaitingPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node_id: str
+    node_type: str
+    label: str
+    approval_id: str | None = None
+    reason: str
+
+
+class WorkflowNodeSkippedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    node_id: str
+    node_type: str
+    label: str
+
+
 PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "run.created": RunCreatedPayload,
     "run.started": RunStartedPayload,
@@ -353,6 +397,11 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "emergency_stop.engaged": EmergencyStopEngagedPayload,
     "emergency_stop.cleared": EmergencyStopClearedPayload,
     "message.sent": MessageSentPayload,
+    "workflow.node.started": WorkflowNodeStartedPayload,
+    "workflow.node.completed": WorkflowNodeCompletedPayload,
+    "workflow.node.failed": WorkflowNodeFailedPayload,
+    "workflow.node.waiting": WorkflowNodeWaitingPayload,
+    "workflow.node.skipped": WorkflowNodeSkippedPayload,
 }
 
 EVENT_TYPES = tuple(PAYLOAD_MODELS)

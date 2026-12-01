@@ -12,7 +12,7 @@ import { useRun, useRunAction, useRunEvents } from "../backend/api/queries";
 import type { EventWire } from "../backend/api/schemas";
 import { RUN_TONE } from "./RunsPage";
 
-const GROUPS = ["all", "run", "tool", "approval", "provider", "errors"] as const;
+const GROUPS = ["all", "run", "node", "tool", "approval", "provider", "errors"] as const;
 type Group = (typeof GROUPS)[number];
 
 function inGroup(e: EventWire, g: Group): boolean {
@@ -20,6 +20,7 @@ function inGroup(e: EventWire, g: Group): boolean {
   if (g === "all") return true;
   if (g === "errors") return t.endsWith(".failed") || t === "run.paused";
   if (g === "run") return t.startsWith("run.") || t.startsWith("agent.") || t === "checkpoint.created";
+  if (g === "node") return t.startsWith("workflow.node.");
   if (g === "tool") return t.startsWith("tool.");
   if (g === "approval") return t.startsWith("approval.");
   return t.startsWith("provider.") || t.startsWith("browser.") || t.startsWith("connection.");
@@ -46,10 +47,13 @@ export function RunDetailPage() {
       <header className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
           <Link to="/runs" className="text-sm text-nx-accent hover:underline">{t("runs.back")}</Link>
-          <h1 className="mt-1 truncate text-xl font-semibold" dir="auto">{r.input}</h1>
+          <h1 className="mt-1 truncate text-xl font-semibold" dir="auto">{r.agent_id ? r.input : r.input || t("runs.workflowRun")}</h1>
           <p className="text-xs text-nx-muted"><Ltr>{r.id}</Ltr> · {formatDateTime(r.created_at)}</p>
         </div>
         <Badge tone={RUN_TONE[r.status]}>{t(`runStatus.${r.status}`)}</Badge>
+        {r.status === "paused" && !r.agent_id ? (
+          <Button variant="primary" size="sm" onClick={() => act.mutate({ id: r.id, action: "resume", resend: true })}>{t("runs.resume")}</Button>
+        ) : null}
         {["queued", "running", "waiting_approval", "paused"].includes(r.status) ? (
           <Button variant="danger" size="sm" onClick={() => act.mutate({ id: r.id, action: "cancel" })}>{t("chat.cancel")}</Button>
         ) : null}
@@ -76,6 +80,7 @@ export function RunDetailPage() {
                       className={cn("flex w-full flex-wrap items-center gap-3 rounded-nx-sm px-2 py-1.5 text-start text-sm hover:bg-nx-surface-2", selected === e.event_id && "bg-nx-surface-3")}>
                       <span className="w-8 text-xs text-nx-muted">{e.sequence}</span>
                       <Ltr>{e.event_type}</Ltr>
+                      {typeof e.payload.node_id === "string" ? <Badge><Ltr>{e.payload.node_id}</Ltr></Badge> : null}
                       <span className="ms-auto text-xs text-nx-muted"><Ltr mono={false}>{e.timestamp.slice(11, 19)}</Ltr></span>
                     </button>
                   </li>

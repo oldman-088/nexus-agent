@@ -155,3 +155,18 @@ Format: context → options → decision → consequences. Decisions fixed by SP
 - `@xyflow/react` for canvases and `@dagrejs/dagre` for layout (TD-011), top-to-bottom so the layout reads the same in RTL and LTR; canvases are LTR islands; colours come from tokens through xyflow's CSS variables. The two graph screens are lazy-loaded. PNG export uses `html-to-image`; **PDF export is not implemented**.
 - The Command Bridge uses a self-hosted display face (Orbitron, OFL) for that screen only, SVG robots whose state is also written as text, animation only when motion is allowed and the page is visible, and a station list on narrow screens.
 
+
+## TD-037 Workflow graphs on LangGraph (Phase 4)
+- A definition is a **DAG**. Every node runs exactly once after all its predecessors; a node whose incoming connections are all inactive is **skipped** and passes that on. Conditions and approvals therefore need no LangGraph conditional edges and a join after a branch cannot deadlock. Loops would need a different model and are not built.
+- Sub-workflows are **inlined** at run start (pinned published versions, at most 3 levels), so one checkpoint history and one timeline cover the whole run.
+- Checkpoints: `AsyncSqliteSaver` / `AsyncPostgresSaver` on the platform database; LangGraph creates its own tables with `setup()` (outside Alembic). The `runs` and `events` tables stay authoritative for what the owner sees.
+- An approval is a database row plus `interrupt()`. A waiting run survives a restart. A run executing during a restart is paused; resume re-executes only unfinished nodes. A model prompt keeps its idempotency key across a crash; after an uncertain delivery the run pauses and a resume (the owner's confirmation) uses a new key.
+- A node executing during a crash is executed again on resume. For tool nodes this repeats an HTTP GET or a calculation (the built-in tools have no side effects); side-effecting tools will need their own idempotency.
+
+## TD-038 Workflow runs are platform runs
+- `runs.agent_id` and `agent_version_id` became nullable; `workflow_runs` holds the immutable definition snapshot, the expanded graph, pinned agent versions and per-node state. Events use `source_runtime = "langgraph"` and the new `workflow.node.*` types.
+- **Migrations run with SQLite foreign keys off**: rebuilding `runs` with enforcement on would cascade-delete approvals. `test_migrations.py` checks that rows survive upgrade and downgrade. Downgrading removes workflow runs.
+- The Agent node makes one model turn with the agent's pinned instructions; it does not run the agent's tool loop. Tools are explicit Tool nodes behind the Tool Gateway.
+
+## TD-039 Studio forms
+- Node config schemas live in `workflow.schema.json` (`x-node-types`); forms are generated from them. Ajv validators are **precompiled** (`scripts/gen-workflow-validators.mjs`) because the desktop CSP forbids `eval`. Graph-level and data-dependent checks come from the server (`/workflows/validate`).

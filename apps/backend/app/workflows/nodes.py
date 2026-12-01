@@ -1,0 +1,314 @@
+"""What each node type does. Executors receive rendered template values and return ``(output, branch)``."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from langgraph.types import interrupt
+from sqlalchemy import select
+
+from app.connections.base import ChatMessage, ConnectionFailure, GenerationRequest, ModelConnection
+from app.core.ids import new_id
+from app.core.rbac import AuthContext, Forbidden
+from app.db.base import Database
+from app.db.models import Agent, AgentVersion, Approval, Mission, OrganizationMember, ProviderConnection
+from app.services.audit import audit
+from app.services.errors import AppError
+from app.tools.gateway import PreparedCall, ToolGateway
+from app.tools.registry import ToolError
+
+from .definition import render, render_deep
+
+APPROVAL_TOOL = "workflow_approval"
+MISSION_DONE = ("completed", "failed", "cancelled")
+
+BuildConnection = Callable[[Any, ProviderConnection], Awaitable[ModelConnection]]
+# (auth, team_id, title, objective, auto_approve_plan) -> mission id
+StartMission = Callable[[AuthContext, str, str, str, bool], Awaitable[str]]
+
+
+class NodeError(Exception):
+    def __init__(self, code: str, message: str, *, uncertain: bool = False) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.uncertain = uncertain  # a prompt may have been delivered: never retried without the owner
+
+
+@dataclass
+class NodeServices:
+    db: Database
+    gateway: ToolGateway
+    build_connection: BuildConnection
+    start_mission: StartMission
+    step_timeout_s: float = 180.0
+    poll_s: float = 0.5
+
+
+class NodeContext:
+    """One node of one run. ``record`` is the node's persisted scratch state, so re-executing it is safe."""
+
+    def __init__(
+        self,
+        services: NodeServices,
+        *,
+        run_id: str,
+        organization_id: str,
+        user_id: str | None,
+        agent_versions: dict[str, str],
+        node: dict[str, Any],
+        record: dict[str, Any],
+        save: Callable[..., Awaitable[None]],
+        track_agent: Callable[[str], None],
+    ) -> None:
+        self.s = services
+        self.run_id, self.org, self.user_id = run_id, organization_id, user_id
+        self.agent_versions = agent_versions
+        self.node, self.record, self.save = node, record, save
+        self.track_agent = track_agent
+
+    # ------------------------------------------------------------------ approval
+    async def approval(self, tool: str, payload: dict[str, Any]) -> bool:
+        """Create the approval once, then stop the graph here until a person decided."""
+        approval_id = self.record.get("approval_id")
+        if approval_id is None:
+            approval_id = new_id("apr")
+            await self.save(
+                status="waiting",
+                approval_id=approval_id,
+                events=[
+                    (
+                        "approval.requested",
+                        {"approval_id": approval_id, "call_id": self.node["id"], "tool": tool, "input": payload},
+                    ),
+                    ("workflow.node.waiting", {"approval_id": approval_id, "reason": "approval"}),
+                ],
+                extra=lambda s: s.add(
+                    Approval(
+                        id=approval_id,
+                        organization_id=self.org,
+                        run_id=self.run_id,
+                        agent_id="",
+                        tool_name=tool,
+                        tool_input=payload,
+                    )
+                ),
+            )
+        # Raises on the first pass; returns once the engine resumed this node after a decision.
+        interrupt({"approval_id": approval_id})
+        async with self.s.db.session() as s:
+            row = await s.get(Approval, approval_id)
+        if row is None or row.status not in ("approved", "rejected"):
+            raise NodeError("approval_unavailable", "The approval was not decided.")
+        return row.status == "approved"
+
+    # ------------------------------------------------------------------ tools
+    async def tool(self, name: str, arguments: Any, hosts: list[str], force_approval: bool) -> dict[str, Any]:
+        try:
+            call: PreparedCall = self.s.gateway.prepare(
+                allowed=[name],
+                tool_config={name: {"allowed_hosts": hosts}},
+                approval_tools=[name] if force_approval else [],
+                name=name,
+                arguments=arguments,
+            )
+        except ToolError as exc:
+            raise NodeError(exc.code, exc.message) from exc
+        if call.requires_approval and not await self.approval(name, call.input):
+            raise NodeError("approval_rejected", "The owner rejected this tool call.")
+        call_id = self.node["id"]
+        await self.save(
+            status="running",
+            events=[("tool.execution.started", {"call_id": call_id, "tool": name, "input": call.input})],
+        )
+        started = time.monotonic()
+
+        def ms() -> int:
+            return int((time.monotonic() - started) * 1000)
+
+        async def record_audit(outcome: str) -> None:
+            async with self.s.db.session() as s:
+                await audit(
+                    s,
+                    self.org,
+                    "tool.execute",
+                    user_id=self.user_id,
+                    target_type="tool",
+                    target_id=name,
+                    details={"run_id": self.run_id, "node_id": call_id, "outcome": outcome},
+                )
+                await s.commit()
+
+        try:
+            async with asyncio.timeout(self.s.step_timeout_s):
+                output = await self.s.gateway.execute(call)
+        except (ToolError, TimeoutError) as exc:
+            code = exc.code if isinstance(exc, ToolError) else "timeout"
+            message = exc.message if isinstance(exc, ToolError) else "The tool took too long."
+            await self.save(
+                events=[
+                    (
+                        "tool.execution.failed",
+                        {"call_id": call_id, "tool": name, "code": code, "message": message, "duration_ms": ms()},
+                    )
+                ]
+            )
+            await record_audit(code)
+            raise NodeError(code, message) from exc
+        await self.save(
+            events=[
+                ("tool.execution.completed", {"call_id": call_id, "tool": name, "output": output, "duration_ms": ms()})
+            ]
+        )
+        await record_audit("ok")
+        return output
+
+    # ------------------------------------------------------------------ agent
+    async def agent(self, agent_id: str, prompt: str) -> str:
+        """One model turn with the agent's pinned version. Tools are separate nodes."""
+        async with self.s.db.session() as s:
+            agent = await s.get(Agent, agent_id)
+            if agent is None or agent.organization_id != self.org or agent.deleted_at is not None:
+                raise NodeError("agent_missing", "That agent no longer exists.")
+            if not agent.enabled:
+                raise NodeError("agent_disabled", f"{agent.name} is disabled.")
+            version = await s.get(AgentVersion, self.agent_versions.get(agent_id, ""))
+            if version is None:
+                raise NodeError("agent_version_missing", "The agent version of this run was not found.")
+            spec = version.spec
+            row = await s.get(ProviderConnection, spec.get("connection_id") or "")
+            if row is None or row.organization_id != self.org or not row.enabled:
+                raise NodeError("no_connection", f"{agent.name} has no usable connection.")
+            try:
+                conn = await self.s.build_connection(s, row)
+            except ConnectionFailure as exc:
+                raise NodeError(exc.code, exc.message) from exc
+        self.track_agent(agent_id)
+        system = "\n".join(
+            x
+            for x in (f"You are {spec.get('name')}. {spec.get('role', '')}", spec.get("goal"), spec.get("instructions"))
+            if x
+        )
+        settings = spec.get("model_settings") or {}
+        attempt = int(self.record.get("attempt", 0))
+        request = GenerationRequest(
+            messages=[ChatMessage(role="system", content=system), ChatMessage(role="user", content=prompt)],
+            timeout_s=self.s.step_timeout_s,
+            max_tokens=settings.get("max_tokens"),
+            model=settings.get("model"),
+            # the same key after a crash lets the bridge recognise a prompt it already delivered
+            idempotency_key=f"{self.run_id}:{self.node['id']}:{attempt}",
+        )
+        try:
+            async with asyncio.timeout(self.s.step_timeout_s):
+                result = await conn.generate(request)
+        except TimeoutError as exc:
+            raise NodeError("timeout", "The model took too long.") from exc
+        except ConnectionFailure as exc:
+            if exc.uncertain:
+                await self.save(attempt=attempt + 1)  # only an explicit resume by the owner sends again
+            raise NodeError(exc.code, exc.message, uncertain=exc.uncertain) from exc
+        return result.content
+
+    # ------------------------------------------------------------------ team
+    async def team(self, config: dict[str, Any], objective: str) -> dict[str, Any]:
+        """Start a mission (once) and wait for it. Plan and merge approvals happen on the mission itself."""
+        mission_id = self.record.get("mission_id")
+        if mission_id is None:
+            async with self.s.db.session() as s:
+                role = (
+                    await s.execute(
+                        select(OrganizationMember.role).where(
+                            OrganizationMember.organization_id == self.org, OrganizationMember.user_id == self.user_id
+                        )
+                    )
+                ).scalar_one_or_none()
+            if role is None:
+                raise NodeError("forbidden", "The person who started this run is no longer a member.")
+            ctx = AuthContext(self.user_id or "", self.org, role, "")
+            try:
+                mission_id = await self.s.start_mission(
+                    ctx, config["team_id"], config["title"], objective, bool(config.get("auto_approve_plan", False))
+                )
+            except AppError as exc:
+                raise NodeError(exc.code, exc.message) from exc
+            except Forbidden as exc:
+                raise NodeError("forbidden", f"Missing permission: {exc.permission}") from exc
+            await self.save(
+                status="waiting",
+                mission_id=mission_id,
+                events=[("workflow.node.waiting", {"approval_id": None, "reason": "mission"})],
+            )
+        while True:
+            async with self.s.db.session() as s:
+                mission = await s.get(Mission, mission_id)
+            if mission is None:
+                raise NodeError("mission_missing", "The mission no longer exists.")
+            if mission.status in MISSION_DONE:
+                break
+            await asyncio.sleep(self.s.poll_s)
+        if mission.status != "completed":
+            raise NodeError("mission_" + mission.status, f"The mission ended as {mission.status}.")
+        return {"mission_id": mission.id, "status": mission.status, "summary": mission.summary or ""}
+
+
+def _compare(left: str, operator: str, right: str) -> bool:
+    if operator in ("greater_than", "less_than"):
+        try:
+            a, b = float(left), float(right)
+        except ValueError as exc:
+            raise NodeError("not_a_number", "This comparison needs two numbers.") from exc
+        return a > b if operator == "greater_than" else a < b
+    checks: dict[str, bool] = {
+        "equals": left == right,
+        "not_equals": left != right,
+        "contains": right in left,
+        "not_contains": right not in left,
+        "is_empty": not left.strip(),
+        "is_not_empty": bool(left.strip()),
+    }
+    return checks[operator]
+
+
+async def execute_node(ctx: NodeContext, values: dict[str, Any]) -> tuple[Any, str | None]:
+    node = ctx.node
+    kind, cfg = node["type"], node["config"]
+    previous = values["previous"]
+    if kind == "start":
+        return values["input"], None
+    if kind in ("parallel", "sub_start", "sub_output"):
+        return previous, None
+    if kind == "sub_input":
+        return render(cfg.get("input", "{{previous}}"), values), None
+    if kind in ("end", "sub_end"):
+        return render(cfg.get("output", "{{previous}}"), values), None
+    if kind == "merge":
+        items = previous if isinstance(previous, dict) else {"input": previous}
+        if cfg.get("mode") == "text":
+            return "\n\n".join(
+                v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for v in items.values()
+            ), None
+        return items, None
+    if kind == "condition":
+        result = _compare(render(cfg["left"], values), cfg["operator"], render(cfg.get("right", ""), values))
+        return result, "true" if result else "false"
+    if kind == "human_approval":
+        message = render(cfg["message"], values)[:4000]
+        approved = await ctx.approval(APPROVAL_TOOL, {"node_id": node["id"], "message": message})
+        return {"approved": approved, "message": message}, "approved" if approved else "rejected"
+    if kind == "tool":
+        args = render_deep(cfg["arguments"], values)
+        return await ctx.tool(cfg["tool"], args, cfg.get("allowed_hosts", []), bool(cfg.get("require_approval"))), None
+    if kind == "http_request":
+        url = render(cfg["url"], values)
+        return await ctx.tool("http_get", {"url": url}, cfg["allowed_hosts"], False), None
+    if kind == "agent":
+        return await ctx.agent(cfg["agent_id"], render(cfg["prompt"], values)), None
+    if kind == "team":
+        return await ctx.team(cfg, render(cfg["objective"], values)), None
+    raise NodeError("unknown_node", f"Unknown node type: {kind}")

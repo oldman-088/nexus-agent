@@ -29,7 +29,11 @@
 | Command Bridge | Partial | `apps/web/src/features/bridge-room/` | vitest `stations.test.ts` + e2e + axe ar/en | "Open live browser" only links to Connections; "Replace" links to the task board; "Open workspace" is a `vscode://` link; usage shows "not reported" |
 | Missions, task graph, kanban, PR list and diffs, org map | Complete | `apps/web/src/features/{missions,prs,orgmap}/` | e2e: mission flow ar/en, mission controls + axe | |
 | Live Agent Flow graph | Partial | `apps/web/src/features/flow/` | e2e + axe | PNG export only; **PDF export not implemented** |
-| Workflows + Studio | Not started | — | — | Phase 4 |
+| Workflow definitions, validation, immutable versions | Complete | `packages/contracts/workflow.schema.json`, `apps/backend/app/{workflows,services/workflows.py}` | `test_workflows.py` | |
+| LangGraph execution: checkpoints in the platform database, approvals, restart, cancel, emergency stop | Complete | `apps/backend/app/workflows/` | `test_workflows.py`, e2e `workflows.spec.ts`, checkpointer check on SQLite and PostgreSQL | A run that was executing during a restart is paused until the owner resumes it |
+| Node types, first set (Start, End, Agent, Team, Tool, Condition, Parallel, Merge, Human Approval, Sub-workflow, HTTP Request) | Partial | `app/workflows/nodes.py` | `test_workflows.py` | All 11 exist. An Agent node is **one model turn without tools** (use Tool nodes). Agent and Team nodes are not covered by a browser test. Cancelling a workflow does not cancel a mission started by a Team node |
+| Node types, second set (Loop, Memory, Knowledge Retrieval, Python, Shell, Browser, File) | Not started | — | — | Memory/Knowledge need Phase 6; Python, Shell, Browser, File need the Phase 5 sandbox; Loop is deferred (graphs are acyclic). Not shown in the UI |
+| Studio: canvas, palette, schema-generated forms, undo/redo, copy/paste, multi-select, context menus, minimap, auto-layout, pinned errors, JSON/YAML view, import/export, publish, templates, test run with highlighting | Complete | `apps/web/src/features/workflows/` | vitest `model.test.ts`, e2e `workflows.spec.ts`, `pages4-a11y.spec.ts` | The Team Builder part of spec 8.3-E (editing agents/teams on the canvas) is not built |
 | Sandbox + Agent Workspace | Not started | — | — | Phase 5 (Docker is available) |
 | Memory, knowledge, MCP, schedules, observability | Not started | — | — | Phase 6 |
 | Optional adapters, hardening, packaging | Not started | — | — | Phase 7 |

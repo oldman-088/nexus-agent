@@ -1,4 +1,4 @@
-import { Activity, Bot, Cable, CheckCheck, Command, GitPullRequest, LayoutDashboard, Languages, LogOut, MessageSquare, Moon, Network, Rocket, Settings, Sun, Users, Workflow } from "lucide-react";
+import { Activity, Bot, Cable, CheckCheck, Command, GitPullRequest, LayoutDashboard, Languages, LogOut, MessageSquare, Moon, Network, Rocket, Settings, Sun, Users, Waypoints, Workflow } from "lucide-react";
 import { NavLink, Outlet } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/Button";
@@ -22,6 +22,7 @@ const NAV = [
   { to: "/missions", key: "nav.missions", icon: Rocket },
   { to: "/bridge", key: "nav.bridge", icon: Workflow },
   { to: "/pull-requests", key: "nav.prs", icon: GitPullRequest },
+  { to: "/workflows", key: "nav.workflows", icon: Waypoints },
   { to: "/chat", key: "nav.chat", icon: MessageSquare },
   { to: "/runs", key: "nav.runs", icon: Activity },
   { to: "/approvals", key: "nav.approvals", icon: CheckCheck, badge: true },

@@ -28,6 +28,7 @@ step "adapters: schema"         uv run python scripts/validate-adapters.py
 step "events: generated types up to date" uv run python scripts/gen-event-types.py --check
 
 # ---------------------------------------------------------------- Node (web, desktop, userscript)
+step "workflows: generated validators up to date" node scripts/gen-workflow-validators.mjs --check
 step "node: eslint (incl. RTL + colour rules)" npx eslint .
 step "node: typecheck"          npm run typecheck --silent
 step "node: unit tests"         npm run test --silent
@@ -39,7 +40,8 @@ step "i18n: ar/en/fa parity"    node scripts/check-i18n.mjs
 migrate_cycle() {
   ( cd apps/backend && NEXUS_DATABASE_URL="$1" uv run alembic upgrade head \
       && NEXUS_DATABASE_URL="$1" uv run alembic downgrade -1 \
-      && NEXUS_DATABASE_URL="$1" uv run alembic upgrade head )
+      && NEXUS_DATABASE_URL="$1" uv run alembic upgrade head ) \
+    && uv run python scripts/check-checkpointer.py "$1"
 }
 migrations_sqlite() {
   local d; d="$(mktemp -d)"

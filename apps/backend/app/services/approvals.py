@@ -67,9 +67,12 @@ async def decide(
         raise ApprovalError("not_found", "Approval not found.", 404)
     if row.status != "pending":
         raise ApprovalError("already_decided", "This approval was already decided.")
-    from app.db.models import Mission
+    from app.db.models import Mission, WorkflowRun
 
     is_mission = (await session.execute(select(Mission.id).where(Mission.run_id == row.run_id))).first() is not None
+    source = "software_team" if is_mission else "native"
+    if await session.get(WorkflowRun, row.run_id) is not None:
+        source = "langgraph"
     row.status = "approved" if approve else "rejected"
     row.decided_by = ctx.user_id
     row.decided_at = time.time()
@@ -81,7 +84,7 @@ async def decide(
         agent_id=row.agent_id,
         event_type="approval.approved" if approve else "approval.rejected",
         payload={"approval_id": row.id, "tool": row.tool_name, "reason": row.reason},
-        source_runtime="software_team" if is_mission else "native",
+        source_runtime=source,
     )
     await audit(
         session,

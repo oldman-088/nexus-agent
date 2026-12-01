@@ -16,6 +16,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from .api import register_routes
 from .config import Settings
 from .guard import ProfileGuard
+from .http_transport import build_http_router
 from .hub import Hub
 from .liveview import ManagedBrowser
 from .profiles import BrowserPool
@@ -41,11 +42,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         task = asyncio.create_task(guard.run()) if guard.interval_s > 0 else None
         label_task = asyncio.create_task(label_loop())
+        reaper_task = asyncio.create_task(reaper_factory())
         try:
             yield
         finally:
             label_task.cancel()
-            for t in (task, label_task):
+            for t in (task, label_task, reaper_task):
                 if t is not None:
                     t.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
@@ -62,6 +64,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
     )
     register_routes(app, hub, browser)
+    http_router = build_http_router(hub)
+    app.include_router(http_router)
+    reaper_factory = http_router.reaper  # type: ignore[attr-defined]
     app.state.hub = hub
     app.state.browser = browser
     app.state.guard = guard

@@ -51,7 +51,12 @@ error_rules:
   session_expired:
     phrases: [session expired, your session has expired]
   rate_limited:
-    phrases: [too many requests, rate limit]
+    # The red warning triangle that replaces the send button when the account used its daily limit.
+    # Read from the live page of a limited account: aria-label "Daily usage limit reached", data-severity "blocked".
+    selectors:
+      - "button[aria-label*='usage limit' i]"
+      - "button[data-severity='blocked']"
+    phrases: [too many requests, rate limit, daily limit, usage limit, limit reached]
 completion:
   stable_ms: 2000
   timeout_ms: 600000

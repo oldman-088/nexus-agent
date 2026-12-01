@@ -3,9 +3,118 @@ import { healthUrl, isLoopbackBridge } from "../security/origin";
 import type { InboundMessage, OutboundMessage } from "../types";
 import { logger } from "./logger";
 
+interface GmResponse {
+  status: number;
+  responseText: string;
+}
 declare const GM_xmlhttpRequest:
-  | ((details: { method: string; url: string; timeout?: number; onload?: () => void; onerror?: () => void; ontimeout?: () => void }) => void)
+  | ((details: {
+      method: string;
+      url: string;
+      timeout?: number;
+      headers?: Record<string, string>;
+      data?: string;
+      onload?: (r: GmResponse) => void;
+      onerror?: () => void;
+      ontimeout?: () => void;
+    }) => void)
   | undefined;
+
+/** The part of a WebSocket the client uses. */
+interface Socket {
+  readyState: number;
+  onopen: (() => void) | null;
+  onmessage: ((ev: { data: string }) => void) | null;
+  onclose: ((ev: { code: number }) => void) | null;
+  send(data: string): void;
+  close(): void;
+}
+const OPEN = 1;
+
+/**
+ * The same protocol over the userscript manager's GM_xmlhttpRequest (open / send / long poll). Providers whose page
+ * CSP forbids a WebSocket to 127.0.0.1 only allow this path; the bridge runs it through the same handler.
+ */
+export class HttpSocket implements Socket {
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: ((ev: { code: number }) => void) | null = null;
+  private sid: string | null = null;
+  private chain: Promise<void> = Promise.resolve();
+  private readonly base: string;
+
+  constructor(wsUrl: string) {
+    const parsed = new URL(wsUrl);
+    this.base = `http://${parsed.host}/v1/userscript/http`;
+    void this.start();
+  }
+
+  private request(method: "GET" | "POST", path: string, body: string | undefined, timeout: number): Promise<GmResponse> {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest !== "function") {
+        reject(new Error("no GM_xmlhttpRequest"));
+        return;
+      }
+      GM_xmlhttpRequest({
+        method,
+        url: this.base + path,
+        timeout,
+        data: body,
+        headers: { "X-Nexus-Origin": location.origin, "Content-Type": "text/plain" },
+        onload: (r) => resolve(r),
+        onerror: () => reject(new Error("network")),
+        ontimeout: () => reject(new Error("timeout")),
+      });
+    });
+  }
+
+  private finish(code: number): void {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.onclose?.({ code });
+  }
+
+  private async start(): Promise<void> {
+    try {
+      const r = await this.request("POST", "/open", "", 5000);
+      if (r.status !== 200) throw new Error(`open ${r.status}`);
+      this.sid = (JSON.parse(r.responseText) as { sid: string }).sid;
+      this.readyState = OPEN;
+      this.onopen?.();
+      await this.pollLoop();
+    } catch {
+      this.finish(1006);
+    }
+  }
+
+  private async pollLoop(): Promise<void> {
+    while (this.readyState === OPEN && this.sid) {
+      const r = await this.request("GET", `/${this.sid}/poll`, undefined, 40_000);
+      if (r.status !== 200) {
+        this.finish(1006);
+        return;
+      }
+      const out = JSON.parse(r.responseText) as { messages: string[]; closed: { code: number } | null };
+      for (const data of out.messages) this.onmessage?.({ data });
+      if (out.closed) {
+        this.finish(out.closed.code);
+        return;
+      }
+    }
+  }
+
+  send(data: string): void {
+    if (this.readyState !== OPEN || !this.sid) return;
+    const sid = this.sid;
+    this.chain = this.chain.then(() => this.request("POST", `/${sid}/send`, data, 10_000).then(() => undefined)).catch(() => undefined);
+  }
+
+  close(): void {
+    if (this.sid && this.readyState === OPEN) void this.request("POST", `/${this.sid}/close`, "", 3000).catch(() => undefined);
+    this.finish(1000);
+  }
+}
 
 /** Close codes (docs/PROTOCOL.md). */
 export const CLOSE = {
@@ -32,7 +141,7 @@ export function backoffDelay(attempt: number, base = 1000, max = 30_000): number
 
 /** WebSocket client with exponential backoff and a heartbeat that renews the short-lived session token. */
 export class BridgeClient {
-  private ws: WebSocket | null = null;
+  private ws: Socket | null = null;
   private attempt = 0;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -79,7 +188,7 @@ export class BridgeClient {
   }
 
   private open(): void {
-    const ws = new WebSocket(this.url);
+    const ws: Socket = typeof GM_xmlhttpRequest === "function" ? new HttpSocket(this.url) : (new WebSocket(this.url) as unknown as Socket);
     this.ws = ws;
     this.welcomed = false;
     ws.onopen = () => this.events.onOpen();
@@ -134,11 +243,11 @@ export class BridgeClient {
   }
 
   send(msg: OutboundMessage): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+    if (this.ws && this.ws.readyState === OPEN) this.ws.send(JSON.stringify(msg));
   }
 
   get connected(): boolean {
-    return this.welcomed && this.ws?.readyState === WebSocket.OPEN;
+    return this.welcomed && this.ws?.readyState === OPEN;
   }
 
   close(): void {

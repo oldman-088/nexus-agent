@@ -20,7 +20,7 @@ from .liveview import CdpError, CdpSession, LiveEnvelope, SimpleIn, SwitchIn, ap
 from .profiles import BrowserPool, ProfileError
 from .protocol import AGENT_COMMANDS, BRIDGE_VERSION, MAX_PROMPT_CHARS, AttentionOut, CloseCode, RotateOut
 from .store import SavedConnection, TermsConfirmation
-from .userscript import build_userscript
+from .userscript import ARENA_ORIGINS, build_userscript
 from .ws_userscript import handle_userscript, normalize_origin
 
 
@@ -510,6 +510,24 @@ def register_routes(app: FastAPI, hub: Hub, browser: BrowserPool) -> None:
                     "code": "not_built",
                     "message": "Build the userscript first (npm run build -w integrations/userscript).",
                 },
+            ) from exc
+        return PlainTextResponse(text, media_type="text/javascript; charset=utf-8")
+
+    @app.get("/userscript/arena.user.js", response_class=PlainTextResponse)
+    async def userscript_arena() -> PlainTextResponse:
+        """The same connector, matched to https://arena.ai only. The Arena adapter must still be enabled in the app."""
+        try:
+            text = build_userscript(
+                hub,
+                f"http://127.0.0.1:{hub.settings.port}",
+                origins=ARENA_ORIGINS,
+                name="NEXUS Arena Connector",
+                path="arena.user.js",
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "not_built", "message": "Build the userscript first."},
             ) from exc
         return PlainTextResponse(text, media_type="text/javascript; charset=utf-8")
 

@@ -35,6 +35,8 @@ class PlanTask:
     description: str
     role: str
     depends_on: list[str] = field(default_factory=list)
+    # Short, checkable "done when" statements. Optional; carried by the plan, not yet stored (needs a DB migration).
+    acceptance: list[str] = field(default_factory=list)
 
 
 def extract_json(text: str) -> Any:
@@ -132,12 +134,21 @@ def validate_tasks(
         if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
             problems.append(f"{key}: depends_on must be a list of task ids")
             continue
+        acc_raw = item.get("acceptance") or []
+        if isinstance(acc_raw, str):
+            acc_raw = [acc_raw]
+        if not isinstance(acc_raw, list) or not all(isinstance(a, str) for a in acc_raw):
+            problems.append(f"{key}: acceptance must be a list of short statements")
+            continue
+        acceptance = [a.strip()[:300] for a in acc_raw if a.strip()][:8]
         if role not in roles:
             problems.append(
                 f"{key}: no team member has the role or capability {role!r} (available: {', '.join(sorted(roles))})"
             )
         keys.add(key)
-        tasks.append(PlanTask(key, title, str(item.get("description") or "")[:4000], role, list(dict.fromkeys(deps))))
+        tasks.append(
+            PlanTask(key, title, str(item.get("description") or "")[:4000], role, list(dict.fromkeys(deps)), acceptance)
+        )
     for t in tasks:
         for d in t.depends_on:
             if d == t.key:

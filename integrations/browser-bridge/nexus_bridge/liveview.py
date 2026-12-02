@@ -281,7 +281,7 @@ class ManagedBrowser:
             return
         script = (
             "(()=>{const n=%s;if(window.__nxLabel===n)return;window.__nxLabel=n;const p='\\u200e['+n+'] ';"
-            "const fix=()=>{if(!document.title.includes(p))document.title=p+document.title};"
+            "const fix=()=>{if(!document.title.includes('['+n+']'))document.title=p+document.title};"
             "new MutationObserver(fix).observe(document.documentElement,{subtree:true,childList:true,characterData:true});"
             "fix()})()" % json.dumps(self.name)
         )

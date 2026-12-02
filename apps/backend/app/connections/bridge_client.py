@@ -32,6 +32,13 @@ class BridgeClient:
         except OSError as exc:
             raise BridgeUnavailable("The bridge API token is not available. Start the bridge once.") from exc
 
+    def api_token(self) -> str | None:
+        """The bridge token for the signed-in owner's browser (a local-only app that cannot read the token file)."""
+        try:
+            return self._token()
+        except BridgeUnavailable:
+            return None
+
     @property
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._token()}"}

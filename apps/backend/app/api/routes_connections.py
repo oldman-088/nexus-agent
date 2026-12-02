@@ -93,6 +93,13 @@ async def bridge_tabs(ctx: Ctx, request: Request) -> dict[str, Any]:
         return {"available": False, "tabs": []}
 
 
+@router.get("/bridge/token")
+async def bridge_token(ctx: Ctx, request: Request) -> dict[str, Any]:
+    """The local bridge token, so the web app can connect without pasting it. Owner-level permission only."""
+    require(ctx, "connections:write")
+    return {"token": request.app.state.c.bridge.api_token()}
+
+
 @router.get("/local/models")
 async def local_models(ctx: Ctx, base_url: str = DEFAULT_URL) -> dict[str, Any]:
     require(ctx, "connections:read")

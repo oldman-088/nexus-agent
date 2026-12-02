@@ -58,3 +58,17 @@ export function isLoopbackUrl(url: string): boolean {
     return false;
   }
 }
+
+/** With no token yet, asks the backend (signed-in owner only) for the local bridge token and keeps it for this tab. */
+export async function autoLoadBridgeToken(): Promise<void> {
+  const { token, setToken } = useBridgeAuth.getState();
+  if (token) return;
+  try {
+    const { api } = await import("@/features/backend/api/client");
+    const { z } = await import("zod");
+    const res = await api("/connections/bridge/token", z.object({ token: z.string().nullable() }));
+    if (res.token && !useBridgeAuth.getState().token) setToken(res.token);
+  } catch {
+    // not allowed or the bridge has not created its token yet: the manual field stays available
+  }
+}

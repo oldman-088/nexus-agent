@@ -1,4 +1,5 @@
 import { Activity, BarChart3, BookOpen, Bot, Brain, CalendarClock, Plug, ScrollText, Cable, CheckCheck, Command, GitPullRequest, LayoutDashboard, Languages, LogOut, MessageSquare, Moon, Network, Rocket, Settings, Sun, SquareTerminal, Users, Waypoints, Workflow } from "lucide-react";
+import { useEffect } from "react";
 import { NavLink, Outlet } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/Button";
@@ -14,6 +15,7 @@ import { useApprovals } from "@/features/backend/api/queries";
 import { useSession } from "@/features/backend/store/session";
 import { EmergencyBanner, EmergencyStop } from "@/features/safety/EmergencyStop";
 import { NotificationBell } from "@/features/notifications/NotificationBell";
+import { autoLoadBridgeToken } from "@/features/bridge/store/bridgeAuth";
 import { BridgeStatusChip } from "./BridgeStatusChip";
 
 const NAV = [
@@ -45,6 +47,9 @@ export function Layout() {
   const openPalette = usePalette((s) => s.setOpen);
   const pending = useApprovals("pending").data?.length ?? 0;
   const me = useSession((s) => s.me);
+  useEffect(() => {
+    void autoLoadBridgeToken();
+  }, []);
   return (
     <div className="flex min-h-full flex-col md:flex-row">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:start-2 focus:z-[60] focus:rounded-nx-md focus:bg-nx-accent focus:px-3 focus:py-2 focus:text-nx-on-accent">

@@ -96,6 +96,66 @@ export function typeInto(el: HTMLElement, text: string): void {
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+/** The composer: of all visible input candidates the lowest box on the page (ported from AATM's findInput). */
+export function findComposer(selector: string | undefined): HTMLElement | null {
+  const candidates = queryAll(selector).filter(isVisible);
+  if (candidates.length <= 1) return candidates[0] ?? null;
+  const sized = candidates.filter((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 50 && r.height > 10;
+  });
+  const pool = sized.length ? sized : candidates;
+  let best = pool[0]!;
+  let bestTop = best.getBoundingClientRect().top + window.scrollY;
+  for (const el of pool) {
+    const top = el.getBoundingClientRect().top + window.scrollY;
+    if (top > bestTop) {
+      best = el;
+      bestTop = top;
+    }
+  }
+  return best;
+}
+
+/**
+ * Puts ``text`` into the box the way a person's paste would: ``execCommand('insertText')`` first (React and rich editors
+ * track it), then the native setter / events as a fallback (ported from AATM's setInputText).
+ */
+export function setText(el: HTMLElement, text: string): void {
+  el.focus();
+  const isField = el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement;
+  if (isField) {
+    el.select();
+  } else if (el.isContentEditable) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  }
+  let ok = false;
+  try {
+    ok = typeof document.execCommand === "function" && document.execCommand(text ? "insertText" : "delete", false, text || undefined);
+  } catch {
+    ok = false;
+  }
+  if (!ok || inputValue(el) !== text) typeInto(el, text);
+}
+
+export function pressEnter(el: HTMLElement): void {
+  for (const type of ["keydown", "keypress", "keyup"]) {
+    el.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+  }
+}
+
+export function pressEscape(): void {
+  for (const target of [document.activeElement ?? document.body, document.body, document]) {
+    for (const type of ["keydown", "keyup"]) {
+      target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+    }
+  }
+}
+
 export function inputValue(el: HTMLElement): string {
   if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return el.value;
   return el.textContent ?? "";

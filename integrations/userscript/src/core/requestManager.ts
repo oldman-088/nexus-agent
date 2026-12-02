@@ -1,10 +1,11 @@
 import type { Adapter, Send } from "../types";
 import { waitForCompletion } from "./completion";
-import { click, countVisible, firstVisible, inputValue, sleep, typeInto } from "./dom";
+import { click, countVisible, findComposer, firstVisible, inputValue, pressEnter, setText, sleep } from "./dom";
 import { NexusError, toResultError } from "./errors";
 import { MAX_PROMPT_CHARS } from "./limits";
 import { logger } from "./logger";
 import { detectCondition, isGenerating } from "./pageState";
+import { recoverComposer } from "./recovery";
 import { storage } from "./storage";
 import { StreamReader } from "./streamReader";
 
@@ -63,12 +64,12 @@ export async function submitText(ctx: PageContext, active: ActiveRequest, text: 
     if (Date.now() > busyDeadline) throw new NexusError("SEND_FAILED", "The page is still busy with an earlier answer.");
     await sleep(200);
   }
-  const input = firstVisible(adapter.selectors.input);
+  const input = findComposer(adapter.selectors.input) ?? (await recoverComposer(adapter, Math.min(startTimeout, 3000)));
   if (!input) throw new NexusError("SELECTOR_NOT_FOUND", "The input box was not found (selector: input).");
 
   const baselineReplies = countVisible(adapter.selectors.reply_container);
   const baselineUsers = countVisible(adapter.selectors.user_message);
-  typeInto(input, text);
+  setText(input, text);
   await sleep(80);
   // Some pages (Arena) draw the send button only once the box holds text, so it is looked up after typing.
   let sendBtn = firstVisible(adapter.selectors.send);
@@ -76,8 +77,14 @@ export async function submitText(ctx: PageContext, active: ActiveRequest, text: 
     await sleep(100);
     sendBtn = firstVisible(adapter.selectors.send);
   }
-  if (!sendBtn) throw new NexusError("SELECTOR_NOT_FOUND", "The send button was not found (selector: send).");
-  click(sendBtn);
+  if (sendBtn) {
+    click(sendBtn);
+  } else {
+    // No send button drawn: submit the form, or press Enter in the box, once. Still no resubmission afterwards.
+    const form = input.closest("form");
+    if (form && typeof form.requestSubmit === "function") form.requestSubmit();
+    else pressEnter(input);
+  }
 
   const accepted = (): boolean =>
     countVisible(adapter.selectors.user_message) > baselineUsers ||

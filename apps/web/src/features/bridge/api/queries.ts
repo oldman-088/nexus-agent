@@ -226,6 +226,14 @@ export function useDeleteProfile() {
   });
 }
 
+export function useCloseProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => bridgeFetch(`/v1/browser/profiles/${id}/close`, z.object({ closed: z.boolean() }), { method: "POST", body: {} }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: bridgeKeys.profiles }),
+  });
+}
+
 export function useLaunchProfile() {
   const qc = useQueryClient();
   return useMutation({

@@ -216,6 +216,27 @@ class ManagedBrowser:
         except (httpx.HTTPError, ValueError):
             return False
 
+    async def close(self) -> bool:
+        """Close the whole browser through its debugging port (works even if a previous bridge started it)."""
+        if not self.cdp_url:
+            return self.stop()
+        try:
+            async with httpx.AsyncClient(timeout=3) as client:
+                ws_url = (await client.get(f"{self.cdp_url}/json/version")).json().get("webSocketDebuggerUrl")
+        except (httpx.HTTPError, ValueError):
+            return self.stop()
+        if not isinstance(ws_url, str):
+            return self.stop()
+        session = CdpSession(ws_url)
+        try:
+            await session.open()
+            await session.call("Browser.close", {}, wait_s=3)
+        except (CdpError, OSError, TimeoutError):
+            pass  # Chrome often drops the socket while closing
+        finally:
+            await session.close()
+        return True
+
     async def activate(self, target_id: str) -> None:
         if not self.cdp_url:
             return

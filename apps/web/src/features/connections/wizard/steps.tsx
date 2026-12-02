@@ -1,4 +1,5 @@
 import { CheckCircle2, Copy, Download, ExternalLink, Loader2 } from "lucide-react";
+import { profileLabel } from "@/features/connections/profileName";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/Badge";
@@ -129,7 +130,7 @@ export function ProviderStep({ setReady }: StepProps) {
               <Select aria-label={t("profiles.choose")} value={profileId} onChange={(e) => setProfileId(e.target.value)} className="h-10 w-auto">
                 {profiles.data.profiles.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.is_default ? t("profiles.defaultName") : p.name}
+                    {p.is_default ? t("profiles.defaultName") : profileLabel(t, p.name)}
                   </option>
                 ))}
               </Select>

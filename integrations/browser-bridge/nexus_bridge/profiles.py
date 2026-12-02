@@ -182,6 +182,15 @@ class BrowserPool:
     async def launch_profile(self, profile_id: str, url: str | None) -> dict[str, Any]:
         return await self._get(profile_id).launch(url)
 
+    async def close_profile(self, profile_id: str) -> dict[str, Any]:
+        """Close a profile's browser. Its self-repair is switched off first, or the guard would reopen it."""
+        browser = self._get(profile_id)
+        guard = self.guards.get(profile_id)
+        if guard is not None and guard.enabled:
+            self.guards[profile_id] = GuardConfig(enabled=False, url=guard.url)
+            self._save()
+        return {"closed": await browser.close()}
+
     async def status(self, tab_origins: set[str]) -> list[dict[str, Any]]:
         """Every profile with whether it runs and which userscript tabs (by ``tab_key``) it holds."""
 

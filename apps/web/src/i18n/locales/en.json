@@ -213,6 +213,9 @@
     "uncertain": "Outcome unknown"
   },
   "profiles": {
+    "close": "Close",
+    "managerName": "Manager",
+    "workerName": "Worker {{n}}",
     "title": "Browser profiles",
     "description": "One separate Chrome profile per agent: its own accounts, its own userscript and its own tabs. Sign in by hand in each one.",
     "nameLabel": "Profile name",

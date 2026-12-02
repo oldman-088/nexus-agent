@@ -1,4 +1,4 @@
-import { ExternalLink, Pencil, Plus, Rocket, Trash2 } from "lucide-react";
+import { ExternalLink, Pencil, Plus, Power, Rocket, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/Badge";
@@ -7,10 +7,12 @@ import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Field";
 import { Ltr } from "@/components/ui/Ltr";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/ui/States";
+import { profileLabel } from "@/features/connections/profileName";
 import { toast } from "@/components/ui/Toast";
 import {
   useBrowserProfiles,
   useCreateProfile,
+  useCloseProfile,
   useDeleteProfile,
   useLaunchProfile,
   useRenameProfile,
@@ -31,6 +33,7 @@ export function ProfilesCard() {
   const rename = useRenameProfile();
   const remove = useDeleteProfile();
   const launch = useLaunchProfile();
+  const close = useCloseProfile();
   const guard = useSetProfileGuard();
   const [name, setName] = useState("");
 
@@ -120,7 +123,7 @@ export function ProfilesCard() {
                 <li key={p.id} className="flex flex-wrap items-center gap-3 py-3" data-testid="profile-row">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium">{p.is_default ? t("profiles.defaultName") : p.name}</p>
+                      <p className="font-medium">{p.is_default ? t("profiles.defaultName") : profileLabel(t, p.name)}</p>
                       <Badge tone={p.running ? "success" : "neutral"}>{p.running ? t("profiles.running") : t("profiles.stopped")}</Badge>
                       {p.is_default ? <Badge tone="info">{t("profiles.default")}</Badge> : null}
                     </div>
@@ -155,6 +158,17 @@ export function ProfilesCard() {
                     <Rocket className="size-3.5" aria-hidden="true" />
                     {p.running ? t("profiles.newWindow") : t("profiles.open")}
                   </Button>
+                  {p.running ? (
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={close.isPending}
+                      onClick={() => close.mutate(p.id, { onError: (e) => toast("danger", e.message) })}
+                    >
+                      <Power className="size-3.5" aria-hidden="true" />
+                      {t("profiles.close")}
+                    </Button>
+                  ) : null}
                   <Button size="sm" onClick={() => open(p.id, TAMPERMONKEY_STORE_URL)} disabled={launch.isPending}>
                     <ExternalLink className="size-3.5" aria-hidden="true" />
                     {t("profiles.installTampermonkey")}
@@ -179,7 +193,7 @@ export function ProfilesCard() {
                         variant="danger"
                         aria-label={t("profiles.remove")}
                         onClick={() => {
-                          if (window.confirm(t("profiles.removeConfirm", { name: p.name }))) {
+                          if (window.confirm(t("profiles.removeConfirm", { name: profileLabel(t, p.name) }))) {
                             remove.mutate(p.id, { onSuccess: () => toast("success", t("profiles.removed")), onError: (e) => toast("danger", e.message) });
                           }
                         }}

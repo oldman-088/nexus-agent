@@ -465,6 +465,13 @@ def build_router(hub: Hub, browser: BrowserPool) -> APIRouter:
         except ProfileError as exc:
             raise _profile_http(exc) from exc
 
+    @r.post("/browser/profiles/{profile_id}/close")
+    async def close_profile(profile_id: str) -> dict[str, Any]:
+        try:
+            return await browser.close_profile(profile_id)
+        except ProfileError as exc:
+            raise _profile_http(exc) from exc
+
     return r
 
 

@@ -1594,7 +1594,22 @@
       "role": "Writer",
       "goal": "Write clear, correct text in the requested style.",
       "instructions": "Ask what is missing only when you must. Keep sentences short. Match the language and tone of the request."
-    }
+    },
+    "analyst": {
+      "name": "Analyst",
+      "summary": "Analyses data and reports findings.",
+      "role": "Analyst",
+      "goal": "Analyse the data you are given and report clear findings.",
+      "instructions": "Check the numbers before you trust them. Show how you got each result. Say what is uncertain."
+    },
+    "operator": {
+      "name": "Operator",
+      "summary": "Carries out routine procedures step by step.",
+      "role": "Operator",
+      "goal": "Carry out the assigned procedure exactly and report what happened.",
+      "instructions": "Follow the steps in order. Do not skip checks. Report each step's result and stop when something looks wrong."
+    },
+    "sandboxNote": "The sandbox is not available ({{reason}}). Tools that run code or touch files will report an error until Docker is ready."
   },
   "picker": {
     "label": "How this agent thinks",
@@ -1649,6 +1664,14 @@
       "manager": "Manager",
       "reviewer": "Reviewer",
       "coder": "Worker"
+    },
+    "profile": "Team type",
+    "profileHint": "Chooses the workers' template. The manager and reviewer stay the same.",
+    "profiles": {
+      "software": "Software",
+      "research": "Research",
+      "analysis": "Analysis",
+      "automation": "Automation"
     }
   },
   "windows": {

@@ -14,6 +14,14 @@ _BACK = re.compile(r"\b(backend|back-end|api|server|database|endpoint|service)\b
 _CONTRACT = re.compile(r"\b(contract|schema|interface|openapi|spec(ification)?)\b", re.I)
 
 
+# Roles of a software team. The frontend/backend contract hint and warning only make sense when one of them is present.
+SOFTWARE_ROLES = frozenset({"coder", "frontend", "backend", "developer", "engineer"})
+
+
+def is_software_team(roles: set[str] | list[str]) -> bool:
+    return any(r in SOFTWARE_ROLES for r in roles)
+
+
 class PlanError(Exception):
     def __init__(self, problems: list[str]) -> None:
         super().__init__("; ".join(problems))
@@ -142,7 +150,7 @@ def validate_tasks(
             problems.append(f"the task graph has a cycle involving: {', '.join(cycle)}")
     if problems:
         raise PlanError(problems)
-    warnings = ["missing_shared_contract"] if contract_warning(tasks) else []
+    warnings = ["missing_shared_contract"] if is_software_team(roles) and contract_warning(tasks) else []
     return tasks, warnings
 
 

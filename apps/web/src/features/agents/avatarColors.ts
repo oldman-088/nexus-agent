@@ -9,5 +9,7 @@ export const TEMPLATE_COLORS = {
   reviewer: "#a78bfa",
   researcher: "#34d399",
   writer: "#f472b6",
+  analyst: "#22d3ee",
+  operator: "#fb923c",
   blank: DEFAULT_AVATAR,
 } as const;

@@ -201,3 +201,12 @@ The first run on 2026-12-01 passed all tests but failed ruff lint, ruff format a
 **Not done:** CrewAI/Agno/CAMEL adapters; signed installers and auto-update (blocked); voice input; load testing; independent security review; earlier open items listed in `IMPLEMENTATION_STATUS.md`.
 
 **Next step:** none planned by the specification. Suggested: try a real model (Ollama) and real Tampermonkey, then close the open items.
+
+## Open issue: full backend test run stalls (2026-12-02)
+
+`uv run python -m pytest apps/backend/backend_tests` (one process) stalled twice at
+`test_hardening.py::test_autogen_runs_a_writer_and_a_critic_through_the_nexus_connection`, reached after `test_failover.py`; the first
+run was killed after about an hour. The same test passes alone (about 9 s), and every one of the 23 test files passes when run on its own
+(297 tests, no failures). Not reproduced on a clean checkout (the AutoGen test was skipped there), so it is **not known** whether it
+predates the role-template changes, and the full suite must not be called clean until this is explained or fixed.
+To bisect: run the files before it in order (`test_failover.py`, `test_hardening.py`) together, then add earlier files.

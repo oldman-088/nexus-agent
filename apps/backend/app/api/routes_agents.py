@@ -5,12 +5,20 @@ from typing import Any
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from app.agents.role_templates import catalog
 from app.db.models import Agent, AgentVersion
 from app.services import agents as svc
 
 from .deps import Ctx, Session
 
 router = APIRouter(prefix="/agents", tags=["agents"])
+templates_router = APIRouter(prefix="/agent-templates", tags=["agents"])
+
+
+@templates_router.get("")
+async def agent_templates(ctx: Ctx) -> dict[str, Any]:
+    """Role templates (tools, limits, colour) and team profiles; the interface keeps a built-in copy as a fallback."""
+    return catalog()
 
 
 def _view(agent: Agent, version: AgentVersion) -> dict[str, Any]:

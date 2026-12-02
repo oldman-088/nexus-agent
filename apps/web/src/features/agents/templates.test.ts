@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BLANK_SPEC } from "./components/AgentForm";
-import { AGENT_TEMPLATES, TEMPLATE_IDS, applyTemplate } from "./templates";
+import { AGENT_TEMPLATES, TEMPLATE_IDS, applyTemplate, mergeCatalog } from "./templates";
 
 const text = { role: "r", goal: "g", instructions: "i" };
 
@@ -26,5 +26,27 @@ describe("agent templates", () => {
 
   it("has a template for every id", () => {
     for (const id of TEMPLATE_IDS) expect(AGENT_TEMPLATES[id].id).toBe(id);
+  });
+});
+
+describe("template catalog", () => {
+  it("falls back to the built-in templates and profiles when the backend sent nothing", () => {
+    const c = mergeCatalog(undefined);
+    expect(c.templates.coder).toEqual(AGENT_TEMPLATES.coder);
+    expect(c.profiles.map((p) => p.id)).toEqual(["software", "research", "analysis", "automation"]);
+  });
+
+  it("lets the backend override tools, limits and colour, and ignores templates it has no text for", () => {
+    const c = mergeCatalog({
+      templates: [
+        { id: "writer", color: "blue", tools: ["file_write", "file_read"], limits: { max_steps: 5 } },
+        { id: "unknown-role", color: "green", tools: [], limits: {} },
+      ],
+      team_profiles: [{ id: "x", manager: "manager", worker: "writer", reviewer: "reviewer", worker_role: "writer" }],
+    });
+    expect(c.templates.writer.tools).toEqual(["file_write", "file_read"]);
+    expect(c.templates.coder).toEqual(AGENT_TEMPLATES.coder);
+    expect(Object.keys(c.templates)).not.toContain("unknown-role");
+    expect(c.profiles.map((p) => p.id)).toEqual(["x"]);
   });
 });

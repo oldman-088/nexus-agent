@@ -356,4 +356,5 @@ def create_app(
         routes_platform,
     ):
         app.include_router(module.router, prefix="/api/v1")
+    app.include_router(routes_agents.templates_router, prefix="/api/v1")
     return app

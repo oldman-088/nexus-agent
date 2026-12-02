@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { z } from "zod";
+import { type TemplateCatalog, mergeCatalog } from "../../agents/templates";
 import { useSession } from "../store/session";
 import { api } from "./client";
 import {
@@ -54,6 +56,23 @@ export function useDiff(id: string | undefined, a: number | null, b: number | nu
 }
 export function useTools() {
   return useQuery({ queryKey: keys.tools, queryFn: async () => (await api("/tools", z.object({ tools: z.array(ToolSchema) }))).tools, enabled: useSignedIn(), staleTime: 300_000 });
+}
+export function useTemplateCatalog(): TemplateCatalog {
+  const remote = useQuery({
+    queryKey: ["agent-templates"] as const,
+    queryFn: () =>
+      api(
+        "/agent-templates",
+        z.object({
+          templates: z.array(z.object({ id: z.string(), color: z.string(), tools: z.array(z.string()), limits: z.record(z.string(), z.number()), requires_sandbox: z.boolean().optional() })),
+          team_profiles: z.array(z.object({ id: z.string(), manager: z.string(), worker: z.string(), reviewer: z.string(), worker_role: z.string() })),
+        }),
+      ),
+    enabled: useSignedIn(),
+    staleTime: 300_000,
+    retry: false,
+  });
+  return useMemo(() => mergeCatalog(remote.data), [remote.data]);
 }
 export function useConnections() {
   return useQuery({ queryKey: keys.connections, queryFn: () => api("/connections", z.object({ connections: z.array(ConnectionSchema), api_enabled: z.boolean() })), enabled: useSignedIn() });

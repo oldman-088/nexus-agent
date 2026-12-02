@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 
+from .plan import is_software_team
+
 PLANNER = "[NEXUS-ROLE planner]"
 REPLAN = "[NEXUS-ROLE planner replan]"
 WORKER = "[NEXUS-ROLE worker]"
@@ -17,12 +19,14 @@ STRICT_JSON = (
     "Your last reply was not valid JSON. Reply again with strict JSON only: one object, no prose, no code fence."
 )
 
-PLAN_FORMAT = (
+PLAN_FORMAT_BASE = (
     'Reply with ONLY a JSON object: either {"clarification": "<one short question>"} when the objective is too ambiguous to plan, '
     'or {"parallel": <optional: how many tasks should run at the same time>, '
     '"tasks": [{"id": "t1", "title": "...", "description": "...", "role": "<a team role or capability>", "depends_on": ["<task id>"]}]}. '
-    "Tasks that do not depend on each other run in parallel. If frontend and backend work are both needed, include a task that defines their shared contract."
+    "Tasks that do not depend on each other run in parallel."
 )
+CONTRACT_HINT = "If frontend and backend work are both needed, include a task that defines their shared contract."
+PLAN_FORMAT = f"{PLAN_FORMAT_BASE} {CONTRACT_HINT}"  # the software team's wording, unchanged
 
 
 def planner_prompt(
@@ -35,7 +39,8 @@ def planner_prompt(
     lines.append("Team (role: capabilities):")
     lines += [f"- {role}: {', '.join(caps) or '-'}" for role, caps in team]
     lines.append(f"Use at most {max_tasks} tasks.")
-    lines.append(PLAN_FORMAT)
+    software = is_software_team([r for r, _caps in team] + [c for _r, caps in team for c in caps])
+    lines.append(PLAN_FORMAT if software else PLAN_FORMAT_BASE)
     return "\n".join(lines)
 
 

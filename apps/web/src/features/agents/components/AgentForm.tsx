@@ -10,11 +10,12 @@ import { choiceOf } from "../../platform/connectionChoice";
 import { ConnectionPicker } from "../../platform/ConnectionPicker";
 import { ModeToggle } from "../../ui-mode/ModeToggle";
 import { useUiMode } from "../../ui-mode/uiMode";
-import { useConnections, useSaveAgent, useTools } from "../../backend/api/queries";
+import { useSandboxStatus } from "../../workspace/api";
+import { useConnections, useSaveAgent, useTemplateCatalog, useTools } from "../../backend/api/queries";
 import { ApiError } from "../../backend/api/client";
 import type { Agent, AgentSpec } from "../../backend/api/schemas";
 import { DEFAULT_AVATAR } from "../avatarColors";
-import { AGENT_TEMPLATES, TEMPLATE_IDS, type TemplateId, applyTemplate } from "../templates";
+import { TEMPLATE_IDS, needsSandbox, type TemplateId, applyTemplate } from "../templates";
 import { PlatformField } from "./PlatformField";
 import { RuntimeField } from "./RuntimeField";
 import { ToolsField } from "./ToolsField";
@@ -50,6 +51,8 @@ export function AgentForm({ agent }: { agent?: Agent }) {
   const selected = connections.data?.connections.find((c) => c.id === spec.connection_id);
   const advanced = useUiMode((m) => m.mode) === "advanced";
   const tools = useTools();
+  const catalog = useTemplateCatalog();
+  const sandbox = useSandboxStatus().data;
   const [template, setTemplate] = useState<TemplateId | null>(null);
 
   const otherConnections = (connections.data?.connections ?? []).filter((c) => c.enabled && choiceOf(c) === null);
@@ -76,7 +79,7 @@ export function AgentForm({ agent }: { agent?: Agent }) {
   const pickTemplate = (id: TemplateId): void => {
     setTemplate(id);
     const text = id === "blank" ? { role: "", goal: "", instructions: "" } : { role: t(`templates.${id}.role`), goal: t(`templates.${id}.goal`), instructions: t(`templates.${id}.instructions`) };
-    setSpec((s) => applyTemplate(s, AGENT_TEMPLATES[id], text, (tools.data ?? []).map((x) => x.name)));
+    setSpec((s) => applyTemplate(s, catalog.templates[id], text, (tools.data ?? []).map((x) => x.name)));
   };
 
   const submit = (): void =>
@@ -124,6 +127,11 @@ export function AgentForm({ agent }: { agent?: Agent }) {
                 </button>
               ))}
             </div>
+            {template && sandbox && !sandbox.available && needsSandbox(catalog.templates[template]) ? (
+              <p role="status" className="text-xs text-nx-warning" data-testid="template-sandbox-note">
+                {t("templates.sandboxNote", { reason: sandbox.reason })}
+              </p>
+            ) : null}
           </CardBody>
         </Card>
       ) : null}

@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { toast } from "@/components/ui/Toast";
-import { AGENT_TEMPLATES, applyTemplate } from "../agents/templates";
+import { applyTemplate, needsSandbox } from "../agents/templates";
 import { BLANK_SPEC } from "../agents/components/AgentForm";
 import { ApiError } from "../backend/api/client";
-import { useConnections, useSaveAgent, useTools } from "../backend/api/queries";
+import { useConnections, useSaveAgent, useTemplateCatalog, useTools } from "../backend/api/queries";
 import { useSaveTeam } from "../backend/api/teamQueries";
 import { useCreateProfile, useLaunchProfile } from "../bridge/api/queries";
+import { useSandboxStatus } from "../workspace/api";
 import { useBridgeAuth } from "../bridge/store/bridgeAuth";
 import { MAX_QUICK, MIN_QUICK, clampCount, planQuickTeam } from "./quickTeam";
 
@@ -27,6 +28,9 @@ export function QuickTeamDialog({ onClose }: { onClose(): void }) {
   const { t } = useTranslation();
   const connections = useConnections();
   const tools = useTools();
+  const catalog = useTemplateCatalog();
+  const sandbox = useSandboxStatus().data;
+  const [profileId, setProfileId] = useState("software");
   const hasBridge = Boolean(useBridgeAuth((s) => s.token));
   const createAgent = useSaveAgent();
   const createTeam = useSaveTeam();
@@ -39,12 +43,15 @@ export function QuickTeamDialog({ onClose }: { onClose(): void }) {
   const [created, setCreated] = useState<Created[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const shared = (connections.data?.connections ?? []).filter((c) => c.enabled);
+  const selected = catalog.profiles.find((p) => p.id === profileId) ?? catalog.profiles[0];
   const busy = progress !== null;
   const ready = name.trim().length > 0 && (mode === PROFILES ? hasBridge : mode !== "");
 
   const run = async (): Promise<void> => {
-    const labels = { manager: t("quickTeam.role.manager"), reviewer: t("quickTeam.role.reviewer"), coder: t("quickTeam.role.coder") };
-    const plan = planQuickTeam(name, Number(count), labels);
+    const profile = catalog.profiles.find((p) => p.id === profileId) ?? catalog.profiles[0];
+    const workerLabel = !profile || profile.id === "software" ? t("quickTeam.role.coder") : t(`templates.${profile.worker}.name`);
+    const labels = { manager: t("quickTeam.role.manager"), reviewer: t("quickTeam.role.reviewer"), coder: workerLabel };
+    const plan = planQuickTeam(name, Number(count), labels, profile);
     const available = (tools.data ?? []).map((x) => x.name);
     const done: Created[] = [];
     setCreated(done);
@@ -59,7 +66,7 @@ export function QuickTeamDialog({ onClose }: { onClose(): void }) {
           goal: t(`templates.${m.template}.goal`),
           instructions: t(`templates.${m.template}.instructions`),
         };
-        const spec = { ...applyTemplate({ ...BLANK_SPEC, name: m.name }, AGENT_TEMPLATES[m.template], text, available), connection_id: mode === PROFILES ? null : mode };
+        const spec = { ...applyTemplate({ ...BLANK_SPEC, name: m.name }, catalog.templates[m.template], text, available), connection_id: mode === PROFILES ? null : mode };
         const agent = await createAgent.mutateAsync({ spec });
         members.push({ agent_id: agent.id, role: m.role, capabilities: [] });
         done.push({ name: m.name, profileId: profile?.id ?? null, profileName: profile?.name ?? null });
@@ -95,6 +102,22 @@ export function QuickTeamDialog({ onClose }: { onClose(): void }) {
                 {(id, hint) => <Input id={id} type="number" min={MIN_QUICK} max={MAX_QUICK} aria-describedby={hint} value={count} onChange={(e) => setCount(e.target.value)} onBlur={() => setCount(String(clampCount(Number(count))))} disabled={busy} data-testid="quick-count" />}
               </Field>
             </div>
+            <Field label={t("quickTeam.profile")} hint={t("quickTeam.profileHint")}>
+              {(id, hint) => (
+                <Select id={id} aria-describedby={hint} value={profileId} onChange={(e) => setProfileId(e.target.value)} disabled={busy} data-testid="quick-profile">
+                  {catalog.profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {t(`quickTeam.profiles.${p.id}`, { defaultValue: p.id })}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            {sandbox && !sandbox.available && selected && needsSandbox(catalog.templates[selected.worker]) ? (
+              <p role="status" className="text-xs text-nx-warning" data-testid="quick-sandbox-note">
+                {t("templates.sandboxNote", { reason: sandbox.reason })}
+              </p>
+            ) : null}
             <Field label={t("quickTeam.connection")} hint={mode === PROFILES ? t("quickTeam.profilesHint") : t("quickTeam.sharedHint")}>
               {(id, hint) => (
                 <Select id={id} aria-describedby={hint} value={mode} onChange={(e) => setMode(e.target.value)} disabled={busy} data-testid="quick-mode">

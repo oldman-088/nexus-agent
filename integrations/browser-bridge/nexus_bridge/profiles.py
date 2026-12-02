@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import re
 import socket
 import uuid
@@ -24,7 +25,7 @@ from typing import Any
 
 import httpx
 
-from .liveview import ManagedBrowser
+from .liveview import ManagedBrowser, write_chrome_profile_name
 from .store import _atomic_write
 from .ws_userscript import normalize_origin
 
@@ -69,6 +70,8 @@ class BrowserPool:
     def __init__(self, default: ManagedBrowser, state_dir: Path, chrome_path: str | None, base_port: int) -> None:
         self.default = default
         self.chrome_path = chrome_path
+        env_dir = os.environ.get("NEXUS_CHROME_USER_DATA_DIR")
+        self.user_data_dir = Path(env_dir).expanduser() if env_dir else None
         self.base_port = base_port
         self.dir = state_dir
         self.path = state_dir / "browser-profiles.json"
@@ -106,7 +109,8 @@ class BrowserPool:
     def _make(self, rec: ProfileRecord) -> ManagedBrowser:
         # The debugging URL is known up front, so a Chrome that survived a bridge restart is found again.
         return ManagedBrowser(
-            f"http://127.0.0.1:{rec.port}", self.chrome_path, rec.port, self.dir / "profiles" / rec.id, rec.name
+            f"http://127.0.0.1:{rec.port}", self.chrome_path, rec.port, self.dir / "profiles" / rec.id, rec.name,
+            self.user_data_dir,
         )
 
     def _all(self) -> dict[str, ManagedBrowser]:
@@ -148,6 +152,8 @@ class BrowserPool:
             raise ProfileError("invalid_name", "The profile needs a name.", 422)
         rec.name = name
         self.browsers[rec.id].name = name
+        if self.user_data_dir is None:
+            write_chrome_profile_name(self.dir / "profiles" / rec.id, name)
         self._save()
         return rec
 

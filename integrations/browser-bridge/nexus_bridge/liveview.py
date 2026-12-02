@@ -187,8 +187,17 @@ def write_chrome_profile_name(pdir: Path, name: str | None) -> None:
 
 class ManagedBrowser:
     def __init__(
-        self, cdp_url: str | None, chrome_path: str | None, cdp_port: int, profile_dir: Path, name: str | None = None
+        self,
+        cdp_url: str | None,
+        chrome_path: str | None,
+        cdp_port: int,
+        profile_dir: Path,
+        name: str | None = None,
+        user_data_dir: Path | None = None,
     ) -> None:
+        # With ``user_data_dir`` the profile lives inside that (the user's main Chrome) folder, as a sub-profile named
+        # like ``profile_dir``; otherwise it gets its own isolated ``--user-data-dir``.
+        self.user_data_dir = user_data_dir
         self.name = name
         self.cdp_url = cdp_url.rstrip("/") if cdp_url else None
         self.chrome_path = chrome_path
@@ -293,17 +302,20 @@ class ManagedBrowser:
             await session.close()
 
     async def label_pages(self) -> None:
-        """Keep ``[name] `` at the start of every web page's title, so the window title shows which profile it is.
+        """Make the title of every web page exactly the profile's name, so the window title shows only that name.
 
-        Only the title text is written (an idempotent observer, installed once per document); nothing else of the page is
-        read or touched. A page that loads again is labelled again on the next pass.
+        Only the title text is written (an idempotent observer, installed once per document; after a rename it replaces
+        its own observer); nothing else of the page is read or touched. A page that loads again is labelled again on
+        the next pass.
         """
         if not self.name or not self.cdp_url:
             return
         script = (
-            "(()=>{const n=%s;if(window.__nxLabel===n)return;window.__nxLabel=n;const p='\\u200e['+n+'] ';"
-            "const fix=()=>{if(!document.title.includes('['+n+']'))document.title=p+document.title};"
-            "new MutationObserver(fix).observe(document.documentElement,{subtree:true,childList:true,characterData:true});"
+            "(()=>{const n=%s;if(window.__nxLabel===n)return;window.__nxLabel=n;"
+            "if(window.__nxObs)window.__nxObs.disconnect();"
+            "const fix=()=>{if(document.title!==n)document.title=n};"
+            "window.__nxObs=new MutationObserver(fix);"
+            "window.__nxObs.observe(document.documentElement,{subtree:true,childList:true,characterData:true});"
             "fix()})()" % json.dumps(self.name)
         )
         try:
@@ -385,17 +397,22 @@ class ManagedBrowser:
         chrome = self.find_chrome()
         if chrome is None:
             return {"launched": False, "error": "chrome_not_found"}
-        self.profile_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        write_chrome_profile_name(self.profile_dir, self.name)
+        if self.user_data_dir is None:
+            self.profile_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            write_chrome_profile_name(self.profile_dir, self.name)
+            data_args = [f"--user-data-dir={self.profile_dir}"]
+        else:
+            data_args = [f"--user-data-dir={self.user_data_dir}", f"--profile-directory=NEXUS {self.profile_dir.name}"]
         args = [
             chrome,
             f"--remote-debugging-port={self.cdp_port}",
             "--remote-debugging-address=127.0.0.1",
-            f"--user-data-dir={self.profile_dir}",
+            *data_args,
             "--no-first-run",
             "--no-default-browser-check",
         ]
         if url:
+            # A normal tabbed window (not --app): the desktop then groups every profile under the one Google Chrome icon.
             args.append(url)
         elif self.name:
             # The window title follows the active page, so a start page titled with the profile's name labels the window.

@@ -38,6 +38,8 @@ def _support(value: Any) -> Support:
 
 class BrowserSessionConnection:
     kind: ConnectionKind = "browser_session"
+    # A chat page often answers in plain prose and ignores the FINAL: marker; that reply is the answer.
+    plain_reply_is_final = True
 
     def __init__(
         self,

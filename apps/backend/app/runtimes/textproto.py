@@ -5,7 +5,7 @@ The model must answer with exactly one of::
     ACTION: {"tool": "<name>", "input": {...}}
     FINAL: <answer for the user>
 
-Parsing is strict. The runtime may ask the model to repair its answer a bounded number of times.
+Parsing is strict. For chat-page connections (``plain_is_final``) a plain reply with no ACTION in it counts as the final answer. The runtime may ask the model to repair its answer a bounded number of times.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ class Parsed:
     problem: str = ""
 
 
-def parse(raw: str) -> Parsed:
+def parse(raw: str, *, plain_is_final: bool = False) -> Parsed:
     text = raw.strip()
     if text.startswith("FINAL:"):
         answer = text[len("FINAL:") :].strip()
@@ -46,6 +46,10 @@ def parse(raw: str) -> Parsed:
         if not isinstance(args, dict):
             return Parsed("invalid", problem='"input" must be a JSON object.')
         return Parsed("action", tool=obj["tool"], input=args)
+    if plain_is_final and text and "ACTION:" not in text:
+        # Chat pages (Arena...) often answer in plain prose and ignore the FINAL: marker. A reply that shows no
+        # intent to call a tool is the answer; repairing it would cost two more slow round trips.
+        return Parsed("final", text=text)
     return Parsed("invalid", problem="Start your reply with ACTION: or FINAL:.")
 
 

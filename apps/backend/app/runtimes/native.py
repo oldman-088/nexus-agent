@@ -314,7 +314,7 @@ class NativeReActRuntime:
                 await self._checkpoint(ctx)
                 continue
             if text_mode:
-                parsed = parse(final_text)
+                parsed = parse(final_text, plain_is_final=bool(getattr(conn, "plain_reply_is_final", False)))
                 repairs = 0
                 while parsed.kind == "invalid" and repairs < MAX_REPAIRS:
                     repairs += 1
@@ -326,7 +326,7 @@ class NativeReActRuntime:
                     result, final_text, message_id = await self._model_turn(
                         ctx, conn, [sys_msg, *history, *scratch], [], True, float(limits["timeout_s"])
                     )
-                    parsed = parse(final_text)
+                    parsed = parse(final_text, plain_is_final=bool(getattr(conn, "plain_reply_is_final", False)))
                 if parsed.kind == "invalid":
                     await self._fail(
                         ctx, "PROTOCOL_ERROR", "The model did not follow the action protocol after repair attempts."

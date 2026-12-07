@@ -33,7 +33,12 @@ describe("template catalog", () => {
   it("falls back to the built-in templates and profiles when the backend sent nothing", () => {
     const c = mergeCatalog(undefined);
     expect(c.templates.coder).toEqual(AGENT_TEMPLATES.coder);
-    expect(c.profiles.map((p) => p.id)).toEqual(["software", "research", "analysis", "automation"]);
+    expect(c.profiles.map((p) => p.id)).toEqual(["software", "research", "analysis", "automation", "frontend", "backend", "osint", "cybersecurity", "design", "qa", "devops", "writing", "architecture"]);
+    for (const p of c.profiles) expect([p.manager, p.worker, p.reviewer].every((id) => id in c.templates)).toBe(true);
+  });
+
+  it("keeps the browser's built-in catalog in step with the backend's specialists", () => {
+    expect(TEMPLATE_IDS).toEqual(expect.arrayContaining(["architect", "frontend", "backend", "osint", "security", "designer", "qa", "devops"]));
   });
 
   it("lets the backend override tools, limits and colour, and ignores templates it has no text for", () => {

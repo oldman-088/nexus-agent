@@ -25,8 +25,8 @@ provider. Nothing below is claimed to work with a real provider unless it says s
 | Part | Requirement | State | Detail |
 |---|---|---|---|
 | 3 | Team Leader level (GM -> leaders -> specialists), several teams in one mission | **Missing** | One flat team per mission (manager, reviewer, workers). |
-| 3 | Agent fields: specialization, skills, responsibilities, retry policy | **Partial** | `AgentSpec` has role, goal, instructions, tools, limits (steps, timeout). `permissions` is reserved and not enforced. Capabilities live on the team member. |
-| 3 | Ready-made specialist teams (13 listed) | **Partial** | 8 role templates, 4 team profiles (software, research, analysis, automation). Frontend, backend, OSINT, security, UI/UX, QA, DevOps, writing, architecture are missing as templates. |
+| 3 | Agent fields: specialization, skills, responsibilities, retry policy | **Mostly done (stage 3)** | Specialization, skills, responsibilities added and used. Still missing: per-agent retry policy (team-level only) and enforcement of `permissions` (reserved). |
+| 3 | Ready-made specialist teams (13 listed) | **Done (stage 3)** | 16 role templates, 13 team profiles. |
 | 5 | Central provider service: availability, rate limits, request status | **Partial** | Health per connection and typed failures (`rate_limited`...) exist; no central view or history. |
 | 5 | Fallback only by configured policy, never silent | **Done (stage 1)** | Chats and missions; every switch is an event. |
 | 6 | Task states ready / waiting / retrying / blocked | **Done (stage 2)** | Derived `state` field in the API; stored `status` unchanged. |

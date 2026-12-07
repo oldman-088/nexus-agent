@@ -194,6 +194,7 @@ async def load_pool(session: AsyncSession, organization_id: str, *, home_team_id
         )
     ).all()
     by_agent: dict[str, Candidate] = {}
+    by_agent_skills: dict[str, set[str]] = {}
     for member, team in rows:
         agent = await session.get(Agent, member.agent_id)
         if agent is None or agent.deleted_at is not None:
@@ -216,6 +217,7 @@ async def load_pool(session: AsyncSession, organization_id: str, *, home_team_id
                     )
                 ).all()
             )
+            by_agent_skills[agent.id] = {str(x).lower() for x in (spec.get("skills") or [])}
             c = Candidate(
                 agent.id,
                 agent.name,
@@ -228,6 +230,7 @@ async def load_pool(session: AsyncSession, organization_id: str, *, home_team_id
         if member.role not in LEADERS:
             c.roles.add(member.role)
             c.capabilities.update(member.capabilities or [])
+            c.capabilities.update(by_agent_skills.get(agent.id, ()))  # skills the owner registered on the agent
         if team.id == home_team_id:
             c.home_roles.add(member.role)
     return list(by_agent.values())

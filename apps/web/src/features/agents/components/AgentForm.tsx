@@ -24,6 +24,9 @@ export const BLANK_SPEC: AgentSpec = {
   name: "",
   description: "",
   role: "",
+  specialization: "",
+  skills: [],
+  responsibilities: "",
   goal: "",
   instructions: "",
   runtime: "native",
@@ -202,6 +205,13 @@ export function AgentForm({ agent }: { agent?: Agent }) {
             <Field label={t("agents.description")}>{(id) => <Input id={id} maxLength={2000} value={spec.description} onChange={(e) => set("description", e.target.value)} />}</Field>
           </div>
           <Field label={t("agents.role")}>{(id) => <Input id={id} maxLength={500} value={spec.role} onChange={(e) => set("role", e.target.value)} />}</Field>
+          <Field label={t("agents.specialization")} hint={t("agents.specializationHint")}>{(id) => <Input id={id} maxLength={120} value={spec.specialization} onChange={(e) => set("specialization", e.target.value)} data-testid="agent-specialization" />}</Field>
+          <Field label={t("agents.skills")} hint={t("agents.skillsHint")}>
+            {(id) => <Input id={id} dir="auto" value={spec.skills.join(", ")} onChange={(e) => set("skills", e.target.value.split(/[,،]/).map((x) => x.trim()).filter(Boolean))} data-testid="agent-skills" />}
+          </Field>
+          <div className="md:col-span-2">
+            <Field label={t("agents.responsibilities")}>{(id) => <Textarea id={id} rows={2} dir="auto" maxLength={2000} value={spec.responsibilities} onChange={(e) => set("responsibilities", e.target.value)} />}</Field>
+          </div>
           <Field label={t("agents.goal")}>{(id) => <Input id={id} maxLength={1000} value={spec.goal} onChange={(e) => set("goal", e.target.value)} />}</Field>
           <div className="md:col-span-2">
             <Field label={t("agents.instructions")}>

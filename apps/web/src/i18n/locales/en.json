@@ -686,7 +686,12 @@
     "summaryAdvanced": "Switch to Advanced to change them.",
     "otherConnections": "Other connections (demo, other APIs)",
     "fallbackTitle": "Backup connections",
-    "fallbackHelp": "If the main connection cannot answer (unreachable, rate limited, key rejected), the next one in the order you tick is tried. A page that needs you is never worked around. Up to 3."
+    "fallbackHelp": "If the main connection cannot answer (unreachable, rate limited, key rejected), the next one in the order you tick is tried. A page that needs you is never worked around. Up to 3.",
+    "specialization": "Specialization",
+    "specializationHint": "What this agent is professionally, whatever model runs it.",
+    "skills": "Skills",
+    "skillsHint": "Comma-separated. The manager uses them to pick workers.",
+    "responsibilities": "Responsibilities"
   },
   "chat": {
     "title": "Chat",
@@ -1700,7 +1705,63 @@
       "goal": "Carry out the assigned procedure exactly and report what happened.",
       "instructions": "Follow the steps in order. Do not skip checks. Report each step's result and stop when something looks wrong."
     },
-    "sandboxNote": "The sandbox is not available ({{reason}}). Tools that run code or touch files will report an error until Docker is ready."
+    "sandboxNote": "The sandbox is not available ({{reason}}). Tools that run code or touch files will report an error until Docker is ready.",
+    "architect": {
+      "name": "Architect",
+      "summary": "Plans the structure before anyone builds.",
+      "role": "Software architect",
+      "goal": "Design the structure of the solution and the contracts between its parts.",
+      "instructions": "Write down components, data and interfaces first. Name the trade-offs. Keep the design as small as the problem allows."
+    },
+    "frontend": {
+      "name": "Frontend developer",
+      "summary": "Builds the screens people use.",
+      "role": "Frontend developer",
+      "goal": "Build the user interface exactly as specified, accessible and responsive.",
+      "instructions": "Follow the agreed interface contract. Support right-to-left languages. Test what the user sees."
+    },
+    "backend": {
+      "name": "Backend developer",
+      "summary": "Builds the services and data behind the screens.",
+      "role": "Backend developer",
+      "goal": "Build the services, data model and API exactly as specified.",
+      "instructions": "Follow the agreed contract. Validate every input. Write tests for each endpoint."
+    },
+    "osint": {
+      "name": "OSINT analyst",
+      "summary": "Collects public information and cites sources.",
+      "role": "OSINT analyst",
+      "goal": "Collect public information about the question and cite every source.",
+      "instructions": "Use public sources only. Record where each fact came from and how sure you are. Never guess."
+    },
+    "security": {
+      "name": "Security reviewer",
+      "summary": "Looks for weaknesses before they ship.",
+      "role": "Security reviewer",
+      "goal": "Review the work for security weaknesses and report them by severity.",
+      "instructions": "Check inputs, secrets, permissions and dependencies. Report what you found, how to fix it and how sure you are. Never attack systems you were not given."
+    },
+    "designer": {
+      "name": "UI/UX designer",
+      "summary": "Designs how the product looks and feels.",
+      "role": "UI/UX designer",
+      "goal": "Design clear, accessible screens and flows for the stated users.",
+      "instructions": "Start from the user's task. Specify layout, states and text. Include right-to-left and keyboard use."
+    },
+    "qa": {
+      "name": "QA engineer",
+      "summary": "Tests the work and reports defects.",
+      "role": "QA engineer",
+      "goal": "Test the work against the requirements and report every defect clearly.",
+      "instructions": "Write and run tests. Report steps to reproduce, expected and actual results. Do not fix what you were asked to test."
+    },
+    "devops": {
+      "name": "DevOps engineer",
+      "summary": "Builds, packages and runs the software.",
+      "role": "DevOps engineer",
+      "goal": "Prepare reliable builds, configuration and run scripts.",
+      "instructions": "Keep it repeatable. Never put secrets in files. Explain every command that changes a system."
+    }
   },
   "picker": {
     "label": "How this agent thinks",
@@ -1762,7 +1823,16 @@
       "software": "Software",
       "research": "Research",
       "analysis": "Analysis",
-      "automation": "Automation"
+      "automation": "Automation",
+      "frontend": "Frontend",
+      "backend": "Backend",
+      "osint": "OSINT",
+      "cybersecurity": "Cybersecurity",
+      "design": "UI/UX design",
+      "qa": "Quality assurance",
+      "devops": "DevOps",
+      "writing": "Documentation and writing",
+      "architecture": "Planning and architecture"
     }
   },
   "windows": {

@@ -41,6 +41,10 @@ class AgentSpec(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=2000)
     role: str = Field(default="", max_length=500)
+    # What the agent is professionally, independent of the model or connection that runs it.
+    specialization: str = Field(default="", max_length=120)
+    skills: list[str] = Field(default_factory=list, max_length=30)
+    responsibilities: str = Field(default="", max_length=2000)
     goal: str = Field(default="", max_length=1000)
     instructions: str = Field(default="", max_length=20_000)
     runtime: Literal["native", "autogen"] = "native"
@@ -60,6 +64,12 @@ class AgentSpec(BaseModel):
     @classmethod
     def _unique(cls, v: list[str]) -> list[str]:
         return list(dict.fromkeys(v))
+
+    @field_validator("skills")
+    @classmethod
+    def _skills(cls, v: list[str]) -> list[str]:
+        cleaned = [s.strip().lower()[:60] for s in v if s and s.strip()]
+        return list(dict.fromkeys(cleaned))
 
     def snapshot(self) -> dict[str, Any]:
         data = self.model_dump()

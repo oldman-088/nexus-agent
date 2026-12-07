@@ -11,5 +11,13 @@ export const TEMPLATE_COLORS = {
   writer: "#f472b6",
   analyst: "#22d3ee",
   operator: "#fb923c",
+  architect: "#818cf8",
+  frontend: "#38bdf8",
+  backend: "#4ade80",
+  osint: "#fbbf24",
+  security: "#f87171",
+  designer: "#e879f9",
+  qa: "#2dd4bf",
+  devops: "#a3e635",
   blank: DEFAULT_AVATAR,
 } as const;

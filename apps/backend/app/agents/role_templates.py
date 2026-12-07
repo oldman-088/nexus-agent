@@ -85,6 +85,39 @@ TEMPLATES: dict[str, RoleTemplate] = {
             ("file_read", "file_write", "shell", "todo_update"),
             {"max_steps": 40, "max_tool_calls": 50, "timeout_s": 1800},
         ),
+        # Specialists (the interface has the texts for these; see apps/web templates).
+        RoleTemplate(
+            "architect", "#818cf8", ("file_read", "file_write", "todo_update"), {"max_steps": 30, "max_tool_calls": 30}
+        ),
+        RoleTemplate(
+            "frontend",
+            "#38bdf8",
+            ("file_read", "file_write", "python_exec", "shell", "git_commit", "todo_update"),
+            {"max_steps": 50, "max_tool_calls": 60, "timeout_s": 3600},
+        ),
+        RoleTemplate(
+            "backend",
+            "#4ade80",
+            ("file_read", "file_write", "python_exec", "shell", "git_commit", "todo_update"),
+            {"max_steps": 50, "max_tool_calls": 60, "timeout_s": 3600},
+        ),
+        RoleTemplate(
+            "osint", "#fbbf24", ("http_get", "current_time", "file_write"), {"max_steps": 30, "max_tool_calls": 40}
+        ),
+        RoleTemplate("security", "#f87171", ("file_read", "todo_update"), {"max_steps": 30, "max_tool_calls": 30}),
+        RoleTemplate("designer", "#e879f9", ("file_write",), {"max_steps": 20, "max_tool_calls": 20}),
+        RoleTemplate(
+            "qa",
+            "#2dd4bf",
+            ("file_read", "python_exec", "shell", "todo_update"),
+            {"max_steps": 40, "max_tool_calls": 50, "timeout_s": 1800},
+        ),
+        RoleTemplate(
+            "devops",
+            "#a3e635",
+            ("file_read", "file_write", "shell", "todo_update"),
+            {"max_steps": 40, "max_tool_calls": 50, "timeout_s": 1800},
+        ),
     )
 }
 
@@ -95,6 +128,15 @@ PROFILES: dict[str, TeamProfile] = {
         TeamProfile("research", "manager", "researcher", "reviewer", "researcher"),
         TeamProfile("analysis", "manager", "analyst", "reviewer", "analyst"),
         TeamProfile("automation", "manager", "operator", "reviewer", "operator"),
+        TeamProfile("frontend", "manager", "frontend", "reviewer", "frontend"),
+        TeamProfile("backend", "manager", "backend", "reviewer", "backend"),
+        TeamProfile("osint", "manager", "osint", "reviewer", "osint"),
+        TeamProfile("cybersecurity", "manager", "security", "reviewer", "cybersecurity"),
+        TeamProfile("design", "manager", "designer", "reviewer", "designer"),
+        TeamProfile("qa", "manager", "qa", "reviewer", "qa"),
+        TeamProfile("devops", "manager", "devops", "reviewer", "devops"),
+        TeamProfile("writing", "manager", "writer", "reviewer", "writer"),
+        TeamProfile("architecture", "manager", "architect", "reviewer", "architect"),
     )
 }
 

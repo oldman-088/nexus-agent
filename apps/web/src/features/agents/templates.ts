@@ -1,7 +1,7 @@
 import type { AgentSpec } from "../backend/api/schemas";
 import { TEMPLATE_COLORS } from "./avatarColors";
 
-export const TEMPLATE_IDS = ["blank", "manager", "coder", "reviewer", "researcher", "writer", "analyst", "operator"] as const;
+export const TEMPLATE_IDS = ["blank", "manager", "coder", "reviewer", "researcher", "writer", "analyst", "operator", "architect", "frontend", "backend", "osint", "security", "designer", "qa", "devops"] as const;
 export type TemplateId = (typeof TEMPLATE_IDS)[number];
 
 export interface AgentTemplate {
@@ -36,6 +36,14 @@ export const AGENT_TEMPLATES: Record<TemplateId, AgentTemplate> = {
     tools: ["file_read", "file_write", "shell", "todo_update"],
     limits: { max_steps: 40, max_tool_calls: 50, timeout_s: 1800 },
   },
+  architect: { id: "architect", color: TEMPLATE_COLORS.architect, tools: ["file_read", "file_write", "todo_update"], limits: { max_steps: 30, max_tool_calls: 30 } },
+  frontend: { id: "frontend", color: TEMPLATE_COLORS.frontend, tools: ["file_read", "file_write", "python_exec", "shell", "git_commit", "todo_update"], limits: { max_steps: 50, max_tool_calls: 60, timeout_s: 3600 } },
+  backend: { id: "backend", color: TEMPLATE_COLORS.backend, tools: ["file_read", "file_write", "python_exec", "shell", "git_commit", "todo_update"], limits: { max_steps: 50, max_tool_calls: 60, timeout_s: 3600 } },
+  osint: { id: "osint", color: TEMPLATE_COLORS.osint, tools: ["http_get", "current_time", "file_write"], limits: { max_steps: 30, max_tool_calls: 40 } },
+  security: { id: "security", color: TEMPLATE_COLORS.security, tools: ["file_read", "todo_update"], limits: { max_steps: 30, max_tool_calls: 30 } },
+  designer: { id: "designer", color: TEMPLATE_COLORS.designer, tools: ["file_write"], limits: { max_steps: 20, max_tool_calls: 20 } },
+  qa: { id: "qa", color: TEMPLATE_COLORS.qa, tools: ["file_read", "python_exec", "shell", "todo_update"], limits: { max_steps: 40, max_tool_calls: 50, timeout_s: 1800 } },
+  devops: { id: "devops", color: TEMPLATE_COLORS.devops, tools: ["file_read", "file_write", "shell", "todo_update"], limits: { max_steps: 40, max_tool_calls: 50, timeout_s: 1800 } },
 };
 
 /** A kind of team: which template fills the manager, the workers and the reviewer. */
@@ -52,6 +60,15 @@ export const FALLBACK_PROFILES: TeamProfile[] = [
   { id: "research", manager: "manager", worker: "researcher", reviewer: "reviewer", worker_role: "researcher" },
   { id: "analysis", manager: "manager", worker: "analyst", reviewer: "reviewer", worker_role: "analyst" },
   { id: "automation", manager: "manager", worker: "operator", reviewer: "reviewer", worker_role: "operator" },
+  { id: "frontend", manager: "manager", worker: "frontend", reviewer: "reviewer", worker_role: "frontend" },
+  { id: "backend", manager: "manager", worker: "backend", reviewer: "reviewer", worker_role: "backend" },
+  { id: "osint", manager: "manager", worker: "osint", reviewer: "reviewer", worker_role: "osint" },
+  { id: "cybersecurity", manager: "manager", worker: "security", reviewer: "reviewer", worker_role: "cybersecurity" },
+  { id: "design", manager: "manager", worker: "designer", reviewer: "reviewer", worker_role: "designer" },
+  { id: "qa", manager: "manager", worker: "qa", reviewer: "reviewer", worker_role: "qa" },
+  { id: "devops", manager: "manager", worker: "devops", reviewer: "reviewer", worker_role: "devops" },
+  { id: "writing", manager: "manager", worker: "writer", reviewer: "reviewer", worker_role: "writer" },
+  { id: "architecture", manager: "manager", worker: "architect", reviewer: "reviewer", worker_role: "architect" },
 ];
 
 /** Tools that act inside a run's sandbox workspace. Without Docker they fail with "sandbox_unavailable". */

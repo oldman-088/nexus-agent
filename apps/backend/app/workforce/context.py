@@ -312,6 +312,9 @@ async def call_role(
         for x in (
             f"You are {member.name}.",
             f"Role: {member.spec.get('role', '')}" if member.spec.get("role") else "",
+            f"Specialization: {member.spec['specialization']}" if member.spec.get("specialization") else "",
+            f"Skills: {', '.join(member.spec['skills'])}" if member.spec.get("skills") else "",
+            f"Responsibilities: {member.spec['responsibilities']}" if member.spec.get("responsibilities") else "",
             member.spec.get("instructions", ""),
         )
         if x

@@ -22,6 +22,8 @@ export const TeamSchema = z.object({
   description: z.string(),
   pattern: z.enum(PATTERNS),
   limits: z.record(z.string(), z.number()),
+  kind: z.enum(["permanent", "temporary"]).optional(),
+  mission_id: z.string().nullable().optional(),
   created_at: z.number(),
   members: z.array(TeamMemberSchema),
 });
@@ -37,6 +39,8 @@ export const MissionSchema = z.object({
   auto_approve_plan: z.boolean(),
   limits: z.record(z.string(), z.number()),
   plan_warnings: z.array(z.string()),
+  formation: z.enum(["fixed", "auto"]).optional(),
+  formed: z.record(z.string(), z.unknown()).nullable().optional(),
   plan_revision: z.number(),
   clarification: z.string().nullable(),
   run_id: z.string().nullable(),

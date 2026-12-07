@@ -335,6 +335,10 @@ class Team(Base):
         String(20), default="hierarchical"
     )  # sequential|hierarchical|parallel|selector
     limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # permanent: made and kept by the owner.
+    # temporary: formed by the manager for one mission (mission_id) and never edited by hand.
+    kind: Mapped[str] = mapped_column(String(12), default="permanent", server_default="permanent")
+    mission_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     created_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[float] = _created()
 

@@ -13,12 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ConnectionFailure
 from app.core.ids import new_id
-from app.db.models import Approval, Mission, PullRequest, Review, Task
+from app.db.models import Agent, Approval, Mission, PullRequest, Review, Task
 from app.services.audit import audit
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
 from . import prompts as P
-from .context import Member, MissionCtx, WorkforceDeps, ack_messages, call_role, mtx, post_message
+from .context import Member, MissionCtx, WorkforceDeps, ack_messages, call_role, load_member_spec, mtx, post_message
 from .plan import extract_json, lenient_worker_json
 
 SOURCE_ERRORS = {"no_connection": "NO_CONNECTION"}
@@ -97,8 +97,16 @@ class TaskRunner:
             self.c.excluded_s += time.monotonic() - t0  # waiting for the owner does not use up the mission's time
 
     # ------------------------------------------------------------------ assignment
-    async def pick_agent(self, task: Task, load: dict[str, int]) -> Member:
-        preferred = next((m for m in self.c.workers if m.agent_id == task.assigned_agent_id and m.enabled), None)
+    async def pick_agent(self, task: Task, load: dict[str, int], tried: frozenset[str] = frozenset()) -> Member:
+        """``tried``: workers that already failed this task. A retry goes to somebody else when somebody else exists."""
+        preferred = next(
+            (
+                m
+                for m in self.c.workers
+                if m.agent_id == task.assigned_agent_id and m.enabled and m.agent_id not in tried
+            ),
+            None,
+        )
         if preferred is not None:  # the owner reassigned this task to a specific agent
             return preferred
         eligible = [
@@ -108,6 +116,13 @@ class TaskRunner:
             and m.agent_id not in (task.excluded_agents or [])
             and (m.role == task.role or task.role in m.capabilities)
         ]
+        fresh = [m for m in eligible if m.agent_id not in tried]
+        if not fresh and self.c.temporary:  # everybody on the mission team failed it (or none fits): look for one more
+            recruit = await self._recruit(task)
+            if recruit is not None:
+                fresh = [recruit]
+        if fresh:
+            eligible = fresh
         if not eligible:
             raise AttemptFailed("NO_WORKER", f"No available worker for the role {task.role!r}.", retry=False)
         if self.c.team_pattern == "selector" and len(eligible) > 1 and self.c.manager is not None:
@@ -127,17 +142,68 @@ class TaskRunner:
                 pass  # fall back to the rule below
         return min(eligible, key=lambda m: (load.get(m.agent_id, 0), self.c.workers.index(m)))
 
+    async def _recruit(self, task: Task) -> Member | None:
+        """No worker is left for this task's role (they failed or were excluded): add one more registered, available
+        agent that really matches, or None. Registered capabilities only; a skill nobody has is never assumed."""
+        from app.workforce import formation as F
+
+        async with self.d.db.session() as s:
+            pool = await F.load_pool(s, self.c.organization_id, home_team_id="")
+        taken = {m.agent_id for m in self.c.members} | set(task.excluded_agents or [])
+        need = F.Need(task.role, [], 1)
+        analysis = F.Analysis("simple", [need])
+        sel = F.select_workers(analysis, pool, max_workers=1, exclude=taken)
+        if not sel.picks:
+            return None
+        pick = sel.picks[0]
+        async with self.d.db.session() as s:
+            agent = await s.get(Agent, pick.agent_id)
+            if agent is None:
+                return None
+            await F.add_member(s, self.c.team_id, self.c.organization_id, pick)
+            member = Member(
+                agent.id,
+                agent.name,
+                pick.role,
+                list(pick.capabilities),
+                agent.enabled,
+                await load_member_spec(s, agent),
+                agent.avatar_color,
+            )
+            await s.commit()
+        self.c.members.append(member)
+        await mtx(
+            self.d,
+            self.c,
+            events=[
+                (
+                    "team.worker_recruited",
+                    {
+                        "mission_id": self.c.mission_id,
+                        "team_id": self.c.team_id,
+                        "agent_id": member.agent_id,
+                        "role": member.role,
+                        "reason": f"no worker left for {task.role}",
+                    },
+                    member.agent_id,
+                    task.id,
+                )
+            ],
+        )
+        return member
+
     # ------------------------------------------------------------------ the attempts loop
     async def run(self, task_id: str, load: dict[str, int]) -> None:
         limits = await self._limits()
         max_attempts = 1 + int(limits.get("max_retries", 2))
+        tried: set[str] = set()
         while True:
             task = await self._task(task_id)
             if task.attempts >= max_attempts:
                 break
             attempt = task.attempts + 1
             try:
-                worker = await self.pick_agent(task, load)
+                worker = await self.pick_agent(task, load, frozenset(tried))
             except AttemptFailed as f:
                 await self._fail(task, f, attempt, final=True)
                 return
@@ -194,6 +260,7 @@ class TaskRunner:
             try:
                 pr_number = await self._attempt(task, worker, attempt, limits)
             except AttemptFailed as f:
+                tried.add(worker.agent_id)
                 await self._report(worker, task, attempt, f"FAILED ({f.code}): {f.message}")
                 await self._fail(await self._task(task_id), f, attempt, final=(not f.retry or attempt >= max_attempts))
                 if not f.retry or attempt >= max_attempts:
@@ -201,6 +268,7 @@ class TaskRunner:
                 await asyncio.sleep(0.05)
                 continue
             except ConnectionFailure as exc:
+                tried.add(worker.agent_id)
                 failure = AttemptFailed(str(exc.code).upper(), exc.message, retry=True)
                 await self._report(worker, task, attempt, f"FAILED ({failure.code}): {failure.message}")
                 await self._fail(await self._task(task_id), failure, attempt, final=attempt >= max_attempts)

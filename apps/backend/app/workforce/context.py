@@ -80,6 +80,8 @@ class MissionCtx:
     team_pattern: str
     repo: Repo
     members: list[Member]
+    team_id: str = ""
+    temporary: bool = False  # the members are a mission team formed by the manager (workers may be recruited into it)
     live: dict[str, tuple[str, asyncio.Task[None]]] = field(default_factory=dict)  # task id -> (agent id, asyncio task)
     stop_reason: dict[str, str] = field(default_factory=dict)  # task id -> why it was cancelled
     excluded_s: float = 0.0

@@ -84,7 +84,7 @@ export function useDeleteTeam() {
 export function useCreateMission() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { team_id: string; title: string; objective: string; auto_approve_plan: boolean; limits?: Record<string, number> }) => api("/missions", MissionSchema, { method: "POST", body }),
+    mutationFn: (body: { team_id: string; title: string; objective: string; auto_approve_plan: boolean; formation?: "fixed" | "auto"; limits?: Record<string, number> }) => api("/missions", MissionSchema, { method: "POST", body }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: tkeys.missions }),
   });
 }

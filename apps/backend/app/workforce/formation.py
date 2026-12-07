@@ -1,0 +1,323 @@
+"""Dynamic team formation: the manager analyses a mission, then a temporary team is built from agents that really exist.
+
+Two separate steps keep this honest:
+
+1. The manager (a model) *analyses* the objective: complexity and which specializations it needs. It only proposes.
+2. ``select_workers`` (plain code) matches those needs against what is *registered*: the roles and capabilities the
+   owner gave each agent in the permanent teams, and the tools in each agent's saved configuration. A skill nobody
+   registered is never assumed; a need without a registered match is reported as missing.
+
+Permanent teams are only read, never changed. The chosen workers join a temporary team owned by the mission.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.ids import new_id
+from app.db.models import Agent, AgentVersion, ProviderConnection, Task, Team, TeamMember
+
+from .plan import PlanError, extract_json
+
+COMPLEXITY = ("simple", "moderate", "complex")
+# How many workers a mission of each size may use at most (the team's own max_workers is a second ceiling).
+COMPLEXITY_CAP = {"simple": 1, "moderate": 3, "complex": 8}
+LEADERS = ("manager", "reviewer")
+WORD = re.compile(r"[^a-z0-9_-]+")
+
+
+def _word(text: str) -> str:
+    return WORD.sub("-", text.strip().lower()).strip("-")[:30]
+
+
+@dataclass
+class Candidate:
+    """What the owner registered about one agent. Nothing here is guessed."""
+
+    agent_id: str
+    name: str
+    roles: set[str] = field(default_factory=set)  # roles in permanent teams (manager/reviewer are not worker roles)
+    capabilities: set[str] = field(default_factory=set)  # capabilities in permanent teams
+    tools: set[str] = field(default_factory=set)  # tools in the agent's saved configuration
+    role_text: str = ""  # the agent's free-text role; a weak hint only
+    available: bool = True  # enabled, has a connection and that connection is enabled
+    busy: int = 0  # tasks it is running right now (used to prefer the least busy)
+    home_roles: set[str] = field(default_factory=set)  # roles in the mission's own team
+
+
+@dataclass
+class Need:
+    role: str
+    skills: list[str]
+    workers: int
+    reason: str = ""
+
+
+@dataclass
+class Analysis:
+    complexity: str
+    needs: list[Need]
+
+
+@dataclass
+class Pick:
+    agent_id: str
+    name: str
+    role: str  # the role it works under in the temporary team (one it is registered for)
+    capabilities: list[str]
+    for_need: str
+    score: int
+
+
+@dataclass
+class Selection:
+    picks: list[Pick] = field(default_factory=list)
+    missing: list[dict[str, str]] = field(default_factory=list)  # needs nobody registered can cover
+    shortfall: list[dict[str, Any]] = field(default_factory=list)  # asked for more workers than exist
+
+
+# --- the analysis (a model's reply)
+def parse_analysis(text: str, max_workers: int) -> Analysis:
+    try:
+        data = extract_json(text)
+    except ValueError as exc:
+        raise PlanError(["the reply was not valid JSON"]) from exc
+    if not isinstance(data, dict):
+        raise PlanError(["the reply must be a JSON object"])
+    problems: list[str] = []
+    complexity = str(data.get("complexity", "")).strip().lower()
+    if complexity not in COMPLEXITY:
+        problems.append(f"complexity must be one of {', '.join(COMPLEXITY)}")
+    raw = data.get("needs")
+    needs: list[Need] = []
+    if not isinstance(raw, list) or not raw:
+        problems.append("needs must be a non-empty list")
+    else:
+        for i, item in enumerate(raw[:12]):
+            if not isinstance(item, dict):
+                problems.append(f"need {i + 1} is not an object")
+                continue
+            role = _word(str(item.get("role", "")))
+            if not role:
+                problems.append(f"need {i + 1} has no role")
+                continue
+            skills_raw = item.get("skills") or []
+            skills = (
+                [_word(str(s)) for s in skills_raw if isinstance(s, str) and _word(s)]
+                if isinstance(skills_raw, list)
+                else []
+            )
+            n = item.get("workers", 1)
+            if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+                n = 1
+            needs.append(
+                Need(
+                    role,
+                    list(dict.fromkeys(skills))[:10],
+                    min(n, max(1, max_workers)),
+                    str(item.get("reason", ""))[:300],
+                )
+            )
+    if problems:
+        raise PlanError(problems)
+    return Analysis(complexity, needs)
+
+
+# ----------------------------------------------------------------------------------------- matching (plain code)
+def match_score(c: Candidate, need: Need) -> int:
+    """0 = not qualified. A registered role or capability counts most, a tool a little; free text never qualifies."""
+    strong = 0
+    if need.role in c.roles:
+        strong += 10
+    if need.role in c.capabilities:
+        strong += 6
+    strong += 3 * sum(1 for s in need.skills if s in c.capabilities)
+    strong += 1 * sum(1 for s in need.skills if s in c.tools)
+    if strong == 0:
+        return 0
+    weak = 1 if (need.role and need.role in c.role_text.lower()) else 0
+    return strong + weak
+
+
+def _worker_role(c: Candidate, need: Need) -> str:
+    if need.role in c.roles:
+        return need.role
+    registered = sorted(r for r in c.roles if r not in LEADERS)
+    return registered[0] if registered else need.role
+
+
+def select_workers(
+    analysis: Analysis, pool: list[Candidate], *, max_workers: int, exclude: set[str] | None = None
+) -> Selection:
+    """Pick the fewest suitable workers: within the size cap and ``max_workers``, one worker per agent."""
+    cap = min(COMPLEXITY_CAP[analysis.complexity], max(1, max_workers))
+    taken: set[str] = set(exclude or ())
+    out = Selection()
+    for need in analysis.needs:
+        ranked = sorted(
+            ((match_score(c, need), c) for c in pool if c.available and c.agent_id not in taken),
+            key=lambda sc: (-sc[0], sc[1].busy, sc[1].name),
+        )
+        ranked = [(s, c) for s, c in ranked if s > 0]
+        if not ranked and not any(p.for_need == need.role for p in out.picks):
+            out.missing.append({"role": need.role, "reason": "no_registered_agent"})
+            continue
+        want = need.workers
+        got = 0
+        for score, c in ranked:
+            if got >= want or len(out.picks) >= cap:
+                break
+            taken.add(c.agent_id)
+            out.picks.append(Pick(c.agent_id, c.name, _worker_role(c, need), sorted(c.capabilities), need.role, score))
+            got += 1
+        if got < want and got > 0:
+            out.shortfall.append({"role": need.role, "asked": want, "got": got})
+        if got == 0 and ranked:
+            out.shortfall.append({"role": need.role, "asked": want, "got": 0, "reason": "size_cap"})
+    return out
+
+
+# --- the registered pool (database)
+async def load_pool(session: AsyncSession, organization_id: str, *, home_team_id: str) -> list[Candidate]:
+    """Every agent that is a member of a permanent team, with the roles/capabilities/tools the owner registered."""
+    rows = (
+        await session.execute(
+            select(TeamMember, Team)
+            .join(Team, Team.id == TeamMember.team_id)
+            .where(Team.organization_id == organization_id, Team.kind == "permanent")
+        )
+    ).all()
+    by_agent: dict[str, Candidate] = {}
+    for member, team in rows:
+        agent = await session.get(Agent, member.agent_id)
+        if agent is None or agent.deleted_at is not None:
+            continue
+        c = by_agent.get(agent.id)
+        if c is None:
+            spec = (
+                await session.execute(
+                    select(AgentVersion.spec).where(
+                        AgentVersion.agent_id == agent.id, AgentVersion.version == agent.current_version
+                    )
+                )
+            ).scalar_one_or_none() or {}
+            conn_id = spec.get("connection_id")
+            conn = await session.get(ProviderConnection, conn_id) if conn_id else None
+            busy = len(
+                (
+                    await session.execute(
+                        select(Task.id).where(Task.assigned_agent_id == agent.id, Task.status == "running")
+                    )
+                ).all()
+            )
+            c = Candidate(
+                agent.id,
+                agent.name,
+                tools=set(spec.get("tools") or []),
+                role_text=str(spec.get("role") or ""),
+                available=bool(agent.enabled and conn is not None and conn.enabled),
+                busy=busy,
+            )
+            by_agent[agent.id] = c
+        if member.role not in LEADERS:
+            c.roles.add(member.role)
+            c.capabilities.update(member.capabilities or [])
+        if team.id == home_team_id:
+            c.home_roles.add(member.role)
+    return list(by_agent.values())
+
+
+def registered_specializations(pool: list[Candidate]) -> list[tuple[str, list[str], int]]:
+    """(role, capabilities, agents) for the analysis prompt: only what is really registered and usable."""
+    roles: dict[str, tuple[set[str], int]] = {}
+    for c in pool:
+        if not c.available:
+            continue
+        for r in c.roles:
+            caps, n = roles.get(r, (set(), 0))
+            roles[r] = (caps | c.capabilities, n + 1)
+    return [(r, sorted(caps), n) for r, (caps, n) in sorted(roles.items())]
+
+
+async def create_temporary_team(
+    session: AsyncSession,
+    *,
+    home: Team,
+    team_id: str,
+    mission_id: str,
+    title: str,
+    manager: TeamMember,
+    reviewer: TeamMember | None,
+    picks: list[Pick],
+) -> Team:
+    """A team owned by the mission. The owner's permanent team is not touched."""
+    team = Team(
+        id=team_id,
+        organization_id=home.organization_id,
+        name=f"Mission team · {title}"[:120],
+        description=f"Formed by the manager for mission {mission_id}.",
+        pattern=home.pattern,
+        limits=dict(home.limits or {}),
+        kind="temporary",
+        mission_id=mission_id,
+        created_by=home.created_by,
+    )
+    session.add(team)
+    await session.flush()
+    pos = 0
+
+    def add(agent_id: str, role: str, caps: list[str]) -> None:
+        nonlocal pos
+        session.add(
+            TeamMember(
+                id=new_id("tmem"),
+                organization_id=home.organization_id,
+                team_id=team.id,
+                agent_id=agent_id,
+                role=role,
+                capabilities=caps,
+                position=pos,
+            )
+        )
+        pos += 1
+
+    add(manager.agent_id, "manager", list(manager.capabilities or []))
+    for p in picks:
+        add(p.agent_id, p.role, p.capabilities)
+    if reviewer is not None:
+        add(reviewer.agent_id, "reviewer", list(reviewer.capabilities or []))
+    await session.flush()
+    return team
+
+
+async def add_member(session: AsyncSession, team_id: str, organization_id: str, pick: Pick) -> None:
+    last = (
+        (
+            await session.execute(
+                select(TeamMember.position).where(TeamMember.team_id == team_id).order_by(TeamMember.position.desc())
+            )
+        )
+        .scalars()
+        .first()
+    )
+    session.add(
+        TeamMember(
+            id=new_id("tmem"),
+            organization_id=organization_id,
+            team_id=team_id,
+            agent_id=pick.agent_id,
+            role=pick.role,
+            capabilities=pick.capabilities,
+            position=(last or 0) + 1,
+        )
+    )
+
+
+def now() -> float:
+    return time.time()

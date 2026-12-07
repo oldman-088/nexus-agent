@@ -375,6 +375,25 @@ class NotificationCreatedPayload(BaseModel):
     kind: str
 
 
+class TeamFormedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mission_id: str
+    team_id: str
+    complexity: str | None = None
+    workers: list[Any]
+    missing: list[Any] | None = None
+    fallback: str | None = None
+
+
+class TeamWorkerRecruitedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mission_id: str
+    team_id: str | None = None
+    agent_id: str
+    role: str
+    reason: str | None = None
+
+
 PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "run.created": RunCreatedPayload,
     "run.started": RunStartedPayload,
@@ -429,6 +448,8 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "workspace.updated": WorkspaceUpdatedPayload,
     "sandbox.output": SandboxOutputPayload,
     "notification.created": NotificationCreatedPayload,
+    "team.formed": TeamFormedPayload,
+    "team.worker_recruited": TeamWorkerRecruitedPayload,
 }
 
 EVENT_TYPES = tuple(PAYLOAD_MODELS)

@@ -73,6 +73,8 @@ def view(team: Team, members: list[TeamMember], agents: dict[str, Agent]) -> dic
         "description": team.description,
         "pattern": team.pattern,
         "limits": {**DEFAULT_LIMITS, **(team.limits or {})},
+        "kind": team.kind,
+        "mission_id": team.mission_id,
         "created_at": team.created_at,
         "members": [
             {
@@ -139,17 +141,13 @@ async def team_view(session: AsyncSession, team: Team) -> dict[str, Any]:
     return view(team, members, await _agents(session, team.organization_id, [m.agent_id for m in members]))
 
 
-async def list_teams(session: AsyncSession, ctx: AuthContext) -> list[dict[str, Any]]:
+async def list_teams(session: AsyncSession, ctx: AuthContext, include_temporary: bool = False) -> list[dict[str, Any]]:
+    """The owner's teams. Temporary mission teams are left out unless asked for: they belong to their mission."""
     require(ctx, "agents:read")
-    teams = (
-        (
-            await session.execute(
-                select(Team).where(Team.organization_id == ctx.organization_id).order_by(Team.created_at)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    query = select(Team).where(Team.organization_id == ctx.organization_id)
+    if not include_temporary:
+        query = query.where(Team.kind == "permanent")
+    teams = (await session.execute(query.order_by(Team.created_at))).scalars().all()
     return [await team_view(session, t) for t in teams]
 
 
@@ -175,6 +173,10 @@ async def create_team(session: AsyncSession, ctx: AuthContext, body: TeamBody) -
 async def update_team(session: AsyncSession, ctx: AuthContext, team_id: str, body: TeamBody) -> dict[str, Any]:
     require(ctx, "agents:write")
     team = await get_team(session, ctx, team_id)
+    if team.kind != "permanent":
+        raise AppError(
+            "team_is_temporary", "A temporary mission team is managed by its manager and cannot be edited.", 409
+        )
     team.name, team.description, team.pattern, team.limits = (
         body.name.strip(),
         body.description,

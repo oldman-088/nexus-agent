@@ -11,6 +11,7 @@ from .plan import is_software_team
 
 PLANNER = "[NEXUS-ROLE planner]"
 REPLAN = "[NEXUS-ROLE planner replan]"
+FORMATION = "[NEXUS-ROLE formation]"
 WORKER = "[NEXUS-ROLE worker]"
 REVIEWER = "[NEXUS-ROLE reviewer]"
 AGGREGATOR = "[NEXUS-ROLE aggregator]"
@@ -58,8 +59,34 @@ CONTRACT_HINT = "If frontend and backend work are both needed, include a task th
 PLAN_FORMAT = f"{PLAN_FORMAT_BASE} {CONTRACT_HINT}"  # the software team's wording, unchanged
 
 
+def formation_prompt(objective: str, available: list[tuple[str, list[str], int]], max_workers: int) -> str:
+    """Ask the manager which specializations the objective needs. ``available``: (role, registered capabilities, agents)."""
+    lines = [
+        FORMATION,
+        f"Objective: {objective}",
+        "Registered specializations in the organization (role: capabilities, agents):",
+    ]
+    lines += [f"- {role}: {', '.join(caps) or '-'} ({n})" for role, caps, n in available]
+    lines.append(f"At most {max_workers} workers may be used.")
+    lines.append(
+        "Analyze the objective: what kind of work it is, how complex, and which specializations it truly needs. "
+        "Ask only for what the objective needs and do not ask for workers it does not need; a small job needs one worker. "
+        "Prefer the registered roles and capabilities above. If the objective needs a specialization that is not registered, "
+        "still name it so the owner can see the gap; never claim a skill that is not listed."
+    )
+    lines.append(
+        'Reply with ONLY a JSON object: {"complexity": "simple" | "moderate" | "complex", "needs": '
+        '[{"role": "<specialization>", "skills": ["<capability>"], "workers": <how many>, "reason": "<why>"}]}.'
+    )
+    return "\n".join(lines)
+
+
 def planner_prompt(
-    objective: str, clarifications: list[dict[str, str]], team: list[tuple[str, list[str]]], max_tasks: int
+    objective: str,
+    clarifications: list[dict[str, str]],
+    team: list[tuple[str, list[str]]],
+    max_tasks: int,
+    missing: list[str] | None = None,
 ) -> str:
     lines = [PLANNER, f"Objective: {objective}"]
     if clarifications:
@@ -69,6 +96,11 @@ def planner_prompt(
     lines += [f"- {role}: {', '.join(caps) or '-'}" for role, caps in team]
     workers = [r for r, _c in team]
     lines.append(f"Workers available at the same time: {len(workers)}")
+    if missing:
+        lines.append(
+            f"No registered worker has these specializations: {', '.join(missing)}. Do not plan tasks for them; "
+            "say in the task descriptions what could not be covered."
+        )
     lines.append(f"Use at most {max_tasks} tasks, and fewer when that gives a better result.")
     lines.append(PLANNER_GUIDE)
     software = is_software_team([r for r, _caps in team] + [c for _r, caps in team for c in caps])

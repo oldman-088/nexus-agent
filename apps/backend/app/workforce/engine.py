@@ -21,6 +21,7 @@ from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
 from app.db.models import Agent, Approval, Mission, PullRequest, Run, Task, TaskDependency, Team, TeamMember
 
+from . import formation as F
 from . import prompts as P
 from .context import (
     TERMINAL,
@@ -152,6 +153,7 @@ class WorkforceEngine:
                 )
             assert m.run_id is not None
             ctx = MissionCtx(m.id, m.organization_id, m.run_id, team.pattern, Repo(self.d.repos_dir / m.id), members)
+            ctx.team_id, ctx.temporary = team.id, team.kind == "temporary"
             ctx.call_timeout_s = float(m.limits.get("call_timeout_s", 180))
             ctx.call_retries = int(m.limits.get("call_retries", 2))
             ctx.call_retry_wait_s = float(m.limits.get("call_retry_wait_s", 30))
@@ -311,6 +313,10 @@ class WorkforceEngine:
         if manager is None:
             await self._fail(ctx, "NO_MANAGER", "The team has no manager.")
             return
+        if (m.state or {}).get("formation") == "auto" and not (m.state or {}).get("formed"):
+            if not await self._form_team(ctx, m):
+                return
+            m = await self._mission(ctx)
         replan = (m.state or {}).get("replan")
         existing_tasks = await self._tasks_of(ctx)
         done_keys = [t.key for t in existing_tasks if t.status == "completed"]
@@ -326,7 +332,8 @@ class WorkforceEngine:
                 ctx.team_roster(),
             )
         else:
-            prompt = P.planner_prompt(m.objective, list(m.clarifications or []), ctx.team_roster(), 12)
+            missing = [str(x.get("role", "")) for x in ((m.state or {}).get("formed") or {}).get("missing", [])]
+            prompt = P.planner_prompt(m.objective, list(m.clarifications or []), ctx.team_roster(), 12, missing)
         tasks: list[PlanTask] = []
         warnings: list[str] = []
         question: str | None = None
@@ -364,6 +371,149 @@ class WorkforceEngine:
         if not (isinstance(wanted, int) and not isinstance(wanted, bool) and wanted >= 1):
             wanted = (m.plan or {}).get("parallel")  # a replan without a new choice keeps the old one
         await self._store_plan(ctx, m, tasks, warnings, replan, wanted)
+
+    async def _form_team(self, ctx: MissionCtx, m: Mission) -> bool:
+        """The manager analyses the mission, then the fewest suitable registered workers become a temporary team.
+
+        Returns False when the mission was stopped here (failed). When the analysis cannot be obtained the mission
+        keeps its own team, and that is recorded and shown (never silent).
+        """
+        manager, reviewer = ctx.manager, ctx.reviewer
+        if manager is None:
+            await self._fail(ctx, "NO_MANAGER", "The team has no manager.")
+            return False
+        max_workers = int(m.limits.get("max_workers", MAX_PARALLEL))
+        async with self.d.db.session() as s:
+            pool = await F.load_pool(s, ctx.organization_id, home_team_id=m.team_id)
+        leaders = {manager.agent_id} | ({reviewer.agent_id} if reviewer else set())
+        pool = [c for c in pool if c.agent_id not in leaders]
+        prompt = P.formation_prompt(m.objective, F.registered_specializations(pool), max_workers)
+        analysis: F.Analysis | None = None
+        problems: list[str] = []
+        for _try in (1, 2):
+            text = await self._ask(
+                ctx,
+                manager,
+                prompt
+                + (
+                    f"\nYour previous analysis was invalid: {'; '.join(problems)}. Fix these problems."
+                    if problems
+                    else ""
+                ),
+                m.id,
+            )
+            if text is None:
+                return False
+            try:
+                analysis = F.parse_analysis(text, max_workers)
+                break
+            except PlanError as e:
+                problems = e.problems
+        if analysis is None:
+            reason = "analysis_failed: " + "; ".join(problems)
+            kept: dict[str, Any] = {
+                "team_id": m.team_id,
+                "fallback": reason,
+                "workers": [],
+                "missing": [],
+                "shortfall": [],
+            }
+            await mtx(
+                self.d,
+                ctx,
+                mission={"state": {**(m.state or {}), "formed": kept}},
+                events=[
+                    (
+                        "team.formed",
+                        {
+                            "mission_id": m.id,
+                            "team_id": m.team_id,
+                            "complexity": "unknown",
+                            "workers": [],
+                            "missing": [],
+                            "fallback": reason,
+                        },
+                        manager.agent_id,
+                        None,
+                    )
+                ],
+            )
+            return True
+        selection = F.select_workers(analysis, pool, max_workers=max_workers)
+        if not selection.picks:
+            wanted = ", ".join(x["role"] for x in selection.missing) or "any worker"
+            await self._fail(
+                ctx,
+                "FORMATION_NO_WORKERS",
+                f"No registered, available agent matches what this mission needs ({wanted}). "
+                "Add or enable suitable agents.",
+            )
+            return False
+        workers = [
+            {"agent_id": p.agent_id, "name": p.name, "role": p.role, "for": p.for_need, "capabilities": p.capabilities}
+            for p in selection.picks
+        ]
+        formed: dict[str, Any] = {
+            "complexity": analysis.complexity,
+            "needs": [
+                {"role": n.role, "skills": n.skills, "workers": n.workers, "reason": n.reason} for n in analysis.needs
+            ],
+            "workers": workers,
+            "missing": selection.missing,
+            "shortfall": selection.shortfall,
+            "home_team_id": m.team_id,
+        }
+        team_id = new_id("team")
+
+        async def build(s: AsyncSession) -> None:
+            home = await s.get(Team, m.team_id)
+            mission = await s.get(Mission, m.id)
+            assert home is not None and mission is not None
+            members = {
+                r.agent_id: r
+                for r in (await s.execute(select(TeamMember).where(TeamMember.team_id == home.id))).scalars()
+            }
+            team = await F.create_temporary_team(
+                s,
+                home=home,
+                team_id=team_id,
+                mission_id=m.id,
+                title=m.title,
+                manager=members[manager.agent_id],
+                reviewer=members[reviewer.agent_id] if reviewer else None,
+                picks=selection.picks,
+            )
+            mission.team_id = team.id
+            mission.state = {**(m.state or {}), "formed": {**formed, "team_id": team.id}}
+
+        await mtx(
+            self.d,
+            ctx,
+            extra=build,
+            events=[
+                (
+                    "team.formed",
+                    {
+                        "mission_id": m.id,
+                        "team_id": team_id,
+                        "complexity": analysis.complexity,
+                        "workers": workers,
+                        "missing": selection.missing,
+                        "fallback": None,
+                    },
+                    manager.agent_id,
+                    None,
+                )
+            ],
+        )
+        fresh = await self._load(ctx.mission_id)
+        ctx.members, ctx.team_pattern, ctx.team_id, ctx.temporary = (
+            fresh.members,
+            fresh.team_pattern,
+            fresh.team_id,
+            fresh.temporary,
+        )
+        return True
 
     async def _ask(self, ctx: MissionCtx, member: Member, prompt: str, mission_id: str) -> str | None:
         try:

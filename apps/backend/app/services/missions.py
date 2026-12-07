@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
@@ -43,6 +43,9 @@ class MissionBody(BaseModel):
     objective: str = Field(min_length=1, max_length=8000)
     auto_approve_plan: bool = False
     limits: dict[str, int] = Field(default_factory=dict)
+    # fixed: the whole chosen team works.
+    # auto: the manager forms a temporary team of just the workers the mission needs.
+    formation: Literal["fixed", "auto"] = "fixed"
 
 
 async def engaged(session: AsyncSession, org_id: str) -> bool:
@@ -74,6 +77,8 @@ def mission_view(m: Mission) -> dict[str, Any]:
         "error": m.error,
         "repo_path": m.repo_path,
         "pause_reason": m.pause_reason,
+        "formation": (m.state or {}).get("formation", "fixed"),
+        "formed": (m.state or {}).get("formed"),
         "replans": m.replans,
         "created_at": m.created_at,
         "started_at": m.started_at,
@@ -140,6 +145,9 @@ async def create_mission(
         a.id: a
         for a in (await session.execute(select(Agent).where(Agent.id.in_([m.agent_id for m in members])))).scalars()
     }
+    if body.formation == "auto":
+        # The manager picks the workers itself: a disabled worker is just not available, it does not block the mission.
+        members = [m for m in members if m.role in ("manager", "reviewer") or agents[m.agent_id].enabled]
     check_ready(members, agents)
     manager = next(m for m in members if m.role == "manager")
     version = (
@@ -188,7 +196,7 @@ async def create_mission(
         limits=limits,
         run_id=run.id,
         created_by=ctx.user_id,
-        state={},
+        state={"formation": "auto"} if body.formation == "auto" else {},
     )
     session.add(mission)
     await session.flush()

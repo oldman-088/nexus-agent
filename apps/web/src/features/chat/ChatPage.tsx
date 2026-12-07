@@ -85,7 +85,7 @@ export function ChatPage() {
     if (!managedTeam) return;
     try {
       const title = text.replace(/\s+/g, " ").slice(0, 80);
-      const m = await createMission.mutateAsync({ team_id: managedTeam.id, title, objective: text, auto_approve_plan: false });
+      const m = await createMission.mutateAsync({ team_id: managedTeam.id, title, objective: text, auto_approve_plan: false, formation: "auto" });
       void navigate(`/missions/${m.id}`);
     } catch (e) {
       toast("danger", e instanceof ApiError ? t(`missions.errors.${e.code}`, { defaultValue: e.message }) : t("errors.generic"));

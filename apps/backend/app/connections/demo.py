@@ -117,6 +117,8 @@ class DemoConnection:
             return self._plan(user)
         if first == P.REPLAN:
             return self._replan(user)
+        if first == P.FORMATION:
+            return self._formation(user)
         if first == P.WORKER:
             return self._work(user)
         if first == P.REVIEWER:
@@ -130,6 +132,14 @@ class DemoConnection:
         if "[NEXUS-ACTION-PROTOCOL v1]" in system:
             return "FINAL: Demo reply to: " + user[-200:].strip()
         return "Demo reply to: " + user[-300:].strip()
+
+    def _formation(self, prompt: str) -> str:
+        """Scripted analysis: one worker of the first registered role (a scripted model cannot judge the objective)."""
+        m = re.search(r"^- ([a-z0-9_-]+):", prompt, re.M)
+        role = m.group(1) if m else "coder"
+        return json.dumps(
+            {"complexity": "moderate", "needs": [{"role": role, "skills": [], "workers": 2, "reason": "demo"}]}
+        )
 
     def _plan(self, prompt: str) -> str:
         objective = P.field(prompt, "Objective")

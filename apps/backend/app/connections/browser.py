@@ -87,9 +87,7 @@ class BrowserSessionConnection:
                     if (await self.bridge.tab(self.tab_id)).get("connected"):
                         return
                 live = [
-                    t
-                    for t in await self.bridge.tabs()
-                    if t.get("connected") and t.get("adapter_id") == self.adapter_id
+                    t for t in await self.bridge.tabs() if t.get("connected") and t.get("adapter_id") == self.adapter_id
                 ]
             except (BridgeUnavailable, BridgeError):
                 return

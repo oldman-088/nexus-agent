@@ -55,6 +55,8 @@ export const EVENT_PAYLOADS = {
   "workspace.updated": z.object({ reason: z.string() }),
   "sandbox.output": z.object({ text: z.string() }),
   "notification.created": z.object({ kind: z.string() }),
+  "team.formed": z.object({ mission_id: z.string(), team_id: z.string(), complexity: z.string().optional(), workers: z.array(z.unknown()), missing: z.array(z.unknown()).optional(), fallback: z.string().nullable().optional() }),
+  "team.worker_recruited": z.object({ mission_id: z.string(), team_id: z.string().optional(), agent_id: z.string(), role: z.string(), reason: z.string().optional() }),
 } as const;
 
 export type EventType = keyof typeof EVENT_PAYLOADS;

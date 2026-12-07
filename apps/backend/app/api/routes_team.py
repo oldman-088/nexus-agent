@@ -46,8 +46,8 @@ class MessageBody(BaseModel):
 
 # ------------------------------------------------------------------------------------------ teams
 @router.get("/teams")
-async def list_teams(ctx: Ctx, session: Session) -> dict[str, Any]:
-    return {"teams": await teams_svc.list_teams(session, ctx)}
+async def list_teams(ctx: Ctx, session: Session, include_temporary: bool = False) -> dict[str, Any]:
+    return {"teams": await teams_svc.list_teams(session, ctx, include_temporary)}
 
 
 @router.post("/teams", status_code=201)

@@ -19,7 +19,7 @@ from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
 from . import prompts as P
 from .context import Member, MissionCtx, WorkforceDeps, ack_messages, call_role, mtx, post_message
-from .plan import extract_json
+from .plan import extract_json, lenient_worker_json
 
 SOURCE_ERRORS = {"no_connection": "NO_CONNECTION"}
 
@@ -300,15 +300,24 @@ class TaskRunner:
             self.d, self.c, worker, prompt, task_id=task.id, key=f"{self.c.mission_id}:{task.id}:{attempt}"
         )
         try:
-            data = extract_json(text)
-            if not isinstance(data, dict):
-                raise ValueError("not an object")
+            try:
+                data = extract_json(text)
+                if not isinstance(data, dict):
+                    raise ValueError("not an object")
+            except ValueError:
+                data = lenient_worker_json(text)  # broken JSON (e.g. unescaped quotes in code) is rescued by its keys
+                if data is None:
+                    raise
             files = validate_files([f for f in data.get("files", []) if isinstance(f, dict)])
         except (ValueError, GitError) as exc:
             raise AttemptFailed(
                 "BAD_WORKER_OUTPUT",
-                f"The worker's answer could not be used: {exc}",
-                feedback="Reply with ONLY the JSON object described, with valid relative file paths.",
+                f"The worker's answer could not be used: {exc}. Start of the reply: {text[:200]!r}",
+                feedback=(
+                    "Reply with ONLY the JSON object described, with valid relative file paths. "
+                    'Inside "content" escape every double quote as \\" and every line break as \\n '
+                    "(or use single quotes in the code)."
+                ),
             ) from exc
         summary = str(data.get("summary") or task.title)[:500]
 

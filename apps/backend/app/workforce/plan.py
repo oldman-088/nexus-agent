@@ -52,6 +52,38 @@ def extract_json(text: str) -> Any:
     return value
 
 
+_FILE_HEAD = re.compile(r'"path"\s*:\s*"([^"\n]+)"\s*,\s*"content"\s*:\s*"')
+_ESCAPES = {'"': '"', "\\": "\\", "/": "/", "n": "\n", "r": "\r", "t": "\t"}
+
+
+def lenient_worker_json(text: str) -> dict[str, Any] | None:
+    """Rescue a worker reply whose JSON is broken, typically code with unescaped double quotes in ``content``.
+
+    Reads ``summary`` and every ``{"path": ..., "content": ...}`` pair by their keys instead of by JSON syntax.
+    Returns None when no file can be found.
+    """
+    body = text.strip()
+    fence = re.search(r"```(?:json)?\s*(.*?)```", body, re.S | re.I)
+    if fence:
+        body = fence.group(1).strip()
+    heads = list(_FILE_HEAD.finditer(body))
+    if not heads:
+        return None
+    files: list[dict[str, str]] = []
+    for i, h in enumerate(heads):
+        last = i == len(heads) - 1
+        seg = body[h.end() : heads[i + 1].start() if not last else len(body)]
+        seg = (
+            re.sub(r'"\s*\}\s*\]\s*\}\s*$', "", seg.rstrip())
+            if last
+            else re.sub(r'"\s*\}\s*,?\s*\{?\s*$', "", seg.rstrip())
+        )
+        content = re.sub(r"\\(.)", lambda m: _ESCAPES.get(m.group(1), m.group(0)), seg)
+        files.append({"path": h.group(1), "content": content})
+    summary = re.search(r'"summary"\s*:\s*"((?:[^"\\]|\\.)*)"', body)
+    return {"summary": summary.group(1) if summary else "", "files": files}
+
+
 def find_cycle(deps: dict[str, list[str]]) -> list[str] | None:
     """Kahn's algorithm. Returns the keys left in a cycle, or None when the graph is acyclic."""
     indegree = {k: 0 for k in deps}

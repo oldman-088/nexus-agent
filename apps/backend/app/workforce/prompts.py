@@ -78,7 +78,7 @@ def worker_prompt(
     if feedback:
         lines.append(f"Review feedback: {feedback}")
     lines.append(
-        'Reply with ONLY a JSON object: {"summary": "...", "files": [{"path": "relative/path.ext", "content": "full file text"}]}. Relative paths only; at most 20 files.'
+        'Reply with ONLY a JSON object: {"summary": "...", "files": [{"path": "relative/path.ext", "content": "full file text"}]}. Relative paths only; at most 20 files. Inside "content" escape double quotes as \\" and line breaks as \\n.'
     )
     return "\n".join(lines)
 

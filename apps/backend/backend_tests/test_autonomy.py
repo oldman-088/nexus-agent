@@ -164,3 +164,23 @@ async def test_a_link_failure_with_no_answer_is_sent_again_after_a_wait(env: Env
         "error"
     ]  # the planner's first call was lost, then resent
     assert d["mission"]["replans"] == 0 and conn.calls > 1
+
+
+def test_broken_worker_json_is_rescued_by_its_keys() -> None:
+    from app.workforce.plan import extract_json, lenient_worker_json
+
+    broken = '{"summary":"adds greet","files":[{"path":"greet.py","content":"def greet(n):\\n    return "Hello, " + n"},{"path":"a/b.txt","content":"x\\ty"}]}'
+    try:
+        extract_json(broken)
+        raise AssertionError("should not be valid JSON")
+    except ValueError:
+        pass
+    got = lenient_worker_json(broken)
+    assert got is not None and got["summary"] == "adds greet"
+    assert got["files"] == [
+        {"path": "greet.py", "content": 'def greet(n):\n    return "Hello, " + n'},
+        {"path": "a/b.txt", "content": "x\ty"},
+    ]
+    fenced = '```json\n{"summary":"s","files":[{"path":"m.py","content":"print("hi")"}]}\n```'
+    assert lenient_worker_json(fenced)["files"] == [{"path": "m.py", "content": 'print("hi")'}]  # type: ignore[index]
+    assert lenient_worker_json("sorry, I cannot do that") is None

@@ -210,8 +210,13 @@ async def test_two_parallel_approvals_are_answered_one_at_a_time(env: Env) -> No
     run_id = await start(env, await make(env, d))
     first, second = await pending(env, run_id, 2)
     await env.api("POST", f"/approvals/{second['id']}/approve", json={})
-    await asyncio.sleep(0.5)
-    assert (await state(env, run_id))["status"] == "waiting_approval"
+    # Answering B resumes the graph briefly ("running") and it then waits again for A. How long the resume takes
+    # depends on machine load, so wait for the settled state instead of guessing a delay; the run must never finish.
+    deadline = time.monotonic() + 15
+    while (await state(env, run_id))["status"] != "waiting_approval":
+        assert (await state(env, run_id))["status"] == "running", "the run must still be alive and unfinished"
+        assert time.monotonic() < deadline, "the run never went back to waiting for the first approval"
+        await asyncio.sleep(0.05)
     await env.api("POST", f"/approvals/{first['id']}/approve", json={})
     assert (await env.wait_run(run_id))["output"] == "done"
     assert len([t for t in await types(env, run_id) if t[0] == "approval.requested"]) == 2

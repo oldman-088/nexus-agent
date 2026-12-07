@@ -457,9 +457,7 @@ class TaskRunner:
                 self.d,
                 self.c,
                 reviewer,
-                P.reviewer_prompt(
-                    pr.number, pr.title, pr.body, diff, strict, task.description, await self._objective()
-                ),
+                P.reviewer_prompt(pr.number, pr.title, pr.body, diff, strict, task.description),
                 task_id=task.id,
             )
             try:

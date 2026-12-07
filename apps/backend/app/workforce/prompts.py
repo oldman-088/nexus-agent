@@ -15,7 +15,7 @@ WORKER = "[NEXUS-ROLE worker]"
 REVIEWER = "[NEXUS-ROLE reviewer]"
 AGGREGATOR = "[NEXUS-ROLE aggregator]"
 SELECTOR = "[NEXUS-ROLE selector]"
-STRICT_JSON = "Your last reply was not valid JSON. Reply again with one JSON object only, no prose, inside ONE ```json code fence."
+STRICT_JSON = "Your last reply was not valid JSON. Reply again with strict JSON only: one object, no prose, inside ONE ```json code fence."
 
 # Quality guidance. It only adds standards; the replies stay machine-readable, and the owner's words are never narrowed.
 PLANNER_GUIDE = (
@@ -42,7 +42,7 @@ WORKER_GUIDE = (
     "If review feedback is given, fix every point of it. The summary says what you did and any assumption you made."
 )
 REVIEWER_GUIDE = (
-    "You are a strict but fair senior reviewer. Check the diff against the task and the objective: is it correct and complete, "
+    "You are a strict but fair senior reviewer. Check the diff against the task: is it correct and complete, "
     "does it run, are edge cases and tests covered, is it secure and readable, and does it avoid placeholders. "
     "Approve when the task is fully done without real defects. Request changes only for concrete defects, and make each comment "
     "specific and actionable (file, what is wrong, what to do). Do not block on personal style preferences."

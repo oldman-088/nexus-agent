@@ -788,7 +788,9 @@
       "math_error": "That calculation is not possible."
     },
     "truncated": "shortened",
-    "knowledgeNotConfigured": "Knowledge search is not configured yet."
+    "knowledgeNotConfigured": "Knowledge search is not configured yet.",
+    "autoDelegate": "Delegate automatically",
+    "autoDelegateHelp": "The manager decides whether each message is just conversation or work for the team. Off by default."
   },
   "approvals": {
     "title": "Approvals",

@@ -12,6 +12,7 @@ from .plan import is_software_team
 PLANNER = "[NEXUS-ROLE planner]"
 REPLAN = "[NEXUS-ROLE planner replan]"
 FORMATION = "[NEXUS-ROLE formation]"
+DELEGATION = "[NEXUS-ROLE delegation]"
 WORKER = "[NEXUS-ROLE worker]"
 REVIEWER = "[NEXUS-ROLE reviewer]"
 AGGREGATOR = "[NEXUS-ROLE aggregator]"
@@ -188,3 +189,19 @@ def field(text: str, name: str) -> str:
     """Value of a ``Name: value`` line in one of the prompts above (used by the scripted demo model)."""
     m = re.search(rf"^{re.escape(name)}:\s*(.*)$", text, re.M)
     return m.group(1).strip() if m else ""
+
+
+def delegation_prompt(message: str, roster: list[tuple[str, list[str]]]) -> str:
+    """Ask the manager what an owner's chat message is: just talk, work for the team, or a job needing a formed team."""
+    lines = [DELEGATION, f"Owner's message: {message}", "Your team (role: capabilities):"]
+    lines += [f"- {role}: {', '.join(caps) or '-'}" for role, caps in roster]
+    lines.append(
+        'Decide: "chat" = conversation, a question or advice you can answer yourself, nothing to build or do; '
+        '"work" = a concrete job your own team can carry out; '
+        '"team" = a larger job that needs several different specializations, planning and a team formed for it. '
+        "When unsure between chat and work, choose chat: the owner can always ask you to start the work."
+    )
+    lines.append(
+        'Reply with strict JSON only: {"decision": "chat|work|team", "title": "short mission title", "reason": "one sentence"}'
+    )
+    return "\n".join(lines)

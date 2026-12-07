@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/ui/States";
 import { toast } from "@/components/ui/Toast";
 import { ApiError } from "../backend/api/client";
-import { exportConversation, useAgents, useConversation, useCreateConversation, useRunAction, useSendMessage } from "../backend/api/queries";
+import { exportConversation, useAgents, useConversation, useCreateConversation, useRunAction, useSendMessage, useSetAutoDelegate } from "../backend/api/queries";
 import { useConversationMissions, useCreateMission, useTeams } from "../backend/api/teamQueries";
 import { useSession } from "../backend/store/session";
 import { readiness } from "../teams/readiness";
@@ -39,6 +39,7 @@ export function ChatPage() {
   const conv = useConversation(convId);
   const create = useCreateConversation();
   const send = useSendMessage();
+  const setAuto = useSetAutoDelegate();
   const act = useRunAction();
   const socket = useSocketStatus((s) => s.status);
   const canChat = useSession((s) => s.can("chat:use"));
@@ -74,9 +75,9 @@ export function ChatPage() {
         id = (await create.mutateAsync(agentId)).id;
         open(id, agentId);
       }
-      const { run } = await send.mutateAsync({ conversationId: id, text });
+      const { delegation } = await send.mutateAsync({ conversationId: id, text });
       void qc.invalidateQueries({ queryKey: ["conversation", id] });
-      void run;
+      if (delegation) void qc.invalidateQueries({ queryKey: ["missions", "conversation", id] }); // the manager started a mission
     } catch (e) {
       toast("danger", e instanceof ApiError ? t(`chat.sendErrors.${e.code}`, { defaultValue: e.message }) : t("errors.generic"));
     }
@@ -116,8 +117,20 @@ export function ChatPage() {
           <span aria-hidden="true" className="size-3 rounded-full" style={{ backgroundColor: agent?.avatar_color }} />
           <h1 className="text-base font-semibold" dir="auto">{conv.data?.conversation.title || agent?.name || t("chat.title")}</h1>
           {socket !== "open" ? <span className="text-xs text-nx-warning" role="status">{t("chat.liveOffline")}</span> : null}
+          {convId && managedTeam ? (
+            <label className="ms-auto flex cursor-pointer items-center gap-2 text-xs text-nx-text-muted" title={t("chat.autoDelegateHelp")}>
+              <input
+                type="checkbox"
+                data-testid="auto-delegate"
+                checked={conv.data?.conversation.settings.auto_delegate ?? false}
+                disabled={setAuto.isPending}
+                onChange={(e) => setAuto.mutate({ conversationId: convId, on: e.target.checked })}
+              />
+              {t("chat.autoDelegate")}
+            </label>
+          ) : null}
           {convId ? (
-            <Button size="sm" variant="ghost" className="ms-auto" onClick={() => void exportConversation(convId).then((d) => download(`conversation-${convId}.json`, d))}>
+            <Button size="sm" variant="ghost" className={managedTeam ? "" : "ms-auto"} onClick={() => void exportConversation(convId).then((d) => download(`conversation-${convId}.json`, d))}>
               <Download className="size-4" aria-hidden="true" />
               {t("chat.export")}
             </Button>

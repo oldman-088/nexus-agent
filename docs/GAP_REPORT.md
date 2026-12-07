@@ -31,7 +31,7 @@ provider. Nothing below is claimed to work with a real provider unless it says s
 | 5 | Fallback only by configured policy, never silent | **Done (stage 1)** | Chats and missions; every switch is an event. |
 | 6 | Task states ready / waiting / retrying / blocked | **Done (stage 2)** | Derived `state` field in the API; stored `status` unchanged. |
 | 7 | Back-off, failure classification, decompose on failure | **Partial** | Back-off and classes done (stage 2). Still missing: splitting a failed task into smaller ones. |
-| 8 | Manager Chat as the primary entry | **Partial** | In the menu's first group, but `/` still opens the dashboard. |
+| 8 | Manager Chat as the primary entry | **Done (stage 5)** | `/` opens the manager chat; the dashboard moved to `/dashboard`; `/chat` still works. Automatic delegation is a per-conversation switch (off by default). |
 | 12 | Provider-routing tests (local, API, bridge, mixed, failure, fallback) | **Missing** | Connection kinds are tested alone, never inside a mission. |
 | - | Real providers | **Not done** | Ollama never run; API never called; Arena only a serial run. Needs the owner (Tampermonkey in worker profiles, password). |
 | - | `docs/IMPLEMENTATION_STATUS.md` | Stale | Predates the six phases. |
@@ -42,6 +42,6 @@ provider. Nothing below is claimed to work with a real provider unless it says s
 2. **Recovery and task states** (Part 6, 7): derived ready/waiting/retrying/blocked states, back-off, failure classes. Depends on 1 (provider failures are one class).
 3. **Agent specialization and permissions** (Part 3): specialization/skills/responsibilities/retry policy fields, enforce `permissions`, add the missing role templates and team profiles. Independent.
 4. **Team leaders and multi-team missions** (Part 3): depends on 3 (specialist templates) and 2 (states).
-5. **Auto-delegation from a plain chat message, Manager Chat as home** (A, Part 8): depends on 4 being stable; needs a per-conversation switch so a normal question is not turned into a mission.
+5. **Auto-delegation from a plain chat message, Manager Chat as home** (A, Part 8): depends on 4 being stable; needs a per-conversation switch so a normal question is not turned into a mission. **Done (stage 5).**
 6. **Provider status view** (Part 5): depends on 1 and 2.
 7. **Real-provider validation** (Ollama, API, Arena parallel): needs the owner; documented, not claimed.

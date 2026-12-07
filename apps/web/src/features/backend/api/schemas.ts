@@ -100,6 +100,7 @@ export const ConversationSchema = z.object({
   id: z.string(),
   agent_id: z.string(),
   title: z.string(),
+  settings: z.object({ auto_delegate: z.boolean() }).default({ auto_delegate: false }),
   created_at: z.number(),
   updated_at: z.number(),
   deleted_at: z.number().nullable(),

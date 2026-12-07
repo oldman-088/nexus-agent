@@ -804,7 +804,9 @@
       "math_error": "هذه العملية الحسابية غير ممكنة."
     },
     "truncated": "مختصر",
-    "knowledgeNotConfigured": "البحث في المعرفة غير مُعدّ بعد."
+    "knowledgeNotConfigured": "البحث في المعرفة غير مُعدّ بعد.",
+    "autoDelegate": "تفويض تلقائي",
+    "autoDelegateHelp": "يقرر المدير هل كل رسالة مجرد محادثة أم عمل للفريق. مُعطّل افتراضياً."
   },
   "approvals": {
     "title": "الموافقات",

@@ -213,6 +213,8 @@ class Conversation(Base):
     organization_id: Mapped[str] = _org()
     agent_id: Mapped[str] = mapped_column(String(40), ForeignKey("agents.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(200), default="")
+    # Per-conversation switches. auto_delegate: the manager decides whether a message is work for the team.
+    settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
     created_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[float] = _created()
     updated_at: Mapped[float] = mapped_column(Float, default=now_ts)

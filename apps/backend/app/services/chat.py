@@ -47,6 +47,21 @@ async def create_conversation(session: AsyncSession, ctx: AuthContext, agent_id:
     return conv
 
 
+async def conversation_of(session: AsyncSession, ctx: AuthContext, conversation_id: str) -> Conversation:
+    require(ctx, "chat:use")
+    return await _conv(session, ctx, conversation_id)
+
+
+async def set_conversation_settings(
+    session: AsyncSession, ctx: AuthContext, conversation_id: str, auto_delegate: bool
+) -> Conversation:
+    require(ctx, "chat:use")
+    conv = await _conv(session, ctx, conversation_id)
+    conv.settings = {**(conv.settings or {}), "auto_delegate": auto_delegate}
+    await session.commit()
+    return conv
+
+
 async def list_conversations(
     session: AsyncSession, ctx: AuthContext, *, agent_id: str | None = None, q: str = "", trash: bool = False
 ) -> list[Conversation]:

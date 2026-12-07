@@ -38,7 +38,7 @@ export function CommandPalette() {
   }, [setOpen]);
 
   const items: Item[] = [
-    { id: "go-dashboard", label: t("palette.goDashboard"), run: () => void navigate("/") },
+    { id: "go-dashboard", label: t("palette.goDashboard"), run: () => void navigate("/dashboard") },
     { id: "go-agents", label: t("palette.goAgents"), run: () => void navigate("/agents") },
     { id: "new-agent", label: t("palette.newAgent"), run: () => void navigate("/agents/new") },
     { id: "go-teams", label: t("palette.goTeams"), run: () => void navigate("/teams") },

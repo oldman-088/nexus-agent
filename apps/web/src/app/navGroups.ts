@@ -19,8 +19,8 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "command",
     key: "nav.group.command",
     items: [
-      { to: "/", key: "nav.dashboard", icon: LayoutDashboard, end: true },
-      { to: "/chat", key: "nav.chat", icon: MessageSquare },
+      { to: "/", key: "nav.chat", icon: MessageSquare, end: true },
+      { to: "/dashboard", key: "nav.dashboard", icon: LayoutDashboard },
       { to: "/bridge", key: "nav.bridge", icon: Workflow },
     ],
   },

@@ -47,7 +47,9 @@ const router = createHashRouter([
     element: <Layout />,
     errorElement: <RouteError />,
     children: [
-      { index: true, element: <DashboardPage /> },
+      // The manager chat is home. /chat still works (links and bookmarks); the Command Center moved to /dashboard.
+      { index: true, element: <ChatPage /> },
+      { path: "dashboard", element: <DashboardPage /> },
       { path: "agents", element: <AgentsPage /> },
       { path: "agents/new", element: <AgentEditPage /> },
       { path: "agents/:id", element: <AgentEditPage /> },

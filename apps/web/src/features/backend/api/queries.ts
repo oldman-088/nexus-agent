@@ -175,7 +175,22 @@ export function useCreateConversation() {
   });
 }
 export function useSendMessage() {
-  return useMutation({ mutationFn: (v: { conversationId: string; text: string }) => api(`/conversations/${v.conversationId}/messages`, z.object({ run: RunSchema }), { method: "POST", body: { text: v.text } }) });
+  return useMutation({ mutationFn: (v: { conversationId: string; text: string }) => api(`/conversations/${v.conversationId}/messages`, SendResultSchema, { method: "POST", body: { text: v.text } }) });
+}
+/** A message either starts a chat run, or (automatic delegation) the manager turned it into a mission. */
+const SendResultSchema = z.object({
+  run: RunSchema.nullable(),
+  delegation: z.object({ decision: z.string(), mission: z.object({ id: z.string() }).passthrough() }).nullable().default(null),
+});
+export function useSetAutoDelegate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { conversationId: string; on: boolean }) => api(`/conversations/${v.conversationId}/settings`, ConversationSchema, { method: "PUT", body: { auto_delegate: v.on } }),
+    onSuccess: (_d, v) => {
+      void qc.invalidateQueries({ queryKey: ["conversation", v.conversationId] });
+      void qc.invalidateQueries({ queryKey: ["conversations"] });
+    },
+  });
 }
 export function useConversationAction() {
   const qc = useQueryClient();

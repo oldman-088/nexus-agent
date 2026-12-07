@@ -12,6 +12,8 @@ from app.events.store import append_event
 from app.runtimes.base import UnsupportedOperation
 from app.services import approvals as approvals_svc
 from app.services import chat as chat_svc
+from app.services import delegation
+from app.services import missions as missions_svc
 from app.services import policies as policies_svc
 from app.services import runs as runs_svc
 from app.services.errors import AppError
@@ -27,6 +29,7 @@ def _conv_view(c: Any) -> dict[str, Any]:
         "id": c.id,
         "agent_id": c.agent_id,
         "title": c.title,
+        "settings": {"auto_delegate": bool((c.settings or {}).get("auto_delegate"))},
         "created_at": c.created_at,
         "updated_at": c.updated_at,
         "deleted_at": c.deleted_at,
@@ -124,9 +127,44 @@ async def get_conversation(conversation_id: str, ctx: Ctx, session: Session) -> 
 async def send_message(
     conversation_id: str, body: MessageBody, ctx: Ctx, session: Session, request: Request
 ) -> dict[str, Any]:
+    c = request.app.state.c
+    conv = await chat_svc.conversation_of(session, ctx, conversation_id)
+    if delegation.enabled(conv) and body.text.strip():
+        team = await delegation.manager_team(session, ctx.organization_id, conv.agent_id)
+        if team is not None:
+            decision = await delegation.decide(c, session, team, conv.agent_id, body.text)
+            if decision.kind != "chat":
+                mission = await missions_svc.create_mission(
+                    session,
+                    ctx,
+                    missions_svc.MissionBody(
+                        team_id=team.id,
+                        title=(decision.title or body.text.strip().splitlines()[0])[:200],
+                        objective=body.text.strip()[:8000],
+                        formation="auto" if decision.kind == "team" else "fixed",
+                        conversation_id=conv.id,
+                    ),
+                    c.workforce,
+                    c.repos_dir,
+                )
+                await delegation.acknowledge(session, conv, decision, mission.id, team)
+                await session.commit()
+                return {
+                    "run": None,
+                    "delegation": {"decision": decision.kind, "mission": missions_svc.mission_view(mission)},
+                }
     run = await chat_svc.start_run(session, ctx, conversation_id, body.text)
-    request.app.state.c.pool.enqueue(run.id, run.organization_id)
-    return {"run": runs_svc.run_view(run)}
+    c.pool.enqueue(run.id, run.organization_id)
+    return {"run": runs_svc.run_view(run), "delegation": None}
+
+
+class SettingsBody(BaseModel):
+    auto_delegate: bool
+
+
+@router.put("/conversations/{conversation_id}/settings")
+async def set_settings(conversation_id: str, body: SettingsBody, ctx: Ctx, session: Session) -> dict[str, Any]:
+    return _conv_view(await chat_svc.set_conversation_settings(session, ctx, conversation_id, body.auto_delegate))
 
 
 @router.post("/conversations/{conversation_id}/trash")

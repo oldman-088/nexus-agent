@@ -10,7 +10,7 @@ import time
 from sqlalchemy import select
 
 from app.db.base import Database
-from app.db.models import Run, WorkflowRun
+from app.db.models import Mission, Run, WorkflowRun
 from app.events.store import append_event
 from app.runtimes.base import RunSpec
 from app.runtimes.native import NativeReActRuntime
@@ -58,6 +58,8 @@ class WorkerPool:
                         select(Run).where(
                             Run.status.in_(("queued", "running", "waiting_approval")),
                             Run.id.not_in(select(WorkflowRun.run_id)),  # the workflow engine recovers its own
+                            Run.id.not_in(select(Mission.run_id).where(Mission.run_id.is_not(None))),  # and so does
+                            # the workforce engine
                         )
                     )
                 )

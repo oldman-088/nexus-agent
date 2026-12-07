@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -17,10 +18,13 @@ from app.services.audit import audit
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
 from . import prompts as P
-from .context import Member, MissionCtx, WorkforceDeps, call_role, mtx, post_message
+from .context import Member, MissionCtx, WorkforceDeps, ack_messages, call_role, mtx, post_message
 from .plan import extract_json
 
 SOURCE_ERRORS = {"no_connection": "NO_CONNECTION"}
+
+
+log = logging.getLogger("nexus.workforce")
 
 
 class AttemptFailed(Exception):
@@ -85,9 +89,11 @@ class TaskRunner:
 
     async def _wait_human(self, approval_id: str) -> Approval:
         t0 = time.monotonic()
+        self.c.human_waiting += 1
         try:
             return await self.d.approvals.wait(approval_id)
         finally:
+            self.c.human_waiting -= 1
             self.c.excluded_s += time.monotonic() - t0  # waiting for the owner does not use up the mission's time
 
     # ------------------------------------------------------------------ assignment
@@ -182,10 +188,13 @@ class TaskRunner:
                     sender=manager.agent_id,
                     recipient=worker.agent_id,
                     content=f"Task {task.key}: {task.title}",
+                    dedup_key=f"assign:{task_id}:{attempt}",
+                    delivered=True,
                 )
             try:
                 pr_number = await self._attempt(task, worker, attempt, limits)
             except AttemptFailed as f:
+                await self._report(worker, task, attempt, f"FAILED ({f.code}): {f.message}")
                 await self._fail(await self._task(task_id), f, attempt, final=(not f.retry or attempt >= max_attempts))
                 if not f.retry or attempt >= max_attempts:
                     return
@@ -193,6 +202,7 @@ class TaskRunner:
                 continue
             except ConnectionFailure as exc:
                 failure = AttemptFailed(str(exc.code).upper(), exc.message, retry=True)
+                await self._report(worker, task, attempt, f"FAILED ({failure.code}): {failure.message}")
                 await self._fail(await self._task(task_id), failure, attempt, final=attempt >= max_attempts)
                 if attempt >= max_attempts:
                     return
@@ -212,10 +222,30 @@ class TaskRunner:
                 extra=done,
                 events=[("task.completed", {"task_id": task_id, "pr_number": pr_number}, worker.agent_id, task_id)],
             )
+            await self._report(worker, task, attempt, f"DONE: PR #{pr_number} reviewed, approved and merged")
             return
         # attempts exhausted without a success
         task = await self._task(task_id)
         await self._mark_failed(task_id)
+
+    async def _report(self, worker: Member, task: Task, attempt: int, text: str) -> None:
+        """The worker reports the outcome of an attempt to the manager; the assignment is then acknowledged."""
+        manager = self.c.manager
+        try:
+            if manager is not None:
+                await post_message(
+                    self.d,
+                    self.c,
+                    kind="direct",
+                    sender=worker.agent_id,
+                    recipient=manager.agent_id,
+                    content=f"Task {task.key} attempt {attempt}: {text}"[:2000],
+                    dedup_key=f"report:{task.id}:{attempt}",
+                    delivered=True,
+                )
+            await ack_messages(self.d, self.c, f"assign:{task.id}:{attempt}")
+        except Exception:  # a lost report must never fail the task itself
+            log.exception("could not record the worker's report", extra={"run_id": self.c.mission_id})
 
     async def _fail(self, task: Task, f: AttemptFailed, attempt: int, *, final: bool) -> None:
         async def upd(s: AsyncSession) -> None:

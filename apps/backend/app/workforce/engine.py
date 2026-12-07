@@ -106,6 +106,7 @@ class WorkforceEngine:
         try:
             ctx = await self._load(mission_id)
             self.live[mission_id] = ctx
+            await self._reconcile(ctx)
             await self._loop(ctx)
         except asyncio.CancelledError:
             if mission_id in self._cancel_requested and ctx is not None:
@@ -150,7 +151,73 @@ class WorkforceEngine:
                     )
                 )
             assert m.run_id is not None
-            return MissionCtx(m.id, m.organization_id, m.run_id, team.pattern, Repo(self.d.repos_dir / m.id), members)
+            ctx = MissionCtx(m.id, m.organization_id, m.run_id, team.pattern, Repo(self.d.repos_dir / m.id), members)
+            ctx.call_timeout_s = float(m.limits.get("call_timeout_s", 180))
+            ctx.call_retries = int(m.limits.get("call_retries", 2))
+            ctx.call_retry_wait_s = float(m.limits.get("call_retry_wait_s", 30))
+            return ctx
+
+    async def _reconcile(self, ctx: MissionCtx) -> None:
+        """Make the database agree with git after an interruption, so no task is done or merged twice.
+
+        A process can stop after git merged a branch but before the pull request and task rows were updated. For every
+        unfinished task with an open pull request: if main already holds the branch the work is recorded as merged and
+        the task completed; otherwise the abandoned pull request is closed and the task starts over.
+        """
+        async with self.d.db.session() as s:
+            m = await s.get(Mission, ctx.mission_id)
+            if m is None or m.status in TERMINAL:
+                return
+            rows = (
+                await s.execute(
+                    select(PullRequest, Task)
+                    .join(Task, Task.id == PullRequest.task_id)
+                    .where(
+                        PullRequest.mission_id == ctx.mission_id,
+                        PullRequest.status.in_(("open", "merged")),
+                        Task.status.in_(("pending", "running", "assigned")),
+                    )
+                )
+            ).all()
+            stale = [(pr.id, pr.number, pr.branch, pr.task_id, pr.author_agent_id, pr.status) for pr, _t in rows]
+        for pr_id, number, branch, task_id, author, pr_status in stale:
+            try:
+                merged = pr_status == "merged" or await ctx.repo.is_merged(branch)
+                commit = await ctx.repo.head("main") if merged else ""
+            except Exception:
+                log.exception("could not check a branch", extra={"run_id": ctx.mission_id})
+                continue
+
+            async def fix(
+                s: AsyncSession, pr_id: str = pr_id, task_id: str = task_id, merged: bool = merged, commit: str = commit
+            ) -> None:
+                row = await s.get(PullRequest, pr_id)
+                t = await s.get(Task, task_id)
+                if row is None or t is None:
+                    return
+                if merged:
+                    if row.status != "merged":
+                        row.status, row.merge_commit, row.merged_at = "merged", commit, time.time()
+                    t.status, t.error, t.finished_at = "completed", None, time.time()
+                else:
+                    row.status = "closed"
+                    t.status, t.assigned_agent_id = "pending", None
+
+            events: list[tuple[str, dict[str, Any], str | None, str | None]] = (
+                [
+                    *(
+                        []
+                        if pr_status == "merged"
+                        else [
+                            ("pr.merged", {"pr_id": pr_id, "number": number, "merge_commit": commit}, author, task_id)
+                        ]
+                    ),
+                    ("task.completed", {"task_id": task_id, "pr_number": number}, author, task_id),
+                ]
+                if merged
+                else [("pr.closed", {"pr_id": pr_id, "number": number, "reason": "interrupted"}, author, task_id)]
+            )
+            await mtx(self.d, ctx, extra=fix, events=events)
 
     async def _mission(self, ctx: MissionCtx) -> Mission:
         async with self.d.db.session() as s:
@@ -459,6 +526,7 @@ class WorkforceEngine:
             await mtx(self.d, ctx, mission={"started_at": time.time()}, events=[("run.started", {}, None, None)])
         runner = TaskRunner(self.d, ctx)
         running: dict[str, asyncio.Task[None]] = {}
+        began: dict[str, float] = {}
         load: dict[str, int] = {}
         try:
             while True:
@@ -476,6 +544,7 @@ class WorkforceEngine:
                     await self._drain_for_stop(ctx, running, "timeout")
                     await self._fail(ctx, "MISSION_TIMEOUT", "The mission used up its time limit.")
                     return
+                self._watchdog(ctx, running, began, float(m.limits.get("stall_s", 600)))
                 tasks = await self._tasks_of(ctx)
                 deps = await self._deps_of(ctx)
                 by_id = {t.id: t for t in tasks}
@@ -492,6 +561,7 @@ class WorkforceEngine:
                     for t in ready:
                         if len(running) >= limit:
                             break
+                        began[t.id] = time.monotonic()
                         running[t.id] = asyncio.create_task(self._run_one(ctx, runner, t.id, load))
                 if not running:
                     if failed:
@@ -528,6 +598,22 @@ class WorkforceEngine:
             for pending_task in running.values():
                 pending_task.cancel()
             raise
+
+    def _watchdog(
+        self, ctx: MissionCtx, running: dict[str, asyncio.Task[None]], began: dict[str, float], stall_s: float
+    ) -> None:
+        """Heartbeat check: a task with no sign of life for ``stall_s`` is cancelled and goes back to the pool."""
+        if ctx.human_waiting:
+            return  # the team is waiting for the owner, not stuck
+        now = time.monotonic()
+        for task_id in list(running):
+            if task_id in ctx.stop_reason or task_id not in ctx.live:
+                continue
+            last = max(began.get(task_id, now), ctx.activity.get(task_id, 0.0))
+            if now - last > stall_s:
+                log.warning("task stalled, taking it back", extra={"run_id": ctx.mission_id})
+                ctx.stop_reason[task_id] = "stalled"
+                ctx.live[task_id][1].cancel()
 
     async def _save_active(self, ctx: MissionCtx, started_mark: float) -> None:
         m = await self._mission(ctx)
@@ -590,7 +676,7 @@ class WorkforceEngine:
         # a stopped attempt does not count against the retry budget
         async with self.d.db.session() as s:
             t2 = await s.get(Task, task_id)
-            if t2 is not None and t2.attempts > 0 and t2.status == "pending":
+            if t2 is not None and t2.attempts > 0 and t2.status == "pending" and reason != "stalled":
                 t2.attempts -= 1
                 await s.commit()
 
@@ -655,31 +741,61 @@ class WorkforceEngine:
         )
 
     # ------------------------------------------------------------------ restart recovery
-    async def recover(self) -> int:
-        """After a restart active missions are paused (resumable) and approvals nobody can use expire."""
+    async def recover(self, *, auto_resume: bool = True) -> int:
+        """After a restart: interrupted work is put back in the pool and, by default, continues on its own.
+
+        Tasks that were running go back to pending, approvals nobody can answer any more expire, and every mission
+        that was active (or paused only by an earlier restart) is started again. With ``auto_resume=False`` they are
+        paused instead and wait for the owner.
+        """
+        from app.events.store import append_event
+
+        resume: list[str] = []
         n = 0
         async with self.d.db.session() as s:
             ms = (
-                (await s.execute(select(Mission).where(Mission.status.in_(("planning", "running", "aggregating")))))
+                (
+                    await s.execute(
+                        select(Mission).where(
+                            (Mission.status.in_(("planning", "running", "aggregating")))
+                            | ((Mission.status == "paused") & (Mission.pause_reason == "worker_restart"))
+                        )
+                    )
+                )
                 .scalars()
                 .all()
             )
             for m in ms:
-                m.status, m.pause_reason = "paused", "worker_restart"
+                was_active = m.status != "paused"
                 run = await s.get(Run, m.run_id) if m.run_id else None
-                if run is not None:
-                    run.status = "paused"
-                from app.events.store import append_event
-
-                if m.run_id:
-                    await append_event(
-                        s,
-                        organization_id=m.organization_id,
-                        event_type="run.paused",
-                        run_id=m.run_id,
-                        source_runtime="software_team",
-                        payload={"reason": "worker_restart"},
-                    )
+                if auto_resume:
+                    if run is not None and run.status == "paused":
+                        run.status = "running"
+                    if m.status == "paused":
+                        m.status, m.pause_reason = "running" if (m.plan or {}) else "planning", None
+                        if m.run_id:
+                            await append_event(
+                                s,
+                                organization_id=m.organization_id,
+                                event_type="run.resumed",
+                                run_id=m.run_id,
+                                source_runtime="software_team",
+                                payload={"resend": False},
+                            )
+                    resume.append(m.id)
+                elif was_active:
+                    m.status, m.pause_reason = "paused", "worker_restart"
+                    if run is not None:
+                        run.status = "paused"
+                    if m.run_id:
+                        await append_event(
+                            s,
+                            organization_id=m.organization_id,
+                            event_type="run.paused",
+                            run_id=m.run_id,
+                            source_runtime="software_team",
+                            payload={"reason": "worker_restart"},
+                        )
                 for t in (
                     await s.execute(
                         select(Task).where(Task.mission_id == m.id, Task.status.in_(("running", "assigned")))
@@ -695,4 +811,6 @@ class WorkforceEngine:
                         a.status = "expired"
                 n += 1
             await s.commit()
+        for mid in resume:
+            self.kick(mid)
         return n

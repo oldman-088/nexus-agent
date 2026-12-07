@@ -287,7 +287,7 @@ def create_app(
             if start_workers:
                 await container.sandbox.cleanup_leftovers()
                 await container.pool.start()
-                await container.workforce.recover()
+                await container.workforce.recover(auto_resume=settings.auto_resume)
                 await container.workflows.recover()
                 container.scheduler.start()
             log.info("backend ready")

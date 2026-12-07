@@ -29,6 +29,10 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "max_replans": 1,
     "timeout_s": 1800,
     "max_review_rounds": 2,
+    "call_timeout_s": 180,  # one answer from one model (a slow browser chat needs more)
+    "call_retries": 2,
+    "call_retry_wait_s": 30,
+    "stall_s": 600,  # a running task with no sign of life for this long is taken away and given out again
 }
 HARD_CAPS: dict[str, int] = {
     "max_workers": MAX_PARALLEL,
@@ -37,6 +41,10 @@ HARD_CAPS: dict[str, int] = {
     "max_replans": 3,
     "timeout_s": 14_400,
     "max_review_rounds": 5,
+    "call_timeout_s": 1800,
+    "call_retries": 5,
+    "call_retry_wait_s": 300,
+    "stall_s": 7200,
 }
 TERMINAL = {"completed", "failed", "cancelled"}
 WAITING_FOR_OWNER = {"awaiting_clarification", "awaiting_plan_approval", "paused"}
@@ -75,6 +83,11 @@ class MissionCtx:
     live: dict[str, tuple[str, asyncio.Task[None]]] = field(default_factory=dict)  # task id -> (agent id, asyncio task)
     stop_reason: dict[str, str] = field(default_factory=dict)  # task id -> why it was cancelled
     excluded_s: float = 0.0
+    call_timeout_s: float = 180.0
+    call_retries: int = 2  # resends after a link failure that gave no answer
+    call_retry_wait_s: float = 30.0  # a dropped browser tab needs about this long to reconnect
+    activity: dict[str, float] = field(default_factory=dict)  # task id -> last sign of life (monotonic)
+    human_waiting: int = 0  # approvals the owner has not answered yet (the watchdog does not blame workers for that)
     merge_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     started: float = field(default_factory=time.monotonic)
 
@@ -173,11 +186,31 @@ async def post_message(
     recipient: str | None,
     content: str,
     topic: str | None = None,
+    dedup_key: str | None = None,
+    delivered: bool = False,
 ) -> None:
-    """The engine speaks on the message bus as the team's agents (persisted, then announced)."""
+    """The engine speaks on the message bus as the team's agents (persisted, then announced).
+
+    ``dedup_key`` makes a repeated send (a retry, a resumed attempt) a no-op; ``delivered`` marks a message the
+    recipient takes right away (the engine hands the work over in the same step).
+    """
     async with deps.db.session() as s:
+        if dedup_key:
+            seen = (
+                await s.execute(
+                    select(AgentMessage.id).where(
+                        AgentMessage.organization_id == ctx.organization_id, AgentMessage.dedup_key == dedup_key
+                    )
+                )
+            ).first()
+            if seen is not None:
+                return
+        now = time.time()
         msg = AgentMessage(
             id=new_id("amsg"),
+            dedup_key=dedup_key,
+            status="delivered" if delivered else "sent",
+            delivered_at=now if delivered else None,
             organization_id=ctx.organization_id,
             kind=kind,
             sender_agent_id=sender,
@@ -209,6 +242,22 @@ async def post_message(
         await s.commit()
 
 
+async def ack_messages(deps: WorkforceDeps, ctx: MissionCtx, *dedup_keys: str) -> None:
+    """The recipient finished with these messages: mark them acknowledged (idempotent)."""
+    async with deps.db.session() as s:
+        now = time.time()
+        for m in (
+            await s.execute(
+                select(AgentMessage).where(
+                    AgentMessage.organization_id == ctx.organization_id, AgentMessage.dedup_key.in_(dedup_keys)
+                )
+            )
+        ).scalars():
+            if m.status != "acked":
+                m.status, m.acked_at, m.delivered_at = "acked", now, m.delivered_at or now
+        await s.commit()
+
+
 async def call_role(
     deps: WorkforceDeps,
     ctx: MissionCtx,
@@ -216,7 +265,7 @@ async def call_role(
     prompt: str,
     *,
     task_id: str | None = None,
-    timeout_s: float = 180.0,
+    timeout_s: float | None = None,
     key: str | None = None,
 ) -> str:
     """One single-turn call to a member's connection; the text streams live as agent.stream (fresh message id)."""
@@ -239,26 +288,42 @@ async def call_role(
         )
         if x
     )
-    request = GenerationRequest(
-        messages=[ChatMessage(role="system", content=system), ChatMessage(role="user", content=prompt)],
-        timeout_s=timeout_s,
-        idempotency_key=key,
-    )
     message_id = nid("msg")
     offset = 0
     parts: list[str] = []
-    async for chunk in conn.stream(request):
-        if chunk.text:
-            parts.append(chunk.text)
-            publish_ephemeral(
-                deps.bus,
-                organization_id=ctx.organization_id,
-                event_type="agent.stream",
-                run_id=ctx.run_id,
-                agent_id=member.agent_id,
-                source_runtime=SOURCE,
-                task_id=task_id,
-                payload={"message_id": message_id, "offset": offset, "text": chunk.text},
-            )
-            offset += len(chunk.text)
+    if task_id:
+        ctx.activity[task_id] = time.monotonic()
+    for attempt in range(ctx.call_retries + 1):
+        request = GenerationRequest(
+            messages=[ChatMessage(role="system", content=system), ChatMessage(role="user", content=prompt)],
+            timeout_s=timeout_s or ctx.call_timeout_s,
+            # a new key per retry: the bridge answers a repeated key with the first (failed) request
+            idempotency_key=f"{key}:r{attempt}" if key and attempt else key,
+        )
+        try:
+            async for chunk in conn.stream(request):
+                if task_id:
+                    ctx.activity[task_id] = time.monotonic()  # heartbeat: the worker is alive and talking
+                if chunk.text:
+                    parts.append(chunk.text)
+                    publish_ephemeral(
+                        deps.bus,
+                        organization_id=ctx.organization_id,
+                        event_type="agent.stream",
+                        run_id=ctx.run_id,
+                        agent_id=member.agent_id,
+                        source_runtime=SOURCE,
+                        task_id=task_id,
+                        payload={"message_id": message_id, "offset": offset, "text": chunk.text},
+                    )
+                    offset += len(chunk.text)
+            break
+        except ConnectionFailure as exc:
+            # The link broke before any answer arrived (a browser tab that dropped and reconnects): wait for it and
+            # send again. Once text has streamed the answer may be half-delivered, so that is left to the caller.
+            if parts or attempt >= ctx.call_retries or not (exc.uncertain or exc.retryable):
+                raise
+            if task_id:
+                ctx.activity[task_id] = time.monotonic()
+            await asyncio.sleep(ctx.call_retry_wait_s * (attempt + 1))
     return "".join(parts).strip()

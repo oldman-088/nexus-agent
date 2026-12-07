@@ -210,3 +210,17 @@ run was killed after about an hour. The same test passes alone (about 9 s), and 
 (297 tests, no failures). Not reproduced on a clean checkout (the AutoGen test was skipped there), so it is **not known** whether it
 predates the role-template changes, and the full suite must not be called clean until this is explained or fixed.
 To bisect: run the files before it in order (`test_failover.py`, `test_hardening.py`) together, then add earlier files.
+
+## 2026-12-07 — autonomous team operation
+
+- Restart: missions interrupted by a restart now continue by themselves (`NEXUS_AUTO_RESUME=0` restores the old
+  "pause and wait for the owner"). `WorkerPool.recover` no longer pauses mission runs (the workforce engine owns them).
+- `WorkforceEngine._reconcile` runs when a mission engine starts: a task whose branch is already in `main` (process died
+  after the merge) is completed instead of redone; an abandoned open PR is closed as `interrupted`.
+- Stall watchdog: `limits.stall_s` (default 600 s). A running task with no model output for that long is cancelled
+  (`task.failed`, code `STALLED`) and given out again; the attempt counts against the retry budget.
+- Message bus: `status` (sent/delivered/acked), `dedup_key` (a retried send creates one message), `GET /messages/inbox`,
+  `POST /messages/{id}/ack`. The engine sends one assignment per attempt (acked when the attempt ends) and the worker
+  reports DONE/FAILED to the manager.
+- Tests: `test_autonomy.py` (5), `test_restart.py` updated; real-process kill -9 check run 6/6.
+- Known: `test_team_api.py` once hung for 25 min when 8 pytest processes ran together; it passes alone (see open test hang).

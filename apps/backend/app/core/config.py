@@ -32,6 +32,7 @@ class Settings:
     refresh_ttl_s: int = 30 * 24 * 3600
     worker_heartbeat_s: float = 2.0
     step_timeout_s: float = 180.0
+    auto_resume: bool = True  # missions interrupted by a restart continue on their own
     api_connections_enabled: bool = False  # the OpenAI-compatible connection stays off until the owner enables it
     rate_limit_per_minute: int = 3000  # per signed-in session (or address); 0 turns it off
     otlp_endpoint: str = ""  # OpenTelemetry traces are exported only when set
@@ -56,6 +57,7 @@ class Settings:
             app_origins=tuple(o for o in origins.split(",") if o) if origins else d.app_origins,
             access_ttl_s=int(_env("NEXUS_ACCESS_TTL_S", str(d.access_ttl_s))),
             step_timeout_s=float(_env("NEXUS_STEP_TIMEOUT_S", str(d.step_timeout_s))),
+            auto_resume=_env("NEXUS_AUTO_RESUME", "1") not in ("0", "false", "no"),
             rate_limit_per_minute=int(_env("NEXUS_RATE_LIMIT", str(d.rate_limit_per_minute))),
             otlp_endpoint=_env("NEXUS_OTLP_ENDPOINT", ""),
         )

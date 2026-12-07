@@ -189,6 +189,11 @@ class Repo:
             raise
         return await self.head("main")
 
+    async def is_merged(self, branch: str, base: str = "main") -> bool:
+        """True when everything on ``branch`` is already in ``base`` (a missing branch is not merged)."""
+        out = await self.git(["branch", "--merged", base, "--list", branch])
+        return branch in out.replace("*", "").split()
+
     async def conflicts(self, branch: str, base: str = "main") -> list[str]:
         """The files that would conflict if ``branch`` were merged into ``base`` now. Changes nothing (a dry run)."""
         out = await self.git(["merge-tree", "--write-tree", "--name-only", base, branch], ok=(0, 1))

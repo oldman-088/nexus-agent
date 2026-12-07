@@ -32,8 +32,11 @@ def test_create_rename_and_remove_profile(client: TestClient) -> None:
     assert pid not in {p["id"] for p in client.get("/v1/browser/profiles").json()["profiles"]}
 
 
-def test_default_profile_cannot_be_removed_or_renamed(client: TestClient) -> None:
-    assert client.delete("/v1/browser/profiles/default").status_code == 409
+def test_default_profile_can_be_renamed_and_removed(client: TestClient) -> None:
+    assert client.put("/v1/browser/profiles/default", json={"name": "Worker 12"}).json()["name"] == "Worker 12"
+    assert client.delete("/v1/browser/profiles/default").json() == {"removed": True}
+    assert client.get("/v1/browser/profiles").json()["profiles"] == []
+    assert client.delete("/v1/browser/profiles/default").status_code == 404
     assert client.put("/v1/browser/profiles/default", json={"name": "x"}).status_code == 404
     assert client.delete("/v1/browser/profiles/nope").status_code == 404
     assert client.post("/v1/browser/profiles/nope/launch", json={}).status_code == 404

@@ -136,6 +136,7 @@ class TabSession:
     events: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=MAX_EVENTS_PER_TAB))
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     worker: asyncio.Task[None] | None = None
+    resume_timer: asyncio.TimerHandle | None = None  # ends a request as uncertain if the page does not come back
 
     def record(self, kind: str, detail: str | None = None) -> None:
         self.events.append({"ts": _now(), "kind": kind[:48], "detail": (detail or "")[:200] or None})
@@ -246,17 +247,18 @@ class Hub:
         tab.connection_id = None
         self.sessions.drop(tab.tab_id)
         tab.record("disconnected")
-        # A dispatched request's submission state is now unknown. It is never resent automatically.
+        # A dispatched request's submission state is now unknown. It is never resent automatically. A prompt gets a
+        # short grace period first: a page that reloads mid-answer (the Arena agent does) may reconnect and finish it.
         current = tab.current
         if current is not None and current.dispatched and not current.final:
-            self._finish(
-                current,
-                "uncertain",
-                error={
-                    "code": ErrorCode.UNCERTAIN_SUBMISSION.value,
-                    "message": "The tab disconnected while the request was running; it was not resent.",
-                },
-            )
+            grace = self.settings.resume_grace_s
+            if current.kind == "prompt" and grace > 0:
+                self._cancel_resume_timer(tab)
+                tab.resume_timer = asyncio.get_running_loop().call_later(
+                    grace, self.expire_uncertain, tab, current
+                )
+            else:
+                self.expire_uncertain(tab, current)
         for req in list(tab.side.values()):
             self._finish(
                 req, "failed", error={"code": ErrorCode.TAB_DISCONNECTED.value, "message": "Tab disconnected."}
@@ -267,6 +269,37 @@ class Hub:
             self.publish_tab(tab)
         else:
             self.set_state(tab, TabState.DISCONNECTED)
+
+    def _cancel_resume_timer(self, tab: TabSession) -> None:
+        if tab.resume_timer is not None:
+            tab.resume_timer.cancel()
+            tab.resume_timer = None
+
+    def expire_uncertain(self, tab: TabSession, req: BridgeRequest) -> None:
+        """The request's submission state stays unknown: it ends as ``uncertain`` and is never resent."""
+        self._cancel_resume_timer(tab)
+        if req.final or tab.current is not req:
+            return
+        self._finish(
+            req,
+            "uncertain",
+            error={
+                "code": ErrorCode.UNCERTAIN_SUBMISSION.value,
+                "message": "The tab disconnected while the request was running; it was not resent.",
+            },
+        )
+
+    def on_reconnect_inflight(self, tab: TabSession, request_id: str, resuming: bool) -> bool:
+        """A page that reloaded while working on ``request_id`` says hello. Returns True if the request keeps running."""
+        req = tab.current
+        if req is None or req.request_id != request_id or req.final:
+            return False
+        if resuming:
+            self._cancel_resume_timer(tab)
+            tab.record("resumed after reload", request_id)
+            return True
+        self.expire_uncertain(tab, req)
+        return False
 
     async def resume(self, tab_id: str) -> TabSession:
         """A human resolved the issue in the tab. The page re-checks and reports again if it is still there."""

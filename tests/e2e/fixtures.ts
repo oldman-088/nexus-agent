@@ -18,27 +18,43 @@ export const APP = "http://127.0.0.1:4173";
  */
 export async function installUserscript(context: BrowserContext, bridge: TestBridge): Promise<void> {
   const script = await bridge.userscript();
-  await context.exposeFunction("__nexusTestHttp", async (url: string) => {
-    try {
-      return (await fetch(url)).ok;
-    } catch {
-      return false;
-    }
-  });
+  await context.exposeFunction(
+    "__nexusTestHttp",
+    async (d: { method?: string; url: string; data?: string; headers?: Record<string, string>; timeout?: number }) => {
+      try {
+        const res = await fetch(d.url, {
+          method: d.method ?? "GET",
+          body: d.data || undefined,
+          headers: d.headers,
+          signal: AbortSignal.timeout(d.timeout ?? 60_000),
+        });
+        return { status: res.status, responseText: await res.text(), timedOut: false };
+      } catch (e) {
+        return { status: 0, responseText: "", timedOut: (e as Error).name === "TimeoutError" };
+      }
+    },
+  );
   await context.addInitScript(
     ({ code, mock }) => {
       if (location.origin !== mock) return;
-      const w = window as unknown as Record<string, unknown> & { __nexusTestHttp(url: string): Promise<boolean> };
+      type Res = { status: number; responseText: string; timedOut: boolean };
+      const w = window as unknown as Record<string, unknown> & { __nexusTestHttp(d: unknown): Promise<Res> };
       w.GM_getValue = (k: string, d: unknown) => {
         const v = localStorage.getItem(`__gm_test:${k}`);
         return v === null ? d : JSON.parse(v);
       };
       w.GM_setValue = (k: string, v: unknown) => localStorage.setItem(`__gm_test:${k}`, JSON.stringify(v));
       w.GM_deleteValue = (k: string) => localStorage.removeItem(`__gm_test:${k}`);
-      w.GM_xmlhttpRequest = (d: { url: string; onload?: () => void; onerror?: () => void }) => {
-        w.__nexusTestHttp(d.url).then(
-          (ok) => (ok ? d.onload?.() : d.onerror?.()),
-          () => d.onerror?.(),
+      w.GM_xmlhttpRequest = (d: {
+        url: string;
+        onload?: (r: Res) => void;
+        onerror?: () => void;
+        ontimeout?: () => void;
+      }) => {
+        const { onload, onerror, ontimeout, ...req } = d;
+        w.__nexusTestHttp(req).then(
+          (r) => (r.timedOut ? ontimeout?.() : r.status === 0 ? onerror?.() : onload?.(r)),
+          () => onerror?.(),
         );
       };
       const run = (): void => {

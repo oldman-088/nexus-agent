@@ -89,6 +89,50 @@ describe("connector", () => {
     expect(ws.sent.filter((m) => m.type === "result")).toEqual([]);
   });
 
+  it("carries on with an accepted request after a reload instead of reporting it uncertain", () => {
+    storage.setInflight("req_accepted");
+    storage.setResume({ requestId: "req_accepted", baselineTexts: [], deadline: Date.now() + 60_000, startedAt: Date.now() });
+    const c = new Connector({ bridgeUrl: "ws://127.0.0.1:4317/v1/userscript", version: "0.3.0" });
+    c.start();
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    expect(ws.sent[0]).toMatchObject({ type: "hello", inflight_request_id: "req_accepted", resuming: true });
+    expect(ws.sent.some((m) => m.type === "event")).toBe(false);
+    expect(storage.inflight()).toBe("req_accepted"); // kept until the answer is reported
+  });
+
+  it("does not resume a request whose time is up", () => {
+    storage.setInflight("req_late");
+    storage.setResume({ requestId: "req_late", baselineTexts: [], deadline: Date.now() - 1, startedAt: Date.now() - 5000 });
+    const c = new Connector({ bridgeUrl: "ws://127.0.0.1:4317/v1/userscript", version: "0.3.0" });
+    c.start();
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    expect(ws.sent[0]).not.toHaveProperty("resuming");
+    expect(ws.sent[1]).toEqual({ type: "event", kind: "uncertain_submission", detail: "req_late" });
+    expect(storage.resume()).toBeNull();
+  });
+
+  it("keeps a finished answer while the connection is down and sends it after reconnecting", () => {
+    storage.setCredentials({ deviceId: "dev_1", credential: "c".repeat(40) });
+    const c = new Connector({ bridgeUrl: "ws://127.0.0.1:4317/v1/userscript", version: "0.3.0" });
+    c.start();
+    const ws = FakeSocket.instances[0]!;
+    ws.open();
+    ws.deliver(welcome());
+    ws.onclose?.({ code: 1006 });
+    (c as unknown as { send(m: unknown): void }).send({ type: "result", request_id: "req_done", ok: true, content: "the answer" });
+    expect(ws.sent.some((m) => m.type === "result")).toBe(false);
+    expect(storage.pendingResults()).toHaveLength(1);
+    vi.advanceTimersByTime(5000);
+    const ws2 = FakeSocket.instances[1]!;
+    ws2.open();
+    expect(ws2.sent[0]).toMatchObject({ type: "hello", inflight_request_id: "req_done", resuming: true });
+    ws2.deliver(welcome());
+    expect(ws2.sent).toContainEqual({ type: "result", request_id: "req_done", ok: true, content: "the answer" });
+    expect(storage.pendingResults()).toHaveLength(0);
+  });
+
   it("drops invalid bridge messages", () => {
     const c = new Connector({ bridgeUrl: "ws://127.0.0.1:4317/v1/userscript", version: "0.3.0" });
     c.start();

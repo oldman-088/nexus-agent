@@ -110,6 +110,7 @@ export type OutboundMessage =
       device_id?: string;
       credential?: string;
       inflight_request_id?: string;
+      resuming?: boolean;
     }
   | { type: "pair"; code: string; device_name: string }
   | { type: "heartbeat"; session_token: string }

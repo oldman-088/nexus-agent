@@ -123,6 +123,8 @@ class HelloMsg(_Msg):
     device_id: str | None = Field(default=None, max_length=64)
     credential: str | None = Field(default=None, max_length=128)
     inflight_request_id: str | None = Field(default=None, max_length=64)
+    # The page reloaded mid-request but kept the request (it was accepted) and will report its result itself.
+    resuming: bool = False
 
 
 class PairMsg(_Msg):

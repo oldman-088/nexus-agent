@@ -31,7 +31,7 @@ class Settings:
     access_ttl_s: int = 900
     refresh_ttl_s: int = 30 * 24 * 3600
     worker_heartbeat_s: float = 2.0
-    step_timeout_s: float = 180.0
+    step_timeout_s: float = 600.0
     auto_resume: bool = True  # missions interrupted by a restart continue on their own
     api_connections_enabled: bool = False  # the OpenAI-compatible connection stays off until the owner enables it
     rate_limit_per_minute: int = 3000  # per signed-in session (or address); 0 turns it off

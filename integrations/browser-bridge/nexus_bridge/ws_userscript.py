@@ -178,9 +178,11 @@ async def _authenticate(hub: Hub, ws: WebSocket, hello: HelloMsg, header_origin:
     hub.store.save()
     tab.record("connected", f"script {hello.script_version}")
     if hello.inflight_request_id:
-        # The page reloaded while it was working on a request: its submission state is unknown.
-        tab.record("uncertain_submission", hello.inflight_request_id)
-        hub.publish("request.uncertain_reported", {"tab_id": tab_id, "request_id": hello.inflight_request_id})
+        # The page reloaded while it was working on a request. If it kept the request (it was accepted) it resumes
+        # it; otherwise its submission state is unknown and the request ends as uncertain.
+        if not hub.on_reconnect_inflight(tab, hello.inflight_request_id, hello.resuming):
+            tab.record("uncertain_submission", hello.inflight_request_id)
+            hub.publish("request.uncertain_reported", {"tab_id": tab_id, "request_id": hello.inflight_request_id})
     token = hub.sessions.issue(tab_id)
     await _send(
         ws,

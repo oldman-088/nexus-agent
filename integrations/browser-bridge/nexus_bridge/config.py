@@ -44,8 +44,10 @@ class Settings:
     session_ttl_s: int = 120
     heartbeat_interval_ms: int = 15_000
     hello_timeout_s: float = 10.0
-    default_request_timeout_ms: int = 120_000
+    default_request_timeout_ms: int = 600_000
     default_command_timeout_ms: int = 60_000
+    # How long a page that reloaded mid-answer may take to reconnect and finish its request before it ends as uncertain.
+    resume_grace_s: float = 120.0
     cdp_url: str | None = None
     chrome_path: str | None = None
     cdp_port: int = 9333

@@ -13,22 +13,25 @@ class StubBridge:
     """The calls ensure_tab makes. ``reopen_after``: polls before an opened profile shows its tab."""
 
     def __init__(self, *, reopen_after: int | None = 1) -> None:
-        self.tabs: dict[str, dict[str, Any]] = {}
+        self.known: dict[str, dict[str, Any]] = {}
         self.profile_tabs: list[str] = []
         self.launched: list[tuple[str, str | None]] = []
         self.reopen_after = reopen_after
         self.polls = 0
 
     async def tab(self, tab_id: str) -> dict[str, Any]:
-        if tab_id not in self.tabs:
+        if tab_id not in self.known:
             raise BridgeError(404, "tab_not_found", "")
-        return self.tabs[tab_id]
+        return self.known[tab_id]
+
+    async def tabs(self) -> list[dict[str, Any]]:
+        return [{"tab_id": k, **v} for k, v in self.known.items()]
 
     async def profiles(self) -> list[dict[str, Any]]:
         if self.launched:
             self.polls += 1
             if self.reopen_after is not None and self.polls > self.reopen_after:
-                self.tabs["new"] = {"connected": True, "adapter_id": "arena"}
+                self.known["new"] = {"connected": True, "adapter_id": "arena"}
                 self.profile_tabs = ["new"]
         return [{"id": "p-1", "tab_ids": list(self.profile_tabs)}, {"id": "default", "tab_ids": []}]
 
@@ -51,7 +54,7 @@ def fast(monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def test_a_live_tab_is_used_as_it_is() -> None:
     bridge = StubBridge()
-    bridge.tabs["old"] = {"connected": True, "adapter_id": "arena"}
+    bridge.known["old"] = {"connected": True, "adapter_id": "arena"}
     c = conn(bridge)
     await c.ensure_tab(launch=True)
     assert c.tab_id == "old" and bridge.launched == []
@@ -61,13 +64,13 @@ async def test_a_closed_browser_is_opened_and_the_new_tab_is_used() -> None:
     bridge = StubBridge(reopen_after=2)
     c = conn(bridge)
     await c.ensure_tab(launch=True)
-    assert bridge.launched == [("p-1", "https://arena.ai")]
+    assert bridge.launched == [("p-1", "https://arena.ai/agent")]
     assert c.tab_id == "new"
 
 
 async def test_a_tab_already_open_in_the_profile_is_found_without_launching() -> None:
     bridge = StubBridge()
-    bridge.tabs["other"] = {"connected": True, "adapter_id": "arena"}
+    bridge.known["other"] = {"connected": True, "adapter_id": "arena"}
     bridge.profile_tabs = ["other"]
     c = conn(bridge)
     await c.ensure_tab(launch=True)
@@ -97,6 +100,34 @@ async def test_without_a_profile_nothing_changes() -> None:
     c = conn(bridge, profile=None)
     await c.ensure_tab(launch=True)
     assert c.tab_id == "old" and bridge.launched == []
+
+
+async def test_without_a_profile_a_stale_tab_id_moves_to_the_one_live_tab_of_the_adapter() -> None:
+    bridge = StubBridge()
+    bridge.known["fresh"] = {"connected": True, "adapter_id": "arena"}
+    bridge.known["other"] = {"connected": True, "adapter_id": "other-adapter"}
+    c = conn(bridge, profile=None)  # its saved tab id is "old": the bridge no longer knows it
+    await c.ensure_tab(launch=True)
+    assert c.tab_id == "fresh" and bridge.launched == []
+
+
+async def test_without_a_profile_the_tab_in_a_managed_profile_wins_over_a_foreign_browser() -> None:
+    bridge = StubBridge()
+    bridge.known["mine"] = {"connected": True, "adapter_id": "arena"}
+    bridge.known["foreign"] = {"connected": True, "adapter_id": "arena"}
+    bridge.profile_tabs = ["mine"]
+    c = conn(bridge, profile=None)
+    await c.ensure_tab(launch=True)
+    assert c.tab_id == "mine"
+
+
+async def test_without_a_profile_two_live_tabs_are_not_guessed() -> None:
+    bridge = StubBridge()
+    bridge.known["a"] = {"connected": True, "adapter_id": "arena"}
+    bridge.known["b"] = {"connected": True, "adapter_id": "arena"}
+    c = conn(bridge, profile=None)
+    await c.ensure_tab(launch=True)
+    assert c.tab_id == "old"
 
 
 async def _no_sleep(_s: float) -> None:

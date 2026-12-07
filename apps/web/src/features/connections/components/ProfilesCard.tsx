@@ -7,7 +7,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Field";
 import { Ltr } from "@/components/ui/Ltr";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/ui/States";
-import { profileLabel } from "@/features/connections/profileName";
+import { profileTitle } from "@/features/connections/profileName";
 import { toast } from "@/components/ui/Toast";
 import {
   useBrowserProfiles,
@@ -16,11 +16,12 @@ import {
   useDeleteProfile,
   useLaunchProfile,
   useRenameProfile,
+  useSetProfileAccount,
   useSetProfileGuard,
   useTabs,
 } from "@/features/bridge/api/queries";
 
-export const GUARD_DEFAULT_URL = "https://arena.ai";
+export const GUARD_DEFAULT_URL = "https://arena.ai/agent";
 export const START_URL = "https://arena.ai/agent";
 export const TAMPERMONKEY_STORE_URL = "https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo";
 
@@ -31,6 +32,7 @@ export function ProfilesCard() {
   const tabs = useTabs();
   const create = useCreateProfile();
   const rename = useRenameProfile();
+  const setAccount = useSetProfileAccount();
   const remove = useDeleteProfile();
   const launch = useLaunchProfile();
   const close = useCloseProfile();
@@ -123,13 +125,16 @@ export function ProfilesCard() {
                 <li key={p.id} className="flex flex-wrap items-center gap-3 py-3" data-testid="profile-row">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium">{p.is_default ? t("profiles.defaultName") : profileLabel(t, p.name)}</p>
+                      <p className="font-medium">{profileTitle(t, p)}</p>
                       <Badge tone={p.running ? "success" : "neutral"}>{p.running ? t("profiles.running") : t("profiles.stopped")}</Badge>
-                      {p.is_default ? <Badge tone="info">{t("profiles.default")}</Badge> : null}
+                      {p.is_default && p.name === "Default" ? <Badge tone="info">{t("profiles.default")}</Badge> : null}
                     </div>
                     <p className="text-xs text-nx-muted">
                       {t("profiles.port")} <Ltr>{p.port}</Ltr> · {t("profiles.tabs", { count: p.tab_ids.length })}
                       {p.tab_ids.length > 0 ? <> · {p.tab_ids.map(tabTitle).join("، ")}</> : null}
+                    </p>
+                    <p className="text-xs text-nx-muted" data-testid="profile-account">
+                      {t("profiles.account")}: {p.account ? <Ltr>{p.account}</Ltr> : t("profiles.accountNone")}
                     </p>
                     {p.guard.enabled && (p.guard.last_action || p.guard.last_alert) ? (
                       <p className="mt-1 text-xs" data-testid="guard-status">
@@ -173,35 +178,43 @@ export function ProfilesCard() {
                     <ExternalLink className="size-3.5" aria-hidden="true" />
                     {t("profiles.installTampermonkey")}
                   </Button>
-                  {!p.is_default ? (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={t("profiles.rename")}
-                        onClick={() => {
-                          const next = window.prompt(t("profiles.renamePrompt"), p.name);
-                          if (next && next.trim() && next.trim() !== p.name) {
-                            rename.mutate({ id: p.id, name: next.trim() }, { onError: (e) => toast("danger", e.message) });
-                          }
-                        }}
-                      >
-                        <Pencil className="size-3.5" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        aria-label={t("profiles.remove")}
-                        onClick={() => {
-                          if (window.confirm(t("profiles.removeConfirm", { name: profileLabel(t, p.name) }))) {
-                            remove.mutate(p.id, { onSuccess: () => toast("success", t("profiles.removed")), onError: (e) => toast("danger", e.message) });
-                          }
-                        }}
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                      </Button>
-                    </>
-                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      const next = window.prompt(t("profiles.accountPrompt"), p.account);
+                      if (next !== null && next.trim() !== p.account) {
+                        setAccount.mutate({ id: p.id, account: next.trim() }, { onError: (e) => toast("danger", e.message) });
+                      }
+                    }}
+                  >
+                    {t("profiles.accountEdit")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={t("profiles.rename")}
+                    onClick={() => {
+                      const next = window.prompt(t("profiles.renamePrompt"), p.name);
+                      if (next && next.trim() && next.trim() !== p.name) {
+                        rename.mutate({ id: p.id, name: next.trim() }, { onError: (e) => toast("danger", e.message) });
+                      }
+                    }}
+                  >
+                    <Pencil className="size-3.5" aria-hidden="true" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    aria-label={t("profiles.remove")}
+                    onClick={() => {
+                      if (window.confirm(t("profiles.removeConfirm", { name: profileTitle(t, p) }))) {
+                        remove.mutate(p.id, { onSuccess: () => toast("success", t("profiles.removed")), onError: (e) => toast("danger", e.message) });
+                      }
+                    }}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                  </Button>
                 </li>
               ))}
             </ul>

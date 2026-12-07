@@ -31,6 +31,43 @@ interface Socket {
 }
 const OPEN = 1;
 
+interface DeltaMsg {
+  type?: string;
+  request_id?: string;
+  offset?: number;
+  text?: string;
+}
+
+/** Folds consecutive ``delta`` messages of the same request into one; everything else keeps its order. */
+export function coalesceDeltas(messages: string[]): string[] {
+  const out: Array<string | DeltaMsg> = [];
+  for (const raw of messages) {
+    let msg: DeltaMsg | null = null;
+    try {
+      msg = JSON.parse(raw) as DeltaMsg;
+    } catch {
+      msg = null;
+    }
+    if (msg === null || msg.type !== "delta" || typeof msg.offset !== "number" || typeof msg.text !== "string") {
+      out.push(raw);
+      continue;
+    }
+    const prev = out[out.length - 1];
+    if (
+      prev !== undefined &&
+      typeof prev !== "string" &&
+      prev.request_id === msg.request_id &&
+      msg.offset >= (prev.offset ?? 0) &&
+      msg.offset <= (prev.offset ?? 0) + (prev.text ?? "").length
+    ) {
+      prev.text = (prev.text ?? "").slice(0, msg.offset - (prev.offset ?? 0)) + msg.text;
+    } else {
+      out.push(msg);
+    }
+  }
+  return out.map((m) => (typeof m === "string" ? m : JSON.stringify(m)));
+}
+
 /**
  * The same protocol over the userscript manager's GM_xmlhttpRequest (open / send / long poll). Providers whose page
  * CSP forbids a WebSocket to 127.0.0.1 only allow this path; the bridge runs it through the same handler.
@@ -104,10 +141,33 @@ export class HttpSocket implements Socket {
     }
   }
 
+  private queue: string[] = [];
+  private pumping = false;
+
+  /**
+   * Every message is one HTTP round trip through the userscript manager (slow). A streamed answer produces hundreds
+   * of deltas, so the final result used to wait minutes behind them. While a POST is in flight the queued deltas are
+   * merged (a delta is "keep text[:offset], then this text", so consecutive ones of one request fold into one).
+   */
   send(data: string): void {
     if (this.readyState !== OPEN || !this.sid) return;
-    const sid = this.sid;
-    this.chain = this.chain.then(() => this.request("POST", `/${sid}/send`, data, 10_000).then(() => undefined)).catch(() => undefined);
+    this.queue.push(data);
+    void this.pump();
+  }
+
+  private async pump(): Promise<void> {
+    if (this.pumping) return;
+    this.pumping = true;
+    try {
+      while (this.queue.length > 0 && this.readyState === OPEN && this.sid) {
+        const batch = coalesceDeltas(this.queue.splice(0));
+        for (const msg of batch) {
+          await this.request("POST", `/${this.sid}/send`, msg, 10_000).catch(() => undefined);
+        }
+      }
+    } finally {
+      this.pumping = false;
+    }
   }
 
   close(): void {

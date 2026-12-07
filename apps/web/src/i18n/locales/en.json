@@ -212,6 +212,27 @@
     "cancelled": "Cancelled",
     "uncertain": "Outcome unknown"
   },
+  "linkAgents": {
+    "title": "Link agents to their profiles",
+    "description": "Pick, for each agent, the profile where you signed in to Arena. Every agent whose profile has a paired tab gets a connection. Nothing is opened or enabled from here.",
+    "profile": "Profile",
+    "linked": "Linked",
+    "willLink": "Will be linked",
+    "noTab": "No paired tab in this profile: open it and pair Arena",
+    "run": "Link {{count}} agents",
+    "done": "Linked {{count}} agents",
+    "note": "Linked agent to its profile"
+  },
+  "readiness": {
+    "title": "Agent readiness",
+    "description": "For each agent: has it a connection, is it on, and is its tab open in a profile.",
+    "empty": "No agents yet",
+    "ok": "Ready · {{profile}}",
+    "noConnection": "No connection: choose one in the agent settings",
+    "connectionOff": "Connection is off: turn it on",
+    "noTab": "Tab not open: open the profile and pair Arena",
+    "agentOff": "Agent is disabled: enable it when ready"
+  },
   "profiles": {
     "close": "Close",
     "managerName": "Manager",
@@ -239,6 +260,10 @@
     "installTampermonkey": "Install Tampermonkey",
     "rename": "Rename",
     "renamePrompt": "New name for the profile",
+    "account": "Arena account",
+    "accountNone": "not set",
+    "accountPrompt": "The email you signed in with in this profile (never a password)",
+    "accountEdit": "Account",
     "remove": "Remove",
     "removeConfirm": "Remove “{{name}}”? Its browser closes if NEXUS opened it. The saved sign-ins stay on disk.",
     "removed": "Profile removed.",

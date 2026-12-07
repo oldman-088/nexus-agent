@@ -183,6 +183,7 @@ export const BrowserProfileSchema = z.object({
   id: z.string(),
   name: z.string(),
   is_default: z.boolean(),
+  account: z.string().optional().default(""),
   port: z.number(),
   running: z.boolean(),
   managed: z.boolean(),

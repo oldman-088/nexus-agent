@@ -410,6 +410,12 @@ class ManagedBrowser:
             *data_args,
             "--no-first-run",
             "--no-default-browser-check",
+            # A profile window the owner is not looking at must keep working: Chrome would otherwise throttle the
+            # userscript's timers in a hidden or covered window and answers would arrive minutes late.
+            "--disable-background-timer-throttling",
+            "--disable-renderer-backgrounding",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-features=IntensiveWakeUpThrottling,CalculateNativeWinOcclusion",
         ]
         if url:
             # A normal tabbed window (not --app): the desktop then groups every profile under the one Google Chrome icon.

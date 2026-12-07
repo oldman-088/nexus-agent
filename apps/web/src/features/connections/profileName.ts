@@ -6,3 +6,8 @@ export function profileLabel(t: TFunction, name: string): string {
   const m = /^Worker (\d+)$/.exec(name);
   return m ? t("profiles.workerName", { n: Number(m[1]) }) : name;
 }
+
+/** The bridge's built-in profile reads "main profile" only until the owner gives it a name of its own. */
+export function profileTitle(t: TFunction, profile: { name: string; is_default: boolean }): string {
+  return profile.is_default && profile.name === "Default" ? t("profiles.defaultName") : profileLabel(t, profile.name);
+}

@@ -6,7 +6,7 @@ profile; nothing here reads cookies or storage, and nothing rotates or pools acc
 
 ``BrowserPool`` offers the same methods as ``ManagedBrowser`` (configured, reachable, targets, find_target,
 activate, launch), so the live view and the focus action work across all profiles unchanged. The profile named
-``default`` is the one the bridge always had.
+``default`` is the one the bridge always had: it can be renamed, but not removed.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from .ws_userscript import normalize_origin
 logger = logging.getLogger("nexus.bridge.profiles")
 
 DEFAULT_PROFILE_ID = "default"
+MAX_ACCOUNT = 120
 MAX_PROFILES = 16
 MAX_NAME = 40
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -50,6 +51,7 @@ class ProfileRecord:
     id: str
     name: str
     port: int
+    account: str = ""  # the email of the site account signed in here: a note for the owner, never a password
 
 
 @dataclass
@@ -69,6 +71,8 @@ def _port_is_free(port: int) -> bool:
 class BrowserPool:
     def __init__(self, default: ManagedBrowser, state_dir: Path, chrome_path: str | None, base_port: int) -> None:
         self.default = default
+        self.default_account = ""
+        self.default_removed = False  # the built-in profile can be removed from the list; its folder is kept
         self.chrome_path = chrome_path
         env_dir = os.environ.get("NEXUS_CHROME_USER_DATA_DIR")
         self.user_data_dir = Path(env_dir).expanduser() if env_dir else None
@@ -87,13 +91,20 @@ class BrowserPool:
             return
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
+            self.default_removed = bool(raw.get("default_removed"))
+            self.default_account = str(raw.get("default_account") or "")[:MAX_ACCOUNT]
+            if raw.get("default_name"):
+                self.default.name = str(raw["default_name"])[:MAX_NAME]
             for item in raw.get("profiles", []):
-                rec = ProfileRecord(id=str(item["id"]), name=str(item["name"])[:MAX_NAME], port=int(item["port"]))
+                rec = ProfileRecord(
+                    id=str(item["id"]), name=str(item["name"])[:MAX_NAME], port=int(item["port"]),
+                    account=str(item.get("account") or "")[:MAX_ACCOUNT],
+                )
                 if _ID_RE.match(rec.id) and rec.id != DEFAULT_PROFILE_ID:
                     self.records[rec.id] = rec
                     self.browsers[rec.id] = self._make(rec)
             for pid, g in (raw.get("guards") or {}).items():
-                if pid == DEFAULT_PROFILE_ID or pid in self.records:
+                if (pid == DEFAULT_PROFILE_ID and not self.default_removed) or pid in self.records:
                     self.guards[pid] = GuardConfig(enabled=bool(g.get("enabled")), url=str(g.get("url") or ""))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             logger.warning("browser profile list unreadable; starting with the default profile only")
@@ -101,6 +112,9 @@ class BrowserPool:
     def _save(self) -> None:
         payload = {
             "version": 1,
+            "default_name": self.default.name,
+            "default_removed": self.default_removed,
+            "default_account": self.default_account,
             "profiles": [asdict(r) for r in self.records.values()],
             "guards": {pid: asdict(g) for pid, g in self.guards.items()},
         }
@@ -114,7 +128,8 @@ class BrowserPool:
         )
 
     def _all(self) -> dict[str, ManagedBrowser]:
-        return {DEFAULT_PROFILE_ID: self.default, **self.browsers}
+        default = {} if self.default_removed else {DEFAULT_PROFILE_ID: self.default}
+        return {**default, **self.browsers}
 
     def _get(self, profile_id: str) -> ManagedBrowser:
         browser = self._all().get(profile_id)
@@ -129,7 +144,7 @@ class BrowserPool:
             raise ProfileError("invalid_name", "The profile needs a name.", 422)
         if len(self.records) + 1 >= MAX_PROFILES:
             raise ProfileError("too_many_profiles", f"At most {MAX_PROFILES} profiles.", 409)
-        if any(r.name.lower() == name.lower() for r in self.records.values()):
+        if self._name_taken(name):
             raise ProfileError("name_taken", "A profile with this name already exists.", 409)
         used = {self.default.cdp_port, *(r.port for r in self.records.values())}
         port = next(
@@ -143,15 +158,22 @@ class BrowserPool:
         self._save()
         return rec
 
+    def _name_taken(self, name: str, but: str | None = None) -> bool:
+        return any(pid != but and (b.name or "").lower() == name.lower() for pid, b in self._all().items())
+
     def rename(self, profile_id: str, name: str) -> ProfileRecord:
         rec = self.records.get(profile_id)
+        if profile_id == DEFAULT_PROFILE_ID and not self.default_removed:
+            rec = ProfileRecord(id=DEFAULT_PROFILE_ID, name=self.default.name or "Default", port=self.default.cdp_port)
         if rec is None:
-            raise ProfileError("profile_not_found", "Unknown profile (the default profile cannot be renamed).", 404)
+            raise ProfileError("profile_not_found", "Unknown profile.", 404)
         name = " ".join(name.split())[:MAX_NAME]
         if not name:
             raise ProfileError("invalid_name", "The profile needs a name.", 422)
+        if self._name_taken(name, but=profile_id):
+            raise ProfileError("name_taken", "A profile with this name already exists.", 409)
         rec.name = name
-        self.browsers[rec.id].name = name
+        self._get(rec.id).name = name
         if self.user_data_dir is None:
             write_chrome_profile_name(self.dir / "profiles" / rec.id, name)
         self._save()
@@ -159,8 +181,13 @@ class BrowserPool:
 
     def remove(self, profile_id: str) -> bool:
         """Forget a profile and close its browser if this bridge started it. Its folder (sign-ins) is kept on disk."""
-        if profile_id == DEFAULT_PROFILE_ID:
-            raise ProfileError("default_profile", "The default profile cannot be removed.", 409)
+        if profile_id == DEFAULT_PROFILE_ID and not self.default_removed:
+            self.default.stop()
+            self.default_removed = True
+            self.guards.pop(profile_id, None)
+            self.guard_info.pop(profile_id, None)
+            self._save()
+            return True
         if profile_id not in self.records:
             raise ProfileError("profile_not_found", "Unknown profile.", 404)
         self.browsers.pop(profile_id).stop()
@@ -169,6 +196,16 @@ class BrowserPool:
         self.guard_info.pop(profile_id, None)
         self._save()
         return True
+
+    def set_account(self, profile_id: str, account: str) -> str:
+        self._get(profile_id)
+        account = " ".join(account.split())[:MAX_ACCOUNT]
+        if profile_id == DEFAULT_PROFILE_ID:
+            self.default_account = account
+        else:
+            self.records[profile_id].account = account
+        self._save()
+        return account
 
     def set_guard(self, profile_id: str, enabled: bool, url: str) -> GuardConfig:
         self._get(profile_id)
@@ -218,8 +255,9 @@ class BrowserPool:
             rec = self.records.get(pid)
             return {
                 "id": pid,
-                "name": rec.name if rec else "Default",
+                "name": browser.name or "Default",
                 "is_default": rec is None,
+                "account": self.default_account if rec is None else rec.account,
                 "port": browser.cdp_port,
                 "running": running,
                 "managed": browser.process is not None and browser.process.poll() is None,
@@ -232,7 +270,9 @@ class BrowserPool:
                 },
             }
 
-        return list(await asyncio.gather(*(one(pid, b) for pid, b in self._all().items())))
+        rows = list(await asyncio.gather(*(one(pid, b) for pid, b in self._all().items())))
+        # The built-in profile is listed after the ones the owner created.
+        return sorted(rows, key=lambda row: row["is_default"])
 
     # ------------------------------------------------------------------ ManagedBrowser-compatible surface
     @property
@@ -273,4 +313,5 @@ class BrowserPool:
         return None
 
     async def launch(self, url: str | None) -> dict[str, Any]:
-        return await self.default.launch(url)
+        target = next(iter(self._all().values()), self.default)
+        return await target.launch(url)

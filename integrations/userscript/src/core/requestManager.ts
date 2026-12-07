@@ -8,6 +8,7 @@ import { detectCondition, isGenerating } from "./pageState";
 import { recoverComposer } from "./recovery";
 import { storage } from "./storage";
 import { StreamReader } from "./streamReader";
+import type { ResumeRecord } from "./storage";
 
 export interface ActiveRequest {
   requestId: string;
@@ -44,6 +45,7 @@ async function waitUntilClear(ctx: PageContext, active: ActiveRequest): Promise<
 
 export interface Submission {
   baselineReplies: number;
+  baselineTexts: string[];
 }
 
 /**
@@ -68,6 +70,7 @@ export async function submitText(ctx: PageContext, active: ActiveRequest, text: 
   if (!input) throw new NexusError("SELECTOR_NOT_FOUND", "The input box was not found (selector: input).");
 
   const baselineReplies = countVisible(adapter.selectors.reply_container);
+  const baselineTexts = StreamReader.snapshot(adapter);
   const baselineUsers = countVisible(adapter.selectors.user_message);
   setText(input, text);
   await sleep(80);
@@ -89,37 +92,46 @@ export async function submitText(ctx: PageContext, active: ActiveRequest, text: 
   const accepted = (): boolean =>
     countVisible(adapter.selectors.user_message) > baselineUsers ||
     countVisible(adapter.selectors.reply_container) > baselineReplies ||
+    StreamReader.snapshot(adapter).length > baselineTexts.length ||
     isGenerating(adapter) ||
     inputValue(input).trim() !== text.trim();
   const deadline = Date.now() + startTimeout;
   while (Date.now() < deadline) {
-    if (accepted()) return { baselineReplies };
+    if (accepted()) return { baselineReplies, baselineTexts };
     const state = conditionError(adapter);
     if (state instanceof NexusError) throw state;
     if (state === "blocked") {
       ctx.reportCondition();
-      return { baselineReplies }; // the page asked for a human right after the send: the reply follows later
+      return { baselineReplies, baselineTexts }; // the page asked for a human right after the send: the reply follows later
     }
     await sleep(100);
   }
   throw new NexusError("SEND_FAILED", "The page did not accept the message.");
 }
 
-/** Runs one chat prompt: submit, stream deltas, detect completion, report the normalized result. */
-export async function handlePrompt(
+/** Baseline of the replies on the page when a request was accepted, for telling its answer apart (see StreamReader). */
+interface ReplyBaseline {
+  baselineReplies: number;
+  baselineTexts: string[];
+}
+
+/** Reads the reply as it streams and reports it once the page is done. Shared by a fresh prompt and one resumed after a reload. */
+async function awaitReply(
   ctx: PageContext,
   active: ActiveRequest,
-  text: string,
+  base: ReplyBaseline,
   timeoutMs: number,
+  started: number,
+  noReplyMs?: number,
 ): Promise<void> {
-  const started = Date.now();
-  storage.setInflight(active.requestId);
   let reader: StreamReader | null = null;
   try {
-    const { baselineReplies } = await submitText(ctx, active, text);
     const adapter = ctx.adapter();
-    reader = new StreamReader(adapter, baselineReplies, (offset, delta) =>
-      ctx.send({ type: "delta", request_id: active.requestId, offset, text: delta }),
+    reader = new StreamReader(
+      adapter,
+      base.baselineReplies,
+      (offset, delta) => ctx.send({ type: "delta", request_id: active.requestId, offset, text: delta }),
+      base.baselineTexts,
     );
     reader.start();
     const r = reader;
@@ -135,7 +147,7 @@ export async function handlePrompt(
         },
         cancelled: () => active.cancelled,
       },
-      { timeoutMs },
+      { timeoutMs, noReplyMs },
     );
     ctx.send({ type: "result", request_id: active.requestId, ok: true, content });
     logger.info("prompt completed", { request: active.requestId, chars: content.length, ms: Date.now() - started });
@@ -148,5 +160,42 @@ export async function handlePrompt(
   } finally {
     reader?.stop();
     storage.setInflight(null);
+    storage.setResume(null);
   }
+}
+
+/** Runs one chat prompt: submit, stream deltas, detect completion, report the normalized result. */
+export async function handlePrompt(
+  ctx: PageContext,
+  active: ActiveRequest,
+  text: string,
+  timeoutMs: number,
+): Promise<void> {
+  const started = Date.now();
+  storage.setInflight(active.requestId);
+  let base: ReplyBaseline;
+  try {
+    base = await submitText(ctx, active, text);
+  } catch (err) {
+    const error = toResultError(err);
+    if (error.code !== "CANCELLED") ctx.send({ type: "result", request_id: active.requestId, ok: false, error });
+    logger.warn("prompt failed", { request: active.requestId, code: error.code, ms: Date.now() - started });
+    storage.setInflight(null);
+    return;
+  }
+  // The page accepted the message. If the page reloads from here on (the Arena agent does), the new page carries
+  // on reading the answer instead of reporting the request as uncertain. The prompt is never sent again.
+  storage.setResume({ requestId: active.requestId, baselineTexts: base.baselineTexts, deadline: started + timeoutMs, startedAt: started });
+  await awaitReply(ctx, active, base, timeoutMs, started);
+}
+
+const RESUME_NO_REPLY_MS = 60_000;
+
+/** After a reload: carry on with a request that was already accepted. Never submits anything. */
+export async function resumePrompt(ctx: PageContext, active: ActiveRequest, rec: ResumeRecord): Promise<void> {
+  storage.setInflight(active.requestId);
+  const remaining = Math.max(1000, rec.deadline - Date.now());
+  const baselineTexts = rec.baselineTexts;
+  logger.info("resuming request after reload", { request: active.requestId });
+  await awaitReply(ctx, active, { baselineReplies: baselineTexts.length, baselineTexts }, remaining, rec.startedAt, RESUME_NO_REPLY_MS);
 }

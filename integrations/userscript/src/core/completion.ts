@@ -14,6 +14,8 @@ export interface CompletionOptions {
   tickMs?: number;
   now?: () => number;
   timeoutMs?: number;
+  /** Give up as uncertain when no reply text has appeared and nothing is generating after this long (a page that lost the conversation). */
+  noReplyMs?: number;
 }
 
 /**
@@ -29,6 +31,7 @@ export async function waitForCompletion(adapter: Adapter, probe: CompletionProbe
   let last = now();
   let lastText: string | null = null;
   let stableSince = 0;
+  let sawText = false;
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, tick));
     const t = now();
@@ -44,6 +47,10 @@ export async function waitForCompletion(adapter: Adapter, probe: CompletionProbe
     elapsed += step;
     if (elapsed > timeoutMs) throw new NexusError("GENERATION_TIMEOUT", "No complete answer before the timeout.");
     const text = probe.text();
+    if (text) sawText = true;
+    if (!sawText && opts.noReplyMs !== undefined && elapsed > opts.noReplyMs && !probe.generating()) {
+      throw new NexusError("UNCERTAIN_SUBMISSION", "After the reload the page shows no answer to this request.");
+    }
     if (probe.generating() || !text) {
       lastText = null;
       continue;

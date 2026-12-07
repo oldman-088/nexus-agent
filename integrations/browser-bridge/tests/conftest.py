@@ -26,6 +26,7 @@ def settings(tmp_path: Path) -> Settings:
         heartbeat_interval_ms=2000,
         default_request_timeout_ms=5000,
         default_command_timeout_ms=3000,
+        resume_grace_s=0.0,  # a dropped page ends its request at once, unless a test asks for a grace period
     )
 
 

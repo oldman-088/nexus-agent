@@ -67,6 +67,23 @@ export function isVisible(el: Element | null | undefined): el is HTMLElement {
   return true;
 }
 
+/**
+ * Stricter than ``isVisible``: also false for ``visibility: hidden`` and ``opacity: 0``. Used for human-check rules,
+ * because a solved or idle challenge widget (reCAPTCHA) stays in the page, parked off-screen and hidden this way.
+ */
+export function isShown(el: Element | null | undefined): el is HTMLElement {
+  if (!isVisible(el)) return false;
+  const check = (el as HTMLElement & { checkVisibility?: (o?: object) => boolean }).checkVisibility;
+  if (typeof check === "function") return check.call(el, { visibilityProperty: true, opacityProperty: true });
+  let node: HTMLElement | null = el;
+  while (node) {
+    const style = getComputedStyle(node);
+    if (style.visibility === "hidden" || style.opacity === "0") return false;
+    node = node.parentElement;
+  }
+  return true;
+}
+
 export function firstVisible(selector: string | undefined): HTMLElement | null {
   for (const el of queryAll(selector)) if (isVisible(el)) return el;
   return null;

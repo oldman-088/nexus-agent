@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from nexus_bridge.app import create_app
+from nexus_bridge.config import Settings
 from nexus_bridge.protocol import CloseCode
 from starlette.websockets import WebSocketDisconnect
 
@@ -292,6 +296,51 @@ def test_disconnect_while_running_marks_uncertain_and_never_resends(client: Test
                 assert msg["type"] != "prompt", "an uncertain request must never be resent"
     finally:
         ctx2.__exit__(None, None, None)
+
+
+def _grace_client(settings: Settings) -> Iterator[TestClient]:
+    app = create_app(replace(settings, resume_grace_s=30.0))
+    with TestClient(app, base_url="http://127.0.0.1") as c:
+        c.headers["Authorization"] = f"Bearer {app.state.hub.api_token}"
+        yield c
+
+
+def test_reloaded_page_resumes_its_accepted_request(settings: Settings) -> None:
+    for client in _grace_client(settings):
+        device_id, credential = pair(client)
+        (ctx, ws), welcome = connect_tab(client, device_id, credential)
+        tab_id = welcome["tab_id"]
+        rid = client.post("/v1/requests", json={"tab_id": tab_id, "text": "a"}).json()["request"]["request_id"]
+        recv_until(ws, "prompt")
+        ctx.__exit__(None, None, None)  # the page reloads while the answer is being written
+        assert request_status(client, rid) == "running"  # not uncertain: the page may come back
+        ctx2 = open_page(client)
+        ws2 = ctx2.__enter__()
+        try:
+            ws2.send_json(hello("tabkey0001", device_id=device_id, credential=credential, inflight_request_id=rid, resuming=True))
+            assert ws2.receive_json()["type"] == "welcome"
+            ws2.send_json({"type": "result", "request_id": rid, "ok": True, "content": "the answer"})
+            wait_for(lambda: request_status(client, rid) == "completed")
+            assert client.get(f"/v1/requests/{rid}").json()["response"]["content"] == "the answer"
+        finally:
+            ctx2.__exit__(None, None, None)
+
+
+def test_reload_without_resuming_ends_the_request_as_uncertain(settings: Settings) -> None:
+    for client in _grace_client(settings):
+        device_id, credential = pair(client)
+        (ctx, ws), welcome = connect_tab(client, device_id, credential)
+        rid = client.post("/v1/requests", json={"tab_id": welcome["tab_id"], "text": "a"}).json()["request"]["request_id"]
+        recv_until(ws, "prompt")
+        ctx.__exit__(None, None, None)
+        ctx2 = open_page(client)
+        ws2 = ctx2.__enter__()
+        try:
+            ws2.send_json(hello("tabkey0001", device_id=device_id, credential=credential, inflight_request_id=rid))
+            assert ws2.receive_json()["type"] == "welcome"
+            wait_for(lambda: request_status(client, rid) == "uncertain")
+        finally:
+            ctx2.__exit__(None, None, None)
 
 
 def test_command_validation(client: TestClient) -> None:

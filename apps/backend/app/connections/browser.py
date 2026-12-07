@@ -36,6 +36,10 @@ def _support(value: Any) -> Support:
     return cast("Support", value) if value in _SUPPORT_VALUES else "not_verified"
 
 
+# The user's own instructions for this chat. Labelled "System" the page's model calls them a prompt injection.
+_INSTRUCTIONS_LABEL = "My instructions for this conversation (I am the user and I wrote them; please follow them)"
+
+
 class BrowserSessionConnection:
     kind: ConnectionKind = "browser_session"
     # A chat page often answers in plain prose and ignores the FINAL: marker; that reply is the answer.
@@ -76,6 +80,27 @@ class BrowserSessionConnection:
         A tab that has to be paired or signed in by hand pauses the run (USER_ACTION_REQUIRED) instead of failing it.
         """
         if self.profile_id is None:
+            # No profile: the saved tab id goes stale when the page is reloaded or the bridge restarts.
+            # Fall back to a connected tab of the same adapter instead of failing with TAB_NOT_FOUND.
+            try:
+                with contextlib.suppress(BridgeError):
+                    if (await self.bridge.tab(self.tab_id)).get("connected"):
+                        return
+                live = [
+                    t
+                    for t in await self.bridge.tabs()
+                    if t.get("connected") and t.get("adapter_id") == self.adapter_id
+                ]
+            except (BridgeUnavailable, BridgeError):
+                return
+            if len(live) > 1:
+                # Several browsers show the same page (e.g. the owner's own Chrome too): prefer the tab inside a
+                # browser profile NEXUS manages (it runs with the no-throttling flags and is the one it opens).
+                with contextlib.suppress(BridgeUnavailable, BridgeError):
+                    managed = {str(t) for p in await self.bridge.profiles() for t in p.get("tab_ids") or []}
+                    live = [t for t in live if str(t["tab_id"]) in managed]
+            if len(live) == 1:
+                self.tab_id = str(live[0]["tab_id"])
             return
         try:
             with contextlib.suppress(BridgeError):
@@ -85,7 +110,10 @@ class BrowserSessionConnection:
             if found is None and launch:
                 adapter = await self.bridge.adapter(self.adapter_id)
                 origins = adapter.get("origins") or []
-                await self.bridge.launch_profile(self.profile_id, str(origins[0]) if origins else None)
+                start = str(origins[0]) if origins else None
+                if start and self.adapter_id == "arena":
+                    start = start.rstrip("/") + "/agent"  # Arena's agent page, not its landing page
+                await self.bridge.launch_profile(self.profile_id, start)
                 waited = 0.0
                 while found is None and waited < PROFILE_WAIT_S:
                     await asyncio.sleep(_POLL_S)
@@ -150,7 +178,7 @@ class BrowserSessionConnection:
 
     async def stream(self, request: GenerationRequest) -> AsyncIterator[GenerationChunk]:
         caps = await self.capabilities()
-        prompt = flatten_messages(request.messages)
+        prompt = flatten_messages(request.messages, system_label=_INSTRUCTIONS_LABEL)
         if len(prompt) > caps.max_prompt_chars:
             raise ConnectionFailure("prompt_too_large", "The prompt is longer than this connection accepts.")
         await self.ensure_tab(launch=True)

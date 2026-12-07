@@ -7,8 +7,8 @@ import { toResultError } from "./errors";
 import { logger } from "./logger";
 import { type AgentMonitor, computeAgentState, detectCondition, isAgentPage } from "./pageState";
 import { flashTitle, hidePanel, showMessage, showPairing } from "./panel";
-import { type ActiveRequest, handlePrompt, type PageContext } from "./requestManager";
-import { storage } from "./storage";
+import { type ActiveRequest, handlePrompt, type PageContext, resumePrompt } from "./requestManager";
+import { type ResumeRecord, storage } from "./storage";
 
 export interface ConnectorOptions {
   bridgeUrl: string;
@@ -20,6 +20,7 @@ export class Connector {
   private readonly client: BridgeClient;
   private adapter: Adapter | null = null;
   private active: ActiveRequest | null = null;
+  private pendingResume: ResumeRecord | null = null;
   private lastReport = "";
   private reporter: ReturnType<typeof setInterval> | null = null;
   private observer: MutationObserver | null = null;
@@ -40,12 +41,32 @@ export class Connector {
   }
 
   private send(msg: OutboundMessage): void {
+    // A finished answer must not be lost because the connection dropped a moment earlier: keep it, send it after reconnecting.
+    if (msg.type === "result" && !this.client.connected) {
+      storage.setPendingResults([...storage.pendingResults(), msg]);
+      logger.warn("result kept until the bridge connection is back", { request: msg.request_id });
+      return;
+    }
     this.client.send(msg);
+  }
+
+  private flushPendingResults(): void {
+    const list = storage.pendingResults() as OutboundMessage[];
+    if (list.length === 0) return;
+    storage.setPendingResults([]);
+    for (const msg of list) this.client.send(msg);
   }
 
   private sayHello(): void {
     const creds = storage.credentials();
     const inflight = storage.inflight();
+    const resume = storage.resume();
+    // A request the page had already accepted is carried on after a reload; anything else is reported as uncertain.
+    const pending = storage.pendingResults() as Array<{ request_id?: string }>;
+    const pendingId = pending.find((m) => typeof m.request_id === "string")?.request_id;
+    const canResume = Boolean(inflight && resume && resume.requestId === inflight && Date.now() < resume.deadline);
+    const resuming = canResume || Boolean(pendingId);
+    this.pendingResume = canResume ? resume : null;
     this.send({
       type: "hello",
       script_version: this.opts.version,
@@ -54,9 +75,11 @@ export class Connector {
       page_title: document.title.slice(0, 300),
       tab_key: this.tabKey,
       ...(creds ? { device_id: creds.deviceId, credential: creds.credential } : {}),
-      ...(inflight ? { inflight_request_id: inflight } : {}),
+      ...(inflight || pendingId ? { inflight_request_id: (inflight ?? pendingId) as string } : {}),
+      ...(resuming ? { resuming: true } : {}),
     });
-    if (inflight) {
+    if (!resuming) storage.setResume(null);
+    if (inflight && !resuming && !pendingId) {
       // Reported once; the bridge decides. The request is never resubmitted from here.
       storage.setInflight(null);
       this.send({ type: "event", kind: "uncertain_submission", detail: inflight });
@@ -111,6 +134,8 @@ export class Connector {
         this.setAdapter(msg.adapter);
         hidePanel();
         this.startReporter();
+        this.flushPendingResults();
+        this.resumeAfterReload();
         break;
       case "adapter":
         this.setAdapter(msg.adapter);
@@ -155,6 +180,20 @@ export class Connector {
       send: (m) => this.send(m),
       reportCondition: () => this.report(),
     };
+  }
+
+  /** The page reloaded while a request was being answered: keep reading the answer. Nothing is sent to the page. */
+  private resumeAfterReload(): void {
+    const rec = this.pendingResume;
+    this.pendingResume = null;
+    if (!rec || !this.adapter || this.active) return;
+    const active: ActiveRequest = { requestId: rec.requestId, cancelled: false };
+    this.active = active;
+    this.monitor.submittedAt = Date.now();
+    void resumePrompt(this.context(), active, rec).finally(() => {
+      if (this.active === active) this.active = null;
+      this.report();
+    });
   }
 
   private async runPrompt(requestId: string, text: string, timeoutMs: number): Promise<void> {

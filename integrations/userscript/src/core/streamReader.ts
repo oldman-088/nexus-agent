@@ -1,6 +1,13 @@
 import type { Adapter } from "../types";
-import { queryAll, textOf } from "./dom";
+import { isVisible, queryAll, textOf } from "./dom";
 import { normalizeText } from "./normalizer";
+
+/** A short stable key of a reply's text (length + hash), so a baseline of many long replies stays small in storage. */
+export function replyKey(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) | 0;
+  return `${text.length}:${(h >>> 0).toString(36)}`;
+}
 
 export type DeltaSink = (offset: number, text: string) => void;
 
@@ -17,11 +24,36 @@ export class StreamReader {
     private readonly adapter: Adapter,
     private readonly baselineCount: number,
     private readonly sink: DeltaSink,
+    /** Keys (``replyKey``) of the replies on the page when the request was sent, visible or not; see ``currentReply``. */
+    private readonly baselineTexts?: readonly string[],
   ) {}
 
-  /** The reply that appeared after the baseline, or null while none has. */
+  /** The key of every reply container now, in page order, visible or not. */
+  static snapshot(adapter: Adapter): string[] {
+    return queryAll(adapter.selectors.reply_container).map((el) => replyKey(normalizeText(textOf(el, adapter.selectors.reply_exclude))));
+  }
+
+  /**
+   * The newest reply that is not one of the replies present when the request was sent. Matching by text (not by
+   * position or visibility) keeps this right when the page hides, re-renders or reorders old messages, or hides the
+   * whole transcript behind a panel while it works.
+   */
   currentReply(): Element | null {
-    const replies = queryAll(this.adapter.selectors.reply_container);
+    if (this.baselineTexts) {
+      const remaining = new Map<string, number>();
+      for (const t of this.baselineTexts) remaining.set(t, (remaining.get(t) ?? 0) + 1);
+      let found: Element | null = null;
+      for (const el of queryAll(this.adapter.selectors.reply_container)) {
+        const text = normalizeText(textOf(el, this.adapter.selectors.reply_exclude));
+        const key = replyKey(text);
+        const left = remaining.get(key) ?? 0;
+        if (left > 0) remaining.set(key, left - 1);
+        else if (text) found = el;
+      }
+      return found;
+    }
+    // Only visible replies: the baseline counts visible ones, and a page can keep hidden old messages in the DOM.
+    const replies = queryAll(this.adapter.selectors.reply_container).filter(isVisible);
     if (replies.length <= this.baselineCount) return null;
     return replies[replies.length - 1] ?? null;
   }

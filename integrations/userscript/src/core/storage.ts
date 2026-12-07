@@ -26,6 +26,14 @@ export interface Credentials {
   credential: string;
 }
 
+export interface ResumeRecord {
+  requestId: string;
+  baselineTexts: string[];
+  /** Epoch ms after which the request is given up. */
+  deadline: number;
+  startedAt: number;
+}
+
 export const storage = {
   credentials(): Credentials | null {
     const raw = gmGet("nexus.credentials");
@@ -55,6 +63,46 @@ export const storage = {
   /** The request this tab was working on, so a reload can report it as uncertain (never resend it). */
   inflight(): string | null {
     return sessionStorage.getItem("nexus.inflight");
+  },
+  /**
+   * What a reload needs to carry on with a request the page already accepted: the replies that existed before it
+   * was sent (so the new answer can be told apart) and when it must give up. Kept per tab, never the prompt text.
+   */
+  resume(): ResumeRecord | null {
+    try {
+      const raw = sessionStorage.getItem("nexus.resume");
+      const rec = raw ? (JSON.parse(raw) as ResumeRecord) : null;
+      if (!rec || typeof rec.requestId !== "string" || !Array.isArray(rec.baselineTexts) || typeof rec.deadline !== "number") return null;
+      return rec;
+    } catch {
+      return null;
+    }
+  },
+  setResume(rec: ResumeRecord | null): void {
+    try {
+      if (rec) sessionStorage.setItem("nexus.resume", JSON.stringify(rec));
+      else sessionStorage.removeItem("nexus.resume");
+    } catch {
+      /* storage full or blocked: the request then ends as uncertain on a reload, as before */
+    }
+  },
+  /** Results the page finished while the bridge connection was down: sent as soon as it is back. */
+  pendingResults(): unknown[] {
+    try {
+      const raw = sessionStorage.getItem("nexus.pendingResults");
+      const list = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  },
+  setPendingResults(list: unknown[]): void {
+    try {
+      if (list.length > 0) sessionStorage.setItem("nexus.pendingResults", JSON.stringify(list));
+      else sessionStorage.removeItem("nexus.pendingResults");
+    } catch {
+      /* storage full or blocked: such a result is lost, and the bridge ends the request as uncertain */
+    }
   },
   setInflight(requestId: string | null): void {
     if (requestId) sessionStorage.setItem("nexus.inflight", requestId);

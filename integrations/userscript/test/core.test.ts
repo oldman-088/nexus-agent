@@ -52,6 +52,68 @@ describe("streaming reader", () => {
   });
 });
 
+describe("streaming reader with hidden old replies", () => {
+  it("reads the newest visible reply, not an old reply the page keeps hidden at the end", () => {
+    chatPage();
+    const box = document.getElementById("messages")!;
+    const add = (text: string, hidden = false): HTMLElement => {
+      const el = document.createElement("div");
+      el.setAttribute("data-role", "assistant");
+      el.textContent = text;
+      el.hidden = hidden;
+      box.appendChild(el);
+      return el;
+    };
+    add("visible earlier answer");
+    add("old hidden answer", true);
+    const reader = new StreamReader(fastAdapter(), 1, () => undefined);
+    expect(reader.currentText()).toBe(""); // nothing new yet, even though a hidden reply sits last in the page
+    const fresh = add("the real answer");
+    expect(reader.currentText()).toBe("the real answer");
+    fresh.textContent = "the real answer, longer";
+    expect(reader.currentText()).toBe("the real answer, longer");
+  });
+});
+
+describe("streaming reader matched by text", () => {
+  const setup = () => {
+    chatPage();
+    const box = document.getElementById("messages")!;
+    const add = (text: string, hidden = false): HTMLElement => {
+      const el = document.createElement("div");
+      el.setAttribute("data-role", "assistant");
+      el.textContent = text;
+      el.hidden = hidden;
+      box.appendChild(el);
+      return el;
+    };
+    return { box, add };
+  };
+
+  it("finds the new reply even when the whole transcript is hidden while the page works", () => {
+    const { box, add } = setup();
+    add("first answer");
+    const adapter = fastAdapter();
+    const baseline = StreamReader.snapshot(adapter);
+    const reader = new StreamReader(adapter, 1, () => undefined, baseline);
+    expect(reader.currentText()).toBe("");
+    add("second answer");
+    box.hidden = true; // the page hides the transcript behind a panel
+    expect(reader.currentText()).toBe("second answer");
+  });
+
+  it("ignores old hidden replies kept at the end of the page", () => {
+    const { add } = setup();
+    add("shown old answer");
+    add("hidden old answer", true);
+    const adapter = fastAdapter();
+    const reader = new StreamReader(adapter, 1, () => undefined, StreamReader.snapshot(adapter));
+    expect(reader.currentText()).toBe("");
+    add("fresh answer");
+    expect(reader.currentText()).toBe("fresh answer");
+  });
+});
+
 describe("completion detection", () => {
   const probe = (overrides: Partial<Parameters<typeof waitForCompletion>[1]> = {}) => ({
     text: () => "done",
@@ -65,6 +127,12 @@ describe("completion detection", () => {
     const t0 = Date.now();
     await expect(waitForCompletion(fastAdapter(), probe(), { tickMs: 20 })).resolves.toBe("done");
     expect(Date.now() - t0).toBeGreaterThanOrEqual(150);
+  });
+
+  it("gives up as uncertain when a resumed request never shows any answer", async () => {
+    await expect(
+      waitForCompletion(fastAdapter(), probe({ text: () => "" }), { tickMs: 20, noReplyMs: 100, timeoutMs: 5000 }),
+    ).rejects.toMatchObject({ code: "UNCERTAIN_SUBMISSION" });
   });
 
   it("does not complete while the generating indicator is visible", async () => {
@@ -96,6 +164,20 @@ describe("completion detection", () => {
 });
 
 describe("page conditions", () => {
+  it("ignores a human-check widget that is parked hidden (a solved or idle reCAPTCHA keeps one in the page)", () => {
+    chatPage();
+    const overlay = document.createElement("div");
+    overlay.id = "human-check";
+    overlay.style.visibility = "hidden";
+    overlay.style.opacity = "0";
+    overlay.innerHTML = "<button>I am human</button>";
+    document.body.appendChild(overlay);
+    expect(detectCondition(fastAdapter()).condition).toBe("ok");
+    overlay.style.visibility = "visible";
+    overlay.style.opacity = "1";
+    expect(detectCondition(fastAdapter()).condition).toBe("waiting_for_user");
+  });
+
   it("detects a human check by selector and does not solve it", () => {
     chatPage();
     const overlay = document.createElement("div");

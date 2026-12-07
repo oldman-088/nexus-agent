@@ -67,6 +67,10 @@ class ProfileBody(_Body):
     name: str = Field(min_length=1, max_length=40)
 
 
+class AccountBody(_Body):
+    account: str = Field(default="", max_length=120)
+
+
 class GuardBody(_Body):
     enabled: bool
     url: str = Field(default="", max_length=2000)
@@ -447,6 +451,13 @@ def build_router(hub: Hub, browser: BrowserPool) -> APIRouter:
             raise _profile_http(exc) from exc
         hub.publish("browser.profile.removed", {"profile_id": profile_id})
         return {"removed": removed}
+
+    @r.put("/browser/profiles/{profile_id}/account")
+    async def set_profile_account(profile_id: str, body: AccountBody) -> dict[str, Any]:
+        try:
+            return {"account": browser.set_account(profile_id, body.account)}
+        except ProfileError as exc:
+            raise _profile_http(exc) from exc
 
     @r.put("/browser/profiles/{profile_id}/guard")
     async def set_profile_guard(profile_id: str, body: GuardBody) -> dict[str, Any]:

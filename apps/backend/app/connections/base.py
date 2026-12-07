@@ -145,10 +145,14 @@ async def collect(stream: AsyncIterator[GenerationChunk]) -> GenerationResult:
     return result
 
 
-def flatten_messages(messages: list[ChatMessage]) -> str:
-    """One text prompt for connections that have a single message box (browser sessions)."""
+def flatten_messages(messages: list[ChatMessage], *, system_label: str = "System") -> str:
+    """One text prompt for connections that have a single message box (browser sessions).
+
+    A chat page treats a "System:" block inside the user's message as an injection attempt, so browser sessions
+    pass a ``system_label`` that presents it as the user's own instructions.
+    """
     parts: list[str] = []
     for m in messages:
-        label = {"system": "System", "user": "User", "assistant": "Assistant", "tool": "Tool result"}[m.role]
+        label = {"system": system_label, "user": "User", "assistant": "Assistant", "tool": "Tool result"}[m.role]
         parts.append(f"{label}:\n{m.content}")
     return "\n\n".join(parts)

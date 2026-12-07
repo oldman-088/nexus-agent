@@ -1,5 +1,5 @@
 import type { Adapter, AgentState, Condition, Rule } from "../types";
-import { firstVisible, isVisible, queryAll } from "./dom";
+import { firstVisible, isShown, isVisible, queryAll } from "./dom";
 
 export interface ConditionReport {
   condition: Condition;
@@ -33,7 +33,7 @@ export function chromeText(adapter: Adapter, doc: Document = document): string {
 function ruleHit(rule: Rule | undefined, text: string): string | null {
   if (!rule) return null;
   for (const selector of rule.selectors ?? []) {
-    const hit = queryAll(selector).find(isVisible);
+    const hit = queryAll(selector).find(isShown);
     if (hit) return `element ${selector}`;
   }
   for (const phrase of rule.phrases ?? []) {

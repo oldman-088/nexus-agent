@@ -402,6 +402,25 @@ class ConnectionFallbackUsedPayload(BaseModel):
     to_connection_id: str
 
 
+class SquadReportPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mission_id: str
+    leader_agent_id: str
+    team_id: str | None = None
+    completed: int | None = None
+    failed: int | None = None
+    report: str | None = None
+
+
+class TeamSupportRequestedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mission_id: str
+    task_id: str
+    from_agent_id: str
+    to_agent_id: str | None = None
+    reason: str | None = None
+
+
 PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "run.created": RunCreatedPayload,
     "run.started": RunStartedPayload,
@@ -459,6 +478,8 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "team.formed": TeamFormedPayload,
     "team.worker_recruited": TeamWorkerRecruitedPayload,
     "connection.fallback_used": ConnectionFallbackUsedPayload,
+    "squad.report": SquadReportPayload,
+    "team.support_requested": TeamSupportRequestedPayload,
 }
 
 EVENT_TYPES = tuple(PAYLOAD_MODELS)

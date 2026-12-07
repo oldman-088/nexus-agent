@@ -24,7 +24,7 @@ provider. Nothing below is claimed to work with a real provider unless it says s
 
 | Part | Requirement | State | Detail |
 |---|---|---|---|
-| 3 | Team Leader level (GM -> leaders -> specialists), several teams in one mission | **Missing** | One flat team per mission (manager, reviewer, workers). |
+| 3 | Team Leader level (GM -> leaders -> specialists), several teams in one mission | **Done (stage 4, mock)** | `leader` role: briefs specialists, escalates failures with a diagnosis, one consolidated report; squads follow the permanent teams a formed mission draws from. Leaders do not reassign tasks themselves and are not shown in the web interface yet. |
 | 3 | Agent fields: specialization, skills, responsibilities, retry policy | **Mostly done (stage 3)** | Specialization, skills, responsibilities added and used. Still missing: per-agent retry policy (team-level only) and enforcement of `permissions` (reserved). |
 | 3 | Ready-made specialist teams (13 listed) | **Done (stage 3)** | 16 role templates, 13 team profiles. |
 | 5 | Central provider service: availability, rate limits, request status | **Partial** | Health per connection and typed failures (`rate_limited`...) exist; no central view or history. |
@@ -41,7 +41,7 @@ provider. Nothing below is claimed to work with a real provider unless it says s
 1. **Provider independence inside missions** (D, E, Part 5, Part 12): apply the configured fallback to mission calls, show it as an event, test mixed local/API/bridge kinds. Small, no dependencies. *Started.*
 2. **Recovery and task states** (Part 6, 7): derived ready/waiting/retrying/blocked states, back-off, failure classes. Depends on 1 (provider failures are one class).
 3. **Agent specialization and permissions** (Part 3): specialization/skills/responsibilities/retry policy fields, enforce `permissions`, add the missing role templates and team profiles. Independent.
-4. **Team leaders and multi-team missions** (Part 3): depends on 3 (specialist templates) and 2 (states).
+4. **Team leaders and multi-team missions** (Part 3): depends on 3 (specialist templates) and 2 (states). **Done (stage 4).**
 5. **Auto-delegation from a plain chat message, Manager Chat as home** (A, Part 8): depends on 4 being stable; needs a per-conversation switch so a normal question is not turned into a mission. **Done (stage 5).**
 6. **Provider status view** (Part 5): depends on 1 and 2.
 7. **Real-provider validation** (Ollama, API, Arena parallel): needs the owner; documented, not claimed.

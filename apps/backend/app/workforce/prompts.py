@@ -12,6 +12,9 @@ from .plan import is_software_team
 PLANNER = "[NEXUS-ROLE planner]"
 REPLAN = "[NEXUS-ROLE planner replan]"
 FORMATION = "[NEXUS-ROLE formation]"
+LEAD_BRIEF = "[NEXUS-ROLE lead-brief]"
+LEAD_SUPPORT = "[NEXUS-ROLE lead-support]"
+SQUAD_REPORT = "[NEXUS-ROLE squad-report]"
 DELEGATION = "[NEXUS-ROLE delegation]"
 WORKER = "[NEXUS-ROLE worker]"
 REVIEWER = "[NEXUS-ROLE reviewer]"
@@ -110,7 +113,11 @@ def planner_prompt(
 
 
 def replan_prompt(
-    objective: str, failed: tuple[str, str, str, str], done: list[str], team: list[tuple[str, list[str]]]
+    objective: str,
+    failed: tuple[str, str, str, str],
+    done: list[str],
+    team: list[tuple[str, list[str]]],
+    leader_note: str = "",
 ) -> str:
     key, title, role, reason = failed
     lines = [
@@ -119,6 +126,8 @@ def replan_prompt(
         f"Failed task: {key} | {title} | role={role} | reason={reason}",
         f"Completed tasks: {', '.join(done) or '-'}",
     ]
+    if leader_note:
+        lines.append(f"The team leader's assessment of the failure: {leader_note}")
     lines.append("Team (role: capabilities):")
     lines += [f"- {r}: {', '.join(c) or '-'}" for r, c in team]
     lines.append(
@@ -205,3 +214,47 @@ def delegation_prompt(message: str, roster: list[tuple[str, list[str]]]) -> str:
         'Reply with strict JSON only: {"decision": "chat|work|team", "title": "short mission title", "reason": "one sentence"}'
     )
     return "\n".join(lines)
+
+
+def lead_brief_prompt(
+    objective: str, key: str, title: str, description: str, worker: str, role: str, skills: list[str]
+) -> str:
+    """The team leader hands one task to one of its specialists: what matters, what to watch, what done looks like."""
+    return "\n".join(
+        [
+            LEAD_BRIEF,
+            f"Mission objective: {objective}",
+            f"Task {key}: {title}",
+            f"Details: {description}",
+            f"Specialist: {worker} (role {role}; skills: {', '.join(skills) or '-'})",
+            "You lead this specialist. Write a short directive (at most 6 lines) in plain text: the point of the task, "
+            "what to be careful about for this specialization, and what a finished result looks like. Do not do the task.",
+        ]
+    )
+
+
+def lead_support_prompt(objective: str, key: str, title: str, code: str, message: str, workers: list[str]) -> str:
+    """A task of the leader's team failed for good: the leader explains it to the general manager."""
+    return "\n".join(
+        [
+            LEAD_SUPPORT,
+            f"Mission objective: {objective}",
+            f"Task {key}: {title} failed after retries ({code}): {message}",
+            f"Specialists who tried: {', '.join(workers) or '-'}",
+            "Write a short request for support to the general manager (at most 5 lines): what failed, your best "
+            "diagnosis, and what you need (another specialization, a different split of the work, or a decision).",
+        ]
+    )
+
+
+def squad_report_prompt(objective: str, lines: list[str]) -> str:
+    return "\n".join(
+        [
+            SQUAD_REPORT,
+            f"Mission objective: {objective}",
+            "Your team's tasks and their outcomes:",
+            *[f"- {x}" for x in lines],
+            "Write ONE consolidated report for the general manager (at most 8 lines): what your team delivered, what "
+            "failed or is weak, and anything the manager must decide. Be honest; do not invent results.",
+        ]
+    )

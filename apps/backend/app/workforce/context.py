@@ -77,6 +77,9 @@ class Member:
     color: str
 
 
+NON_WORKERS = ("manager", "reviewer", "leader")  # never given tasks, never open or merge pull requests
+
+
 @dataclass
 class MissionCtx:
     mission_id: str
@@ -94,6 +97,9 @@ class MissionCtx:
     call_retries: int = 2  # resends after a link failure that gave no answer
     call_retry_wait_s: float = 30.0  # a dropped browser tab needs about this long to reconnect
     activity: dict[str, float] = field(default_factory=dict)  # task id -> last sign of life (monotonic)
+    squads: dict[str, list[str]] = field(default_factory=dict)  # leader agent id -> the workers it leads
+    directives: dict[str, str] = field(default_factory=dict)  # task id -> the leader's directive for the worker
+    leader_notes: dict[str, str] = field(default_factory=dict)  # task id -> the leader's assessment of a final failure
     human_waiting: int = 0  # approvals the owner has not answered yet (the watchdog does not blame workers for that)
     merge_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     started: float = field(default_factory=time.monotonic)
@@ -107,8 +113,16 @@ class MissionCtx:
         return next((m for m in self.members if m.role == "reviewer"), None)
 
     @property
+    def leaders(self) -> list[Member]:
+        return [m for m in self.members if m.role == "leader"]
+
+    def leader_of(self, agent_id: str) -> Member | None:
+        """The team leader responsible for this worker (None when the worker reports straight to the manager)."""
+        return next((m for m in self.leaders if agent_id in self.squads.get(m.agent_id, [])), None)
+
+    @property
     def workers(self) -> list[Member]:
-        return [m for m in self.members if m.role not in ("manager", "reviewer")]
+        return [m for m in self.members if m.role not in NON_WORKERS]
 
     def team_roster(self) -> list[tuple[str, list[str]]]:
         return [(m.role, m.capabilities) for m in self.workers]

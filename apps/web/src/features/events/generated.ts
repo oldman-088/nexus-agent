@@ -58,6 +58,8 @@ export const EVENT_PAYLOADS = {
   "team.formed": z.object({ mission_id: z.string(), team_id: z.string(), complexity: z.string().optional(), workers: z.array(z.unknown()), missing: z.array(z.unknown()).optional(), fallback: z.string().nullable().optional() }),
   "team.worker_recruited": z.object({ mission_id: z.string(), team_id: z.string().optional(), agent_id: z.string(), role: z.string(), reason: z.string().optional() }),
   "connection.fallback_used": z.object({ agent_id: z.string(), from_connection_id: z.string(), to_connection_id: z.string() }),
+  "squad.report": z.object({ mission_id: z.string(), leader_agent_id: z.string(), team_id: z.string().optional(), completed: z.number().int().optional(), failed: z.number().int().optional(), report: z.string().optional() }),
+  "team.support_requested": z.object({ mission_id: z.string(), task_id: z.string(), from_agent_id: z.string(), to_agent_id: z.string().optional(), reason: z.string().optional() }),
 } as const;
 
 export type EventType = keyof typeof EVENT_PAYLOADS;

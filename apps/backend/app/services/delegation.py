@@ -74,7 +74,7 @@ def parse(text: str) -> Decision:
 
 async def decide(c: Any, session: AsyncSession, team: Team, manager_id: str, message: str) -> Decision:
     members = list((await session.execute(select(TeamMember).where(TeamMember.team_id == team.id))).scalars())
-    roster = [(m.role, list(m.capabilities or [])) for m in members if m.role not in ("manager", "reviewer")]
+    roster = [(m.role, list(m.capabilities or [])) for m in members if m.role not in ("manager", "reviewer", "leader")]
     agent = await session.get(Agent, manager_id)
     assert agent is not None
     spec = (

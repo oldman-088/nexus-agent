@@ -353,6 +353,7 @@ async def test_mission_payload_has_every_field_the_frontend_schema_requires(env:
         "pause_reason",
         "formation",
         "formed",
+        "squad_reports",
         "conversation_id",
         "replans",
         "created_at",

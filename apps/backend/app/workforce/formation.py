@@ -28,7 +28,7 @@ from .plan import PlanError, extract_json
 COMPLEXITY = ("simple", "moderate", "complex")
 # How many workers a mission of each size may use at most (the team's own max_workers is a second ceiling).
 COMPLEXITY_CAP = {"simple": 1, "moderate": 3, "complex": 8}
-LEADERS = ("manager", "reviewer")
+LEADERS = ("manager", "reviewer", "leader")
 WORD = re.compile(r"[^a-z0-9_-]+")
 
 
@@ -236,6 +236,78 @@ async def load_pool(session: AsyncSession, organization_id: str, *, home_team_id
     return list(by_agent.values())
 
 
+@dataclass
+class Squad:
+    """The workers of one permanent team that a mission uses, and the leader that team registered."""
+
+    leader_agent_id: str
+    leader_name: str
+    team_id: str
+    team_name: str
+    capabilities: list[str]
+    worker_ids: list[str]
+
+    def view(self) -> dict[str, Any]:
+        return {
+            "leader_agent_id": self.leader_agent_id,
+            "leader_name": self.leader_name,
+            "team_id": self.team_id,
+            "team_name": self.team_name,
+            "workers": list(self.worker_ids),
+        }
+
+
+async def find_squads(
+    session: AsyncSession, organization_id: str, picks: list[Pick], *, exclude: set[str]
+) -> list[Squad]:
+    """For each picked worker, the leader of the (oldest) permanent team it works in. Only an enabled leader with an
+    enabled connection counts; a worker whose team has no usable leader reports straight to the general manager."""
+    squads: dict[str, Squad] = {}
+    claimed: set[str] = set()
+    for p in picks:
+        rows = (
+            await session.execute(
+                select(Team)
+                .join(TeamMember, TeamMember.team_id == Team.id)
+                .where(
+                    Team.organization_id == organization_id,
+                    Team.kind == "permanent",
+                    TeamMember.agent_id == p.agent_id,
+                )
+                .order_by(Team.created_at)
+            )
+        ).scalars()
+        for team in rows:
+            leader = (
+                await session.execute(
+                    select(TeamMember).where(TeamMember.team_id == team.id, TeamMember.role == "leader")
+                )
+            ).scalar_one_or_none()
+            if leader is None or leader.agent_id in exclude or leader.agent_id in {x.agent_id for x in picks}:
+                continue
+            agent = await session.get(Agent, leader.agent_id)
+            if agent is None or agent.deleted_at is not None or not agent.enabled:
+                continue
+            spec = (
+                await session.execute(
+                    select(AgentVersion.spec).where(
+                        AgentVersion.agent_id == agent.id, AgentVersion.version == agent.current_version
+                    )
+                )
+            ).scalar_one_or_none() or {}
+            conn = await session.get(ProviderConnection, spec.get("connection_id") or "")
+            if conn is None or not conn.enabled:
+                continue
+            sq = squads.setdefault(
+                leader.agent_id,
+                Squad(agent.id, agent.name, team.id, team.name, list(leader.capabilities or []), []),
+            )
+            sq.worker_ids.append(p.agent_id)
+            claimed.add(p.agent_id)
+            break
+    return list(squads.values())
+
+
 def registered_specializations(pool: list[Candidate]) -> list[tuple[str, list[str], int]]:
     """(role, capabilities, agents) for the analysis prompt: only what is really registered and usable."""
     roles: dict[str, tuple[set[str], int]] = {}
@@ -258,6 +330,7 @@ async def create_temporary_team(
     manager: TeamMember,
     reviewer: TeamMember | None,
     picks: list[Pick],
+    leaders: list[tuple[str, list[str]]] | None = None,
 ) -> Team:
     """A team owned by the mission. The owner's permanent team is not touched."""
     team = Team(
@@ -293,6 +366,8 @@ async def create_temporary_team(
     add(manager.agent_id, "manager", list(manager.capabilities or []))
     for p in picks:
         add(p.agent_id, p.role, p.capabilities)
+    for leader_id, caps in leaders or []:
+        add(leader_id, "leader", caps)
     if reviewer is not None:
         add(reviewer.agent_id, "reviewer", list(reviewer.capabilities or []))
     await session.flush()

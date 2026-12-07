@@ -104,6 +104,8 @@ async def _set_members(session: AsyncSession, ctx: AuthContext, team: Team, memb
     ids = [m.agent_id for m in members]
     if len(set(ids)) != len(ids):
         raise AppError("duplicate_member", "An agent can be in a team only once.", 422)
+    if sum(1 for m in members if m.role == "leader") > 1:
+        raise AppError("multiple_leaders", "A team has at most one leader.", 422)
     found = await _agents(session, ctx.organization_id, ids)
     missing = [i for i in ids if i not in found]
     if missing:
@@ -209,7 +211,7 @@ def check_ready(members: list[TeamMember], agents: dict[str, Agent]) -> None:
         raise AppError("team_no_manager", "The team needs a member with the role “manager”.", 422)
     if "reviewer" not in roles:
         raise AppError("team_no_reviewer", "The team needs a member with the role “reviewer”.", 422)
-    if not any(r not in ("manager", "reviewer") for r in roles):
+    if not any(r not in ("manager", "reviewer", "leader") for r in roles):
         raise AppError("team_no_worker", "The team needs at least one worker (for example a “coder”).", 422)
     for m in members:
         a = agents.get(m.agent_id)

@@ -25,6 +25,7 @@ from app.services import mission_chat, policies
 from . import formation as F
 from . import prompts as P
 from .context import (
+    NON_WORKERS,
     TERMINAL,
     Member,
     MissionCtx,
@@ -155,6 +156,14 @@ class WorkforceEngine:
             assert m.run_id is not None
             ctx = MissionCtx(m.id, m.organization_id, m.run_id, team.pattern, Repo(self.d.repos_dir / m.id), members)
             ctx.team_id, ctx.temporary = team.id, team.kind == "temporary"
+            stored = (m.state or {}).get("squads")
+            workers_of_team = [x.agent_id for x in members if x.role not in NON_WORKERS]
+            if isinstance(stored, dict) and stored:
+                ctx.squads = {str(k): [str(i) for i in v] for k, v in stored.items()}
+            else:  # a permanent team with a leader: that leader leads all of its workers
+                lead = next((x for x in members if x.role == "leader"), None)
+                if lead is not None:
+                    ctx.squads = {lead.agent_id: workers_of_team}
             ctx.call_timeout_s = float(m.limits.get("call_timeout_s", 180))
             ctx.call_retries = int(m.limits.get("call_retries", 2))
             ctx.call_retry_wait_s = float(m.limits.get("call_retry_wait_s", 30))
@@ -333,6 +342,7 @@ class WorkforceEngine:
                 (failed.key, failed.title, failed.role, str((failed.error or {}).get("message", "failed"))),
                 done_keys,
                 ctx.team_roster(),
+                str(replan.get("leader_note") or ""),
             )
         else:
             missing = [str(x.get("role", "")) for x in ((m.state or {}).get("formed") or {}).get("missing", [])]
@@ -466,6 +476,14 @@ class WorkforceEngine:
             "shortfall": selection.shortfall,
             "home_team_id": m.team_id,
         }
+        async with self.d.db.session() as s:
+            squads = await F.find_squads(
+                s,
+                ctx.organization_id,
+                selection.picks,
+                exclude={manager.agent_id} | ({reviewer.agent_id} if reviewer else set()),
+            )
+        formed["squads"] = [q.view() for q in squads]
         team_id = new_id("team")
 
         async def build(s: AsyncSession) -> None:
@@ -485,9 +503,14 @@ class WorkforceEngine:
                 manager=members[manager.agent_id],
                 reviewer=members[reviewer.agent_id] if reviewer else None,
                 picks=selection.picks,
+                leaders=[(q.leader_agent_id, q.capabilities) for q in squads],
             )
             mission.team_id = team.id
-            mission.state = {**(m.state or {}), "formed": {**formed, "team_id": team.id}}
+            mission.state = {
+                **(m.state or {}),
+                "formed": {**formed, "team_id": team.id},
+                "squads": {q.leader_agent_id: q.worker_ids for q in squads},
+            }
 
         await mtx(
             self.d,
@@ -849,7 +872,10 @@ class WorkforceEngine:
             mission={
                 "status": "planning",
                 "replans": m.replans + 1,
-                "state": {**(m.state or {}), "replan": {"task_id": failed.id}},
+                "state": {
+                    **(m.state or {}),
+                    "replan": {"task_id": failed.id, "leader_note": ctx.leader_notes.get(failed.id, "")},
+                },
             },
             events=[
                 (
@@ -867,10 +893,65 @@ class WorkforceEngine:
         )
         return True
 
+    # ------------------------------------------------------------------ team leaders
+    async def _squad_reports(self, ctx: MissionCtx, m: Mission, tasks: list[Task], results: list[str]) -> list[str]:
+        """Each leader hands the general manager ONE report for its team; the manager then sees those instead of the
+        raw task lines of that team. A leader that cannot be reached is replaced by a plain, honest tally."""
+        live = [t for t in tasks if t.status != "replaced"]
+        reports: dict[str, str] = dict((m.state or {}).get("squad_reports") or {})
+        for leader in ctx.leaders:
+            ids = set(ctx.squads.get(leader.agent_id, []))
+            mine = [t for t in live if t.assigned_agent_id in ids]
+            if not mine or ctx.manager is None:
+                continue
+            lines = [f"{t.key}: {t.title} — {t.status}" for t in mine]
+            text = ""
+            with contextlib.suppress(ConnectionFailure):
+                text = (await call_role(self.d, ctx, leader, P.squad_report_prompt(m.objective, lines))).strip()
+            text = (text or "; ".join(lines))[:2000]
+            reports[leader.agent_id] = text
+            done = sum(1 for t in mine if t.status == "completed")
+            await post_message(
+                self.d,
+                ctx,
+                kind="direct",
+                sender=leader.agent_id,
+                recipient=ctx.manager.agent_id,
+                content=f"REPORT: {text}"[:8000],
+                dedup_key=f"squadreport:{ctx.mission_id}:{leader.agent_id}",
+                delivered=True,
+            )
+            await mtx(
+                self.d,
+                ctx,
+                events=[
+                    (
+                        "squad.report",
+                        {
+                            "mission_id": ctx.mission_id,
+                            "leader_agent_id": leader.agent_id,
+                            "team_id": ctx.team_id,
+                            "completed": done,
+                            "failed": sum(1 for t in mine if t.status == "failed"),
+                            "report": text[:1500],
+                        },
+                        leader.agent_id,
+                        None,
+                    )
+                ],
+            )
+            led = {t.key for t in mine}
+            results = [r for r in results if r.split(":", 1)[0] not in led]
+            results.append(f"Team report from {leader.name}: {text}")
+        if reports:
+            await mtx(self.d, ctx, mission={"state": {**(m.state or {}), "squad_reports": reports}})
+        return results
+
     # ------------------------------------------------------------------ summary
     async def _aggregate(self, ctx: MissionCtx, m: Mission) -> None:
         tasks = await self._tasks_of(ctx)
         results = [f"{t.key}: {t.title}" for t in tasks if t.status == "completed"]
+        results = await self._squad_reports(ctx, m, tasks, results)
         summary = f"{len(results)} task(s) completed: " + "; ".join(results)
         if ctx.manager is not None:
             with contextlib.suppress(ConnectionFailure):  # otherwise the deterministic summary above is used

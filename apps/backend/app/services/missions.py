@@ -83,6 +83,7 @@ def mission_view(m: Mission) -> dict[str, Any]:
         "pause_reason": m.pause_reason,
         "formation": (m.state or {}).get("formation", "fixed"),
         "formed": (m.state or {}).get("formed"),
+        "squad_reports": (m.state or {}).get("squad_reports") or {},
         "replans": m.replans,
         "created_at": m.created_at,
         "started_at": m.started_at,
@@ -169,7 +170,7 @@ async def create_mission(
     }
     if body.formation == "auto":
         # The manager picks the workers itself: a disabled worker is just not available, it does not block the mission.
-        members = [m for m in members if m.role in ("manager", "reviewer") or agents[m.agent_id].enabled]
+        members = [m for m in members if m.role in ("manager", "reviewer", "leader") or agents[m.agent_id].enabled]
     if body.conversation_id:
         conv = await mission_chat.check_conversation(session, ctx, body.conversation_id)
         mission_chat.check_link(conv, {m.agent_id for m in members})
@@ -431,7 +432,7 @@ async def reassign_task(
             select(TeamMember).where(TeamMember.team_id == m.team_id, TeamMember.agent_id == agent_id)
         )
     ).scalar_one_or_none()
-    if member is None or member.role in ("manager", "reviewer"):
+    if member is None or member.role in ("manager", "reviewer", "leader"):
         raise AppError("not_a_worker", "Choose a worker from this mission's team.", 422)
     t.assigned_agent_id, t.excluded_agents = agent_id, [a for a in (t.excluded_agents or []) if a != agent_id]
     if t.status == "failed":

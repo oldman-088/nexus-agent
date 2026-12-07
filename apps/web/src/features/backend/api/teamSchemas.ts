@@ -42,6 +42,7 @@ export const MissionSchema = z.object({
   conversation_id: z.string().nullable().optional(),
   formation: z.enum(["fixed", "auto"]).optional(),
   formed: z.record(z.string(), z.unknown()).nullable().optional(),
+  squad_reports: z.record(z.string(), z.string()).optional(),
   plan_revision: z.number(),
   clarification: z.string().nullable(),
   run_id: z.string().nullable(),

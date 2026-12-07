@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from dataclasses import dataclass
@@ -291,6 +292,7 @@ class TaskRunner:
                     dedup_key=f"assign:{task_id}:{attempt}",
                     delivered=True,
                 )
+            await self._brief(worker, task, attempt)
             try:
                 pr_number = await self._attempt(task, worker, attempt, limits)
             except AttemptFailed as f:
@@ -298,6 +300,7 @@ class TaskRunner:
                 await self._report(worker, task, attempt, f"FAILED ({f.code}): {f.message}")
                 await self._fail(await self._task(task_id), f, attempt, final=(not f.retry or attempt >= max_attempts))
                 if not f.retry or attempt >= max_attempts:
+                    await self._ask_support(task, worker, tried, f.code, f.message)
                     return
                 await asyncio.sleep(0.05 if f.klass == "quality" else backoff_s(limits, attempt))
                 continue
@@ -307,6 +310,7 @@ class TaskRunner:
                 await self._report(worker, task, attempt, f"FAILED ({failure.code}): {failure.message}")
                 await self._fail(await self._task(task_id), failure, attempt, final=attempt >= max_attempts)
                 if attempt >= max_attempts:
+                    await self._ask_support(task, worker, tried, failure.code, failure.message)
                     return
                 await asyncio.sleep(backoff_s(limits, attempt))
                 continue
@@ -330,6 +334,105 @@ class TaskRunner:
         # attempts exhausted without a success
         task = await self._task(task_id)
         await self._mark_failed(task_id)
+
+    async def _brief(self, worker: Member, task: Task, attempt: int) -> None:
+        """The worker's team leader (when it has one) turns the task into a directive for this specialist."""
+        leader = self.c.leader_of(worker.agent_id)
+        self.c.directives.pop(task.id, None)
+        if leader is None:
+            return
+        skills = [str(x) for x in (worker.spec.get("skills") or [])]
+        try:
+            text = await call_role(
+                self.d,
+                self.c,
+                leader,
+                P.lead_brief_prompt(
+                    await self._objective(), task.key, task.title, task.description, worker.name, worker.role, skills
+                ),
+                task_id=task.id,
+            )
+        except ConnectionFailure:
+            return  # the worker still has the task itself; a silent leader does not block the work
+        text = text.strip()[:1200]
+        if not text:
+            return
+        self.c.directives[task.id] = text
+        await mtx(
+            self.d,
+            self.c,
+            events=[
+                (
+                    "agent.delegated",
+                    {
+                        "task_id": task.id,
+                        "from_agent_id": leader.agent_id,
+                        "to_agent_id": worker.agent_id,
+                        "role": task.role,
+                    },
+                    leader.agent_id,
+                    task.id,
+                )
+            ],
+        )
+        await post_message(
+            self.d,
+            self.c,
+            kind="direct",
+            sender=leader.agent_id,
+            recipient=worker.agent_id,
+            content=text,
+            dedup_key=f"brief:{task.id}:{attempt}",
+            delivered=True,
+        )
+
+    async def _ask_support(self, task: Task, worker: Member, tried: set[str], code: str, message: str) -> None:
+        """A task failed for good: its team leader explains it to the general manager and asks for support. The
+        assessment goes into the replan, so the manager decides with the leader's diagnosis in front of it."""
+        leader, manager = self.c.leader_of(worker.agent_id), self.c.manager
+        if leader is None or manager is None:
+            return
+        names = [m.name for m in self.c.members if m.agent_id in tried]
+        text = ""
+        with contextlib.suppress(ConnectionFailure):
+            text = (
+                await call_role(
+                    self.d,
+                    self.c,
+                    leader,
+                    P.lead_support_prompt(await self._objective(), task.key, task.title, code, message, names),
+                    task_id=task.id,
+                )
+            ).strip()
+        text = (text or f"Task {task.key} failed ({code}): {message}")[:1500]
+        self.c.leader_notes[task.id] = text
+        await mtx(
+            self.d,
+            self.c,
+            events=[
+                (
+                    "team.support_requested",
+                    {
+                        "mission_id": self.c.mission_id,
+                        "task_id": task.id,
+                        "from_agent_id": leader.agent_id,
+                        "to_agent_id": manager.agent_id,
+                        "reason": text[:500],
+                    },
+                    leader.agent_id,
+                    task.id,
+                )
+            ],
+        )
+        await post_message(
+            self.d,
+            self.c,
+            kind="direct",
+            sender=leader.agent_id,
+            recipient=manager.agent_id,
+            content=f"SUPPORT NEEDED: {text}"[:8000],
+            dedup_key=f"support:{task.id}",
+        )
 
     async def _report(self, worker: Member, task: Task, attempt: int, text: str) -> None:
         """The worker reports the outcome of an attempt to the manager; the assignment is then acknowledged."""
@@ -397,6 +500,9 @@ class TaskRunner:
         feedback = task.feedback or None
         if directives:
             feedback = f"{feedback or ''}\nOwner directives: {directives}".strip()
+        lead = self.c.directives.get(task.id)
+        if lead:
+            feedback = f"{feedback or ''}\nYour team leader's directive: {lead}".strip()
         prompt = P.worker_prompt(
             await self._objective(), task.key, task.title, task.description, attempt, files_now, feedback
         )

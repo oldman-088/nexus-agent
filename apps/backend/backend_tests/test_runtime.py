@@ -301,7 +301,14 @@ async def test_cancellation_stops_the_run_and_the_connection(env: Env) -> None:
     assert busy.status_code == 409 and busy.json()["detail"]["code"] == "run_active"
     assert (await env.api("POST", f"/runs/{run_id}/cancel")).status_code == 200
     run = await env.wait_run(run_id, "cancelled")
-    assert run["status"] == "cancelled" and fake.cancelled
+    assert run["status"] == "cancelled"
+    # The connection learns about the cancellation a moment after the run's status changes; under load that moment
+    # can be long, so wait for it (the property tested is unchanged: the connection must be cancelled).
+    for _ in range(100):
+        if fake.cancelled:
+            break
+        await asyncio.sleep(0.05)
+    assert fake.cancelled
     assert "run.cancelled" in types(await env.events(run_id))
     assert (await env.api("POST", f"/runs/{run_id}/cancel")).status_code == 409  # already finished
 

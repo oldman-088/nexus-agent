@@ -20,7 +20,18 @@ from app.services.audit import audit
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
 from . import prompts as P
-from .context import Member, MissionCtx, WorkforceDeps, ack_messages, call_role, load_member_spec, mtx, post_message
+from .context import (
+    Member,
+    MissionCtx,
+    PermissionDenied,
+    WorkforceDeps,
+    ack_messages,
+    call_role,
+    load_member_spec,
+    mtx,
+    post_message,
+    require_permission,
+)
 from .plan import extract_json, lenient_worker_json
 
 SOURCE_ERRORS = {"no_connection": "NO_CONNECTION"}
@@ -34,7 +45,7 @@ log = logging.getLogger("nexus.workforce")
 #   quality:   the worker answered but the result was not good enough: try again at once, with the feedback
 #   provider:  the connection or the model could not answer: try again after a growing wait (back-off)
 #   unknown:   anything else: treated like provider (wait, then try again)
-PERMANENT_CODES = frozenset({"NO_WORKER", "NO_REVIEWER", "MERGE_DISABLED", "MERGE_REJECTED"})
+PERMANENT_CODES = frozenset({"NO_WORKER", "NO_REVIEWER", "MERGE_DISABLED", "MERGE_REJECTED", "PERMISSION_DENIED"})
 QUALITY_CODES = frozenset({"BAD_WORKER_OUTPUT", "EMPTY_CHANGE", "CHANGES_REQUESTED"})
 
 
@@ -243,6 +254,12 @@ class TaskRunner:
                 await self._fail(task, f, attempt, final=True)
                 return
             manager = self.c.manager
+            if manager is not None:
+                try:
+                    await self._need(manager, "task.delegate", task)
+                except AttemptFailed as f:
+                    await self._fail(task, f, attempt, final=True)
+                    return
             load[worker.agent_id] = load.get(worker.agent_id, 0) + 1
             self.c.live[task_id] = (worker.agent_id, asyncio.current_task())  # type: ignore[assignment]
 
@@ -335,12 +352,23 @@ class TaskRunner:
         task = await self._task(task_id)
         await self._mark_failed(task_id)
 
+    async def _need(self, member: Member, permission: str, task: Task | None = None) -> None:
+        """The backend's permission check for one action. A refusal is permanent: asking again changes nothing."""
+        try:
+            await require_permission(self.d, self.c, member, permission, task_id=task.id if task else None)
+        except PermissionDenied as exc:
+            raise AttemptFailed("PERMISSION_DENIED", exc.message, retry=False) from exc
+
     async def _brief(self, worker: Member, task: Task, attempt: int) -> None:
         """The worker's team leader (when it has one) turns the task into a directive for this specialist."""
         leader = self.c.leader_of(worker.agent_id)
         self.c.directives.pop(task.id, None)
         if leader is None:
             return
+        try:
+            await self._need(leader, "task.brief", task)
+        except AttemptFailed:
+            return  # refused and audited; the worker simply works from the task itself
         skills = [str(x) for x in (worker.spec.get("skills") or [])]
         try:
             text = await call_role(
@@ -391,6 +419,10 @@ class TaskRunner:
         assessment goes into the replan, so the manager decides with the leader's diagnosis in front of it."""
         leader, manager = self.c.leader_of(worker.agent_id), self.c.manager
         if leader is None or manager is None:
+            return
+        try:
+            await self._need(leader, "support.request", task)
+        except AttemptFailed:
             return
         names = [m.name for m in self.c.members if m.agent_id in tried]
         text = ""
@@ -494,6 +526,7 @@ class TaskRunner:
 
     # ------------------------------------------------------------------ one attempt
     async def _attempt(self, task: Task, worker: Member, attempt: int, limits: dict[str, Any]) -> int:
+        await self._need(worker, "task.execute", task)
         repo = self.c.repo
         files_now = await repo.files("main")
         directives = await self._directives()
@@ -541,6 +574,7 @@ class TaskRunner:
                 "The worker's change did not modify any file.",
                 feedback="Your files were identical to the repository. Make a real change.",
             )
+        await self._need(worker, "pr.open", task)
         pr = await self._open_pr(task, worker, branch, stat.additions, stat.deletions, stat.files, summary, attempt)
         if self.c.reviewer:
             await post_message(
@@ -660,6 +694,7 @@ class TaskRunner:
         reviewer = self.c.reviewer
         if reviewer is None:
             raise AttemptFailed("NO_REVIEWER", "The team has no reviewer.", retry=False)
+        await self._need(reviewer, "pr.review", task)
         diff = await self.c.repo.diff(pr.branch)
         verdict: Verdict | None = None
         for strict in (False, True):  # a reply that is not valid JSON is retried once with a strict-JSON prompt
@@ -823,6 +858,12 @@ class TaskRunner:
             return row
 
     async def _merge(self, pr: PullRequest, task: Task, worker: Member) -> None:
+        if self.c.manager is not None:  # the merge is the general manager's act (the approval policy still decides)
+            try:
+                await self._need(self.c.manager, "pr.merge", task)
+            except AttemptFailed:
+                await self._close_pr(pr, "permission_denied")
+                raise
         # Do not ask the owner to approve a merge that cannot work: main may have moved since the branch was made.
         clash = await self.c.repo.conflicts(pr.branch)
         if clash:

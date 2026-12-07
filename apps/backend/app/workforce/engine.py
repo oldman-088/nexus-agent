@@ -29,12 +29,14 @@ from .context import (
     TERMINAL,
     Member,
     MissionCtx,
+    PermissionDenied,
     WorkforceDeps,
     call_role,
     emergency_engaged,
     load_member_spec,
     mtx,
     post_message,
+    require_permission,
 )
 from .plan import PlanError, PlanTask, extract_json, parse_planner_reply
 from .task_runner import TaskRunner
@@ -325,6 +327,11 @@ class WorkforceEngine:
         if manager is None:
             await self._fail(ctx, "NO_MANAGER", "The team has no manager.")
             return
+        try:
+            await require_permission(self.d, ctx, manager, "mission.plan")
+        except PermissionDenied as exc:
+            await self._fail(ctx, "PERMISSION_DENIED", exc.message)
+            return
         if (m.state or {}).get("formation") == "auto" and not (m.state or {}).get("formed"):
             if not await self._form_team(ctx, m):
                 return
@@ -394,6 +401,11 @@ class WorkforceEngine:
         manager, reviewer = ctx.manager, ctx.reviewer
         if manager is None:
             await self._fail(ctx, "NO_MANAGER", "The team has no manager.")
+            return False
+        try:
+            await require_permission(self.d, ctx, manager, "team.form")
+        except PermissionDenied as exc:
+            await self._fail(ctx, "PERMISSION_DENIED", exc.message)
             return False
         max_workers = int(m.limits.get("max_workers", MAX_PARALLEL))
         async with self.d.db.session() as s:
@@ -904,6 +916,10 @@ class WorkforceEngine:
             mine = [t for t in live if t.assigned_agent_id in ids]
             if not mine or ctx.manager is None:
                 continue
+            try:
+                await require_permission(self.d, ctx, leader, "report.submit")
+            except PermissionDenied:
+                continue  # refused and audited; the manager then sees this team's plain task lines
             lines = [f"{t.key}: {t.title} — {t.status}" for t in mine]
             text = ""
             with contextlib.suppress(ConnectionFailure):
@@ -953,7 +969,13 @@ class WorkforceEngine:
         results = [f"{t.key}: {t.title}" for t in tasks if t.status == "completed"]
         results = await self._squad_reports(ctx, m, tasks, results)
         summary = f"{len(results)} task(s) completed: " + "; ".join(results)
+        can_summarize = True
         if ctx.manager is not None:
+            try:
+                await require_permission(self.d, ctx, ctx.manager, "mission.summarize")
+            except PermissionDenied:
+                can_summarize = False  # refused and audited; the plain summary above is used
+        if ctx.manager is not None and can_summarize:
             with contextlib.suppress(ConnectionFailure):  # otherwise the deterministic summary above is used
                 reply = await call_role(self.d, ctx, ctx.manager, P.aggregator_prompt(m.objective, results))
                 summary = reply or summary

@@ -14,12 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ChatMessage, GenerationRequest, ModelConnection
 from app.connections.failover import FailoverConnection
+from app.core import agent_permissions
 from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
 from app.db.base import Database
 from app.db.models import Agent, AgentMessage, AgentVersion, Mission, Organization, ProviderConnection, Run
 from app.events.store import EventBus, append_event, publish_ephemeral
 from app.services.approvals import ApprovalHub
+from app.services.audit import audit
 from app.software_team.gitrepo import Repo
 
 SOURCE = "software_team"
@@ -277,6 +279,36 @@ async def ack_messages(deps: WorkforceDeps, ctx: MissionCtx, *dedup_keys: str) -
             if m.status != "acked":
                 m.status, m.acked_at, m.delivered_at = "acked", now, m.delivered_at or now
         await s.commit()
+
+
+class PermissionDenied(Exception):
+    """An agent tried an action its role (or its own permission setting) does not allow."""
+
+    def __init__(self, permission: str, message: str) -> None:
+        super().__init__(message)
+        self.permission, self.message = permission, message
+
+
+async def require_permission(
+    deps: WorkforceDeps, ctx: MissionCtx, member: Member, permission: str, *, task_id: str | None = None
+) -> None:
+    """The backend's check before an agent acts. A refusal is written to the audit log and raised; nothing the model
+    wrote is consulted, only the member's role in this team and the permissions saved on the agent."""
+    if permission in agent_permissions.effective(member.role, member.spec.get("permissions")):
+        return
+    message = f"{member.name} ({member.role}) is not permitted to {permission}."
+    async with deps.db.session() as s:
+        await audit(
+            s,
+            ctx.organization_id,
+            "permission.denied",
+            agent_id=member.agent_id,
+            target_type="mission",
+            target_id=ctx.mission_id,
+            details={"permission": permission, "role": member.role, "team_id": ctx.team_id, "task_id": task_id},
+        )
+        await s.commit()
+    raise PermissionDenied(permission, message)
 
 
 def _lazy_build(deps: WorkforceDeps, row: ProviderConnection) -> Any:

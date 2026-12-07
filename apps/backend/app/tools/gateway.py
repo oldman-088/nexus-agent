@@ -9,6 +9,8 @@ from typing import Any
 from jsonschema import Draft7Validator
 from jsonschema.validators import validator_for
 
+from app.core.agent_permissions import tool_denied
+
 from .registry import BUILTIN_TOOLS, ToolContext, ToolDef, ToolError
 from .sandbox import SANDBOX_TOOLS
 
@@ -43,6 +45,7 @@ class ToolGateway:
         name: str,
         arguments: Any,
         extra: Extra | None = None,
+        permissions: Any = None,
     ) -> PreparedCall:
         """Check everything that can be checked before running. ``extra`` holds the organization's own tools
         (MCP). Raises ToolError."""
@@ -51,6 +54,9 @@ class ToolGateway:
             raise ToolError("unknown_tool", f"There is no tool named {name!r}.")
         if name not in allowed:
             raise ToolError("not_allowed", f"This agent is not allowed to use {name!r}.")
+        why = tool_denied(permissions, name, tool.risk)
+        if why is not None:
+            raise ToolError("permission_denied", why)
         if not isinstance(arguments, dict):
             raise ToolError("invalid_input", "Tool input must be a JSON object.")
         validator = self._validators.get(name) or validator_for(tool.input_schema, Draft7Validator)(tool.input_schema)

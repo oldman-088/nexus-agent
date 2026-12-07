@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import agent_permissions
 from app.core.ids import new_id
 from app.core.rbac import AuthContext, require
 from app.db.models import Agent, AgentVersion, KnowledgeBase, McpServer, ProviderConnection
@@ -64,6 +65,11 @@ class AgentSpec(BaseModel):
     @classmethod
     def _unique(cls, v: list[str]) -> list[str]:
         return list(dict.fromkeys(v))
+
+    @field_validator("permissions")
+    @classmethod
+    def _permissions(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return agent_permissions.validate(v)
 
     @field_validator("skills")
     @classmethod

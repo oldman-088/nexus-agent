@@ -40,6 +40,7 @@ async def run_tool_call(
             name=name,
             arguments=arguments,
             extra=extra,
+            permissions=spec.get("permissions"),
         )
     except ToolError as exc:
         denied_code = exc.code
@@ -52,7 +53,13 @@ async def run_tool_call(
                     {"call_id": call_id, "tool": name, "code": exc.code, "message": exc.message, "duration_ms": 0},
                 )
             ],
-            extra=lambda s: _audit(s, ctx, "tool.denied", name, {"code": denied_code}),
+            extra=lambda s: _audit(
+                s,
+                ctx,
+                "permission.denied" if denied_code == "permission_denied" else "tool.denied",
+                name,
+                {"code": denied_code},
+            ),
         )
         return failed(exc.code, exc.message)
 

@@ -5,7 +5,7 @@ import type { EventWire } from "@/features/backend/api/schemas";
 import { applyBackendEvent } from "@/features/events/applyEvent";
 import { EVENT_PAYLOADS } from "@/features/events/generated";
 import { renderMarkdown } from "@/lib/sanitize";
-import { lastWaiting, pauseReason, toolSteps } from "./derive";
+import { currentStep, lastWaiting, pauseReason, toolSteps } from "./derive";
 import { queueChunk, streamKey, useLiveStreams } from "./store/streams";
 
 const ev = (type: string, payload: Record<string, unknown>, extra: Partial<EventWire> = {}): EventWire => ({
@@ -81,5 +81,12 @@ describe("applyBackendEvent", () => {
   it("generated schemas reject malformed payloads", () => {
     expect(EVENT_PAYLOADS["run.failed"].safeParse({ code: "x" }).success).toBe(false);
     expect(EVENT_PAYLOADS["run.failed"].safeParse({ code: "x", message: "y" }).success).toBe(true);
+  });
+});
+
+describe("currentStep", () => {
+  it("is one more than the model answers received", () => {
+    expect(currentStep([])).toBe(1);
+    expect(currentStep([ev("provider.response.received", {}), ev("tool.execution.completed", {}), ev("provider.response.received", {})])).toBe(3);
   });
 });

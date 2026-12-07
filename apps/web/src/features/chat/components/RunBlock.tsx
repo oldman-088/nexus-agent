@@ -10,7 +10,7 @@ import { toast } from "@/components/ui/Toast";
 import { useRunAction, useRunEvents } from "../../backend/api/queries";
 import type { Message, Run } from "../../backend/api/schemas";
 import { useSession } from "../../backend/store/session";
-import { lastWaiting, pauseReason, toolSteps } from "../derive";
+import { currentStep, lastWaiting, pauseReason, toolSteps } from "../derive";
 import { useLiveStreams } from "../store/streams";
 import { ApprovalActions } from "./ApprovalActions";
 import { ToolCard } from "./ToolCard";
@@ -82,9 +82,9 @@ export function RunBlock({ run, user, answer }: { run: Run; user: Message | unde
               ) : null}
             </p>
           ) : (
-            <p className="flex items-center gap-2 text-sm text-nx-muted" role="status">
+            <p className="flex items-center gap-2 text-sm text-nx-muted" role="status" data-testid="run-working">
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              {t("chat.working")}
+              {t("chat.workingStep", { step: currentStep(events ?? []) })}
             </p>
           )}
           {live.map((m) => (

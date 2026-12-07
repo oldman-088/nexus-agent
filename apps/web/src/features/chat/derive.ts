@@ -64,6 +64,11 @@ export function lastWaiting(events: EventWire[]): { reason: string; position: nu
   return result;
 }
 
+/** The step the agent is on: every model answer received so far finished one step, so the running one is the next. */
+export function currentStep(events: EventWire[]): number {
+  return events.filter((e) => e.event_type === "provider.response.received").length + 1;
+}
+
 export function pauseReason(events: EventWire[]): string | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];

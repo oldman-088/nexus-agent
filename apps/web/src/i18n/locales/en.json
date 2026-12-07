@@ -665,6 +665,7 @@
     "export": "Export",
     "liveOffline": "Live updates are reconnecting…",
     "working": "The agent is working…",
+    "workingStep": "The agent is working… step {{step}}",
     "waitingApproval": "Waiting for your approval below.",
     "queued": "Waiting for the browser tab. Position {{position}} in the queue.",
     "waitingForUser": "The provider page needs you (for example a verification). Handle it, then press Resume in the live browser.",

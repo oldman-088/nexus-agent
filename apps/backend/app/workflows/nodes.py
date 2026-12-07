@@ -19,6 +19,7 @@ from app.db.base import Database
 from app.db.models import Agent, AgentVersion, Approval, Mission, OrganizationMember, ProviderConnection
 from app.sandbox.docker import SandboxError
 from app.sandbox.manager import RunRef, SandboxManager, WorkspaceHandle
+from app.services import policies
 from app.services.audit import audit
 from app.services.errors import AppError
 from app.tools.gateway import PreparedCall, ToolGateway
@@ -113,6 +114,41 @@ class NodeContext:
             raise NodeError("approval_unavailable", "The approval was not decided.")
         return row.status == "approved"
 
+    async def approve_by_policy(self, tool: str, payload: dict[str, Any], category: str) -> None:
+        """Record an approval that the organization's policy gives (once: a re-run of the node finds it and moves on).
+
+        The records are the same as for a person's approval (a decided Approval row and the two events), so history
+        and audit stay whole; only the waiting is skipped. Never used for an explicit approval node.
+        """
+        if self.record.get("approval_id") is not None:
+            return
+        approval_id = new_id("apr")
+        reason = f"Approved by policy ({category}: auto)."
+        await self.save(
+            status="running",
+            approval_id=approval_id,
+            events=[
+                (
+                    "approval.requested",
+                    {"approval_id": approval_id, "call_id": self.node["id"], "tool": tool, "input": payload},
+                ),
+                ("approval.approved", {"approval_id": approval_id, "tool": tool, "reason": reason}),
+            ],
+            extra=lambda s: s.add(
+                Approval(
+                    id=approval_id,
+                    organization_id=self.org,
+                    run_id=self.run_id,
+                    agent_id="",
+                    tool_name=tool,
+                    tool_input=payload,
+                    status="approved",
+                    decided_at=time.time(),
+                    reason=reason,
+                )
+            ),
+        )
+
     # ------------------------------------------------------------------ tools
     def workspace(self) -> WorkspaceHandle | None:
         if self.s.sandbox is None:
@@ -147,8 +183,34 @@ class NodeContext:
             )
         except ToolError as exc:
             raise NodeError(exc.code, exc.message) from exc
-        if call.requires_approval and not await self.approval(name, call.input):
-            raise NodeError("approval_rejected", "The owner rejected this tool call.")
+        if call.requires_approval:
+            # The organization's approval policy for this kind of tool (same rule as in chats): disabled never runs,
+            # auto is only ever possible for low-risk tools, human (the default) waits for a person.
+            category = policies.tool_category(call.tool.risk)
+            async with self.s.db.session() as s:
+                policy = await policies.policy_of(s, self.org, category)
+            if policy == policies.DISABLED:
+                message = "This action is turned off by the approval policy."
+                await self.save(
+                    status="failed",
+                    events=[
+                        (
+                            "tool.execution.failed",
+                            {
+                                "call_id": self.node["id"],
+                                "tool": name,
+                                "code": "disabled_by_policy",
+                                "message": message,
+                                "duration_ms": 0,
+                            },
+                        )
+                    ],
+                )
+                raise NodeError("disabled_by_policy", message)
+            if policy == policies.AUTO:
+                await self.approve_by_policy(name, call.input, category)
+            elif not await self.approval(name, call.input):
+                raise NodeError("approval_rejected", "The owner rejected this tool call.")
         call_id = self.node["id"]
         await self.save(
             status="running",

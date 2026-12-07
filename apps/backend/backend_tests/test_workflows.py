@@ -469,3 +469,80 @@ async def test_a_run_interrupted_while_executing_is_paused_and_resumes_from_the_
                 await pending(env, run_id)
                 assert model.requests[1].idempotency_key == model.requests[0].idempotency_key
                 assert (await types(env, run_id)).count(("workflow.node.started", "draft")) == 1
+
+
+# ---------------------------------------------------------------- approval policies inside workflows
+def calculator_flow() -> dict[str, Any]:
+    """A tool node on a low-risk tool that the workflow author marked 'require approval'."""
+    return graph(
+        [
+            node("start", "start"),
+            node("c", "tool", tool="calculator", arguments={"expression": "6*7"}, require_approval=True),
+            node("e", "end", output="{{c.result}}"),
+        ],
+        [edge("start", "c"), edge("c", "e")],
+    )
+
+
+async def set_policy(env: Env, **policy: str) -> None:
+    assert (await env.api("PUT", "/approval-policies", json={"policies": policy})).status_code == 200
+
+
+async def test_workflow_tool_waits_for_a_person_by_default(env: Env) -> None:
+    run_id = await start(env, await make(env, calculator_flow()))
+    approval = (await pending(env, run_id))[0]
+    assert approval["tool"] == "calculator" and approval["status"] == "pending"
+    await env.api("POST", f"/approvals/{approval['id']}/approve", json={})
+    assert (await env.wait_run(run_id))["status"] == "completed"
+
+
+async def test_workflow_low_risk_tool_is_approved_by_policy_when_the_owner_allows_it(env: Env) -> None:
+    await set_policy(env, tools_low_risk="auto")
+    run_id = await start(env, await make(env, calculator_flow()))
+    done = await env.wait_run(run_id)  # nobody approves anything
+    assert done["status"] == "completed", done
+    rows = (await env.api("GET", "/approvals?status=approved")).json()["approvals"]
+    mine = [a for a in rows if a["run_id"] == run_id]
+    assert len(mine) == 1 and mine[0]["tool"] == "calculator" and "policy" in mine[0]["reason"]
+    assert not (await env.api("GET", "/approvals")).json()["approvals"]
+    kinds = [e["event_type"] for e in await env.events(run_id)]
+    assert kinds.index("approval.requested") < kinds.index("approval.approved") < kinds.index("tool.execution.started")
+    assert kinds.count("approval.requested") == 1  # once, even though the node is entered again after the decision
+
+
+async def test_workflow_tool_is_blocked_by_a_disabled_policy(env: Env) -> None:
+    await set_policy(env, tools_low_risk="disabled")
+    run_id = await start(env, await make(env, calculator_flow()))
+    done = await env.wait_run(run_id)
+    assert done["status"] == "failed" and done["error"]["code"] == "disabled_by_policy"
+    assert not [e for e in await env.events(run_id) if e["event_type"] == "tool.execution.started"]
+
+
+async def test_workflow_medium_risk_tool_never_runs_without_a_person_even_if_everything_else_is_auto(env: Env) -> None:
+    await set_policy(env, tools_low_risk="auto", plan="auto", merge_main="auto")
+    assert (
+        await env.api("PUT", "/approval-policies", json={"policies": {"tools_high_risk": "auto"}})
+    ).status_code == 422
+    d = graph(
+        [
+            node("start", "start"),
+            node("h", "http_request", url="http://example.invalid/x", allowed_hosts=["other.host"]),
+            node("e", "end"),
+        ],
+        [edge("start", "h"), edge("h", "e")],
+    )
+    run_id = await start(env, await make(env, d))
+    approval = (await pending(env, run_id))[0]  # still waits for the owner
+    assert approval["tool"] == "http_get" and approval["status"] == "pending"
+    await env.api("POST", f"/approvals/{approval['id']}/reject", json={"reason": "no"})
+    await env.wait_run(run_id)
+
+
+async def test_an_explicit_approval_node_is_always_a_person_whatever_the_policies_say(env: Env) -> None:
+    await set_policy(env, tools_low_risk="auto", plan="auto", merge_main="auto")
+    run_id = await start(env, await make(env, template("approval_gate")), "2+3")
+    approval = (await pending(env, run_id))[0]  # the author asked a person on purpose
+    assert approval["tool"] == "workflow_approval" and approval["status"] == "pending"
+    await env.wait_run(run_id, "waiting_approval")
+    await env.api("POST", f"/approvals/{approval['id']}/approve", json={})
+    assert (await env.wait_run(run_id))["status"] == "completed"

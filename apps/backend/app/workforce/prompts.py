@@ -16,7 +16,7 @@ REVIEWER = "[NEXUS-ROLE reviewer]"
 AGGREGATOR = "[NEXUS-ROLE aggregator]"
 SELECTOR = "[NEXUS-ROLE selector]"
 STRICT_JSON = (
-    "Your last reply was not valid JSON. Reply again with strict JSON only: one object, no prose, no code fence."
+    "Your last reply was not valid JSON. Reply again with one JSON object only, no prose, inside ONE ```json code fence."
 )
 
 PLAN_FORMAT_BASE = (
@@ -78,7 +78,7 @@ def worker_prompt(
     if feedback:
         lines.append(f"Review feedback: {feedback}")
     lines.append(
-        'Reply with ONLY a JSON object: {"summary": "...", "files": [{"path": "relative/path.ext", "content": "full file text"}]}. Relative paths only; at most 20 files. Inside "content" escape double quotes as \\" and line breaks as \\n.'
+        'Reply with ONLY a JSON object: {"summary": "...", "files": [{"path": "relative/path.ext", "content": "full file text"}]}. Relative paths only; at most 20 files. Inside "content" escape double quotes as \\" and line breaks as \\n. Put the whole JSON object inside ONE ```json code fence (the chat page turns __name__ into bold text outside a code fence, which breaks Python code).'
     )
     return "\n".join(lines)
 

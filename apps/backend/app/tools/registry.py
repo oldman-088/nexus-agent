@@ -30,6 +30,10 @@ class ToolContext:
     platform: Any = None
 
 
+READ_ONLY_TOOLS = frozenset(
+    {"calculator", "current_time", "http_get", "knowledge_search", "memory_search", "file_read", "file_list"}
+)
+
 Handler = Callable[[dict[str, Any], ToolContext], Awaitable[dict[str, Any]]]
 
 
@@ -42,6 +46,12 @@ class ToolDef:
     requires_approval: bool = False
     risk: str = "low"  # low | medium | high
     timeout_s: float = 30.0
+
+    @property
+    def read_only(self) -> bool:
+        """Only these built-in tools change nothing outside NEXUS, so repeating them is harmless. Everything else
+        (shell, file writes, MCP tools, ...) is treated as having side effects and goes through the ledger."""
+        return self.name in READ_ONLY_TOOLS
 
 
 # ---------------------------------------------------------------------------- calculator

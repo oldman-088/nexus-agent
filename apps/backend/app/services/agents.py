@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import agent_permissions
+from app.core import agent_permissions, retry_policy
 from app.core.ids import new_id
 from app.core.rbac import AuthContext, require
 from app.db.models import Agent, AgentVersion, KnowledgeBase, McpServer, ProviderConnection
@@ -58,6 +58,8 @@ class AgentSpec(BaseModel):
     approval_tools: list[str] = Field(default_factory=list)
     limits: Limits = Field(default_factory=Limits)
     permissions: dict[str, Any] = Field(default_factory=dict)
+    # This agent's own retry rules for a mission task, always inside the mission's limits (see core/retry_policy.py).
+    retry_policy: dict[str, Any] = Field(default_factory=dict)
     middleware: Middleware = Field(default_factory=Middleware)
     avatar_color: str = Field(default="#6aa6ff", pattern=r"^#[0-9a-fA-F]{6}$")
 
@@ -65,6 +67,11 @@ class AgentSpec(BaseModel):
     @classmethod
     def _unique(cls, v: list[str]) -> list[str]:
         return list(dict.fromkeys(v))
+
+    @field_validator("retry_policy")
+    @classmethod
+    def _retry_policy(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return retry_policy.validate(v)
 
     @field_validator("permissions")
     @classmethod

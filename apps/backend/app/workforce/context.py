@@ -14,12 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ChatMessage, GenerationRequest, ModelConnection
 from app.connections.failover import FailoverConnection
-from app.core import agent_permissions
+from app.core import agent_permissions, retry_policy
 from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
 from app.db.base import Database
 from app.db.models import Agent, AgentMessage, AgentVersion, Mission, Organization, ProviderConnection, Run
 from app.events.store import EventBus, append_event, publish_ephemeral
+from app.services import external_ops as ext
 from app.services.approvals import ApprovalHub
 from app.services.audit import audit
 from app.software_team.gitrepo import Repo
@@ -345,7 +346,10 @@ async def call_role(
         # The owner's fallback policy for this agent (the same list a chat run uses). Never a silent switch: the
         # failover wrapper refuses uncertain deliveries and pages that need a person, and a switch is recorded below.
         fallbacks: list[tuple[str, Any]] = []
-        for fid in [str(x) for x in (member.spec.get("fallback_connection_ids") or []) if str(x) != row.id]:
+        allow_fallback = bool(retry_policy.clean(member.spec.get("retry_policy")).get("use_fallback", True))
+        for fid in [
+            str(x) for x in (member.spec.get("fallback_connection_ids") or []) if str(x) != row.id and allow_fallback
+        ]:
             frow = await s.get(ProviderConnection, fid)
             if frow is None or frow.organization_id != ctx.organization_id or not frow.enabled:
                 continue
@@ -370,12 +374,42 @@ async def call_role(
     parts: list[str] = []
     if task_id:
         ctx.activity[task_id] = time.monotonic()
+    # What this provider really guarantees about a repeated request. Nothing is assumed: an unknown kind is "unsafe".
+    delivery = str(getattr(conn, "delivery", "unsafe"))
+    ledger = {"idempotent_key": "provider", "stateless": "stateless"}.get(delivery, "none")
+    op_key = f"model:{key}" if key else None
+    if op_key:
+        op = await ext.begin(
+            deps.db,
+            organization_id=ctx.organization_id,
+            key=op_key,
+            kind="model_call",
+            target=primary_id,
+            idempotency=ledger,
+            agent_id=member.agent_id,
+            run_id=ctx.run_id,
+            mission_id=ctx.mission_id,
+            task_id=task_id,
+            input_value=prompt,
+        )
+        if op.action == "replay" and isinstance(op.output, str):
+            return op.output  # this very request was already answered and nobody used the answer yet
+        if op.action == "blocked":
+            raise ConnectionFailure(
+                "outcome_unknown",
+                "The earlier request may already have reached the provider and this provider cannot recognise a "
+                "repeat, so it was not sent again. Check the result, then resume.",
+                uncertain=True,
+            )
+    resend_same_key = False
     for attempt in range(ctx.call_retries + 1):
         request = GenerationRequest(
             messages=[ChatMessage(role="system", content=system), ChatMessage(role="user", content=prompt)],
             timeout_s=timeout_s or ctx.call_timeout_s,
-            # a new key per retry: the bridge answers a repeated key with the first (failed) request
-            idempotency_key=f"{key}:r{attempt}" if key and attempt else key,
+            # After a failure that never reached the provider a new key is right (the bridge answers a repeated key
+            # with the first, failed request). After an UNCERTAIN delivery the SAME key is the only safe resend: the
+            # provider then answers with the original request instead of delivering a second copy.
+            idempotency_key=key if (resend_same_key or attempt == 0) else (f"{key}:r{attempt}" if key else None),
         )
         try:
             async for chunk in conn.stream(request):
@@ -398,11 +432,32 @@ async def call_role(
         except ConnectionFailure as exc:
             # The link broke before any answer arrived (a browser tab that dropped and reconnects): wait for it and
             # send again. Once text has streamed the answer may be half-delivered, so that is left to the caller.
-            if parts or attempt >= ctx.call_retries or not (exc.uncertain or exc.retryable):
+            may_resend = (not exc.uncertain) or ledger in ("provider", "stateless")
+            if parts or attempt >= ctx.call_retries or not (exc.uncertain or exc.retryable) or not may_resend:
+                if op_key:
+                    unsure = exc.uncertain or bool(parts)
+                    await ext.finish(
+                        deps.db,
+                        organization_id=ctx.organization_id,
+                        key=op_key,
+                        status="unknown" if unsure else "failed",
+                        error={"code": str(exc.code), "message": exc.message},
+                        agent_id=member.agent_id,
+                    )
                 raise
+            resend_same_key = bool(exc.uncertain and ledger == "provider")
             if task_id:
                 ctx.activity[task_id] = time.monotonic()
             await asyncio.sleep(ctx.call_retry_wait_s * (attempt + 1))
+    if op_key:
+        await ext.finish(
+            deps.db,
+            organization_id=ctx.organization_id,
+            key=op_key,
+            status="succeeded",
+            output="".join(parts).strip(),
+            agent_id=member.agent_id,
+        )
     used = getattr(conn, "used", primary_id)
     if used != primary_id:  # the answer came from a configured fallback: say so
         await mtx(

@@ -25,7 +25,7 @@ provider. Nothing below is claimed to work with a real provider unless it says s
 | Part | Requirement | State | Detail |
 |---|---|---|---|
 | 3 | Team Leader level (GM -> leaders -> specialists), several teams in one mission | **Done (stage 4, mock)** | `leader` role: briefs specialists, escalates failures with a diagnosis, one consolidated report; squads follow the permanent teams a formed mission draws from. Leaders do not reassign tasks themselves and are not shown in the web interface yet. |
-| 3 | Agent fields: specialization, skills, responsibilities, retry policy | **Mostly done (stage 3)** | Specialization, skills, responsibilities added and used. `permissions` are now enforced (stage 6). Still missing: per-agent retry policy (team-level only). |
+| 3 | Agent fields: specialization, skills, responsibilities, retry policy | **Mostly done (stage 3)** | Specialization, skills, responsibilities added and used. `permissions` are now enforced (stage 6). Per-agent retry policy added (stage 7). |
 | 3 | Ready-made specialist teams (13 listed) | **Done (stage 3)** | 16 role templates, 13 team profiles. |
 | 5 | Central provider service: availability, rate limits, request status | **Partial** | Health per connection and typed failures (`rate_limited`...) exist; no central view or history. |
 | 5 | Fallback only by configured policy, never silent | **Done (stage 1)** | Chats and missions; every switch is an event. |

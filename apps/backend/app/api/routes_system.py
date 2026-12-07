@@ -5,6 +5,7 @@ import contextlib
 from typing import Any
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.core.rbac import AuthContext
@@ -13,6 +14,7 @@ from app.events.store import events_after, to_wire
 from app.mcp.service import tools_for
 from app.runtimes.adapters import autogen
 from app.services import auth as auth_service
+from app.services import external_ops as ext_ops
 from app.services import runs as runs_svc
 from app.services.errors import AppError
 
@@ -75,6 +77,29 @@ async def tools(ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
             for t in rows
         ]
     }
+
+
+class ResolveBody(BaseModel):
+    outcome: str
+    note: str = Field(default="", max_length=500)
+
+
+@router.get("/external-operations")
+async def external_operations(
+    ctx: Ctx,
+    session: Session,
+    status: str | None = None,
+    mission_id: str | None = None,
+    run_id: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    rows = await ext_ops.list_operations(session, ctx, status=status, mission_id=mission_id, run_id=run_id, limit=limit)
+    return {"operations": [ext_ops.view(r) for r in rows]}
+
+
+@router.post("/external-operations/{op_id}/resolve")
+async def resolve_external_operation(op_id: str, body: ResolveBody, ctx: Ctx, session: Session) -> dict[str, Any]:
+    return ext_ops.view(await ext_ops.resolve(session, ctx, op_id, body.outcome, body.note))
 
 
 @router.get("/audit")

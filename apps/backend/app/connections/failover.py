@@ -52,6 +52,7 @@ class FailoverConnection:
         self.fallbacks = fallbacks
         self.id = primary.id
         self.kind: ConnectionKind = primary.kind
+        self.delivery: str = getattr(primary, "delivery", "unsafe")
         self.used: str = primary.id
 
     async def capabilities(self) -> ConnectionCapabilities:

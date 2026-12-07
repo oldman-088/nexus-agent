@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.ids import new_id
 from app.db.models import Approval
 from app.sandbox.manager import RunRef, WorkspaceHandle
+from app.services import external_ops as ext
 from app.services import policies
 from app.services.audit import audit
 from app.tools.platform import PlatformContext
@@ -174,6 +175,43 @@ async def run_tool_call(
                 "rejected", "The owner rejected this action." + (f" Reason: {decided.reason}" if decided.reason else "")
             )
 
+    op_key = f"tool:{ctx.run_id}:{call_id}"
+    if not prepared.tool.read_only:
+        op = await ext.begin(
+            deps.db,
+            organization_id=ctx.organization_id,
+            key=op_key,
+            kind="tool_call",
+            target=name,
+            idempotency="none",  # nothing is assumed: a tool that may have run is never run again on a guess
+            agent_id=ctx.agent_id,
+            run_id=ctx.run_id,
+            input_value=prepared.input,
+        )
+        if op.action == "replay":  # this very call already ran and its result was recorded: do not run it twice
+            return {"ok": True, "output": op.output}
+        if op.action == "blocked":
+            message = (
+                "This action may already have run: its result was never recorded. It was not run again. "
+                "Check whether it took effect; the owner can mark it as done or not done."
+            )
+            await tx(
+                deps,
+                ctx,
+                events=[
+                    (
+                        "tool.execution.failed",
+                        {
+                            "call_id": call_id,
+                            "tool": name,
+                            "code": "outcome_unknown",
+                            "message": message,
+                            "duration_ms": 0,
+                        },
+                    )
+                ],
+            )
+            return failed("outcome_unknown", message)
     await tx(
         deps,
         ctx,
@@ -189,6 +227,9 @@ async def run_tool_call(
         platform = PlatformContext(deps.db, ctx.organization_id, ctx.agent_id, ctx.conversation_id, ctx.user_id)
         output = await asyncio.wait_for(deps.gateway.execute(prepared, workspace, platform), prepared.tool.timeout_s)
     except ToolError as exc:
+        await _record(
+            deps, ctx, prepared.tool.read_only, op_key, "failed", error={"code": exc.code, "message": exc.message}
+        )
         ms = int((time.monotonic() - started) * 1000)
         await tx(
             deps,
@@ -202,6 +243,8 @@ async def run_tool_call(
         )
         return failed(exc.code, exc.message)
     except TimeoutError:
+        # The tool may have done its work before the clock ran out: that is "unknown", not "failed".
+        await _record(deps, ctx, prepared.tool.read_only, op_key, "unknown", note="timed out")
         ms = int((time.monotonic() - started) * 1000)
         await tx(
             deps,
@@ -220,6 +263,11 @@ async def run_tool_call(
             ],
         )
         return failed("timeout", "The tool took too long.")
+    except (asyncio.CancelledError, Exception):
+        # Stopped or crashed while the tool may have been working: the outcome is not known. Never "failed".
+        await asyncio.shield(_record(deps, ctx, prepared.tool.read_only, op_key, "unknown", note="interrupted"))
+        raise
+    await _record(deps, ctx, prepared.tool.read_only, op_key, "succeeded", output=output)
     ms = int((time.monotonic() - started) * 1000)
     await tx(
         deps,
@@ -227,6 +275,30 @@ async def run_tool_call(
         events=[("tool.execution.completed", {"call_id": call_id, "tool": name, "output": output, "duration_ms": ms})],
     )
     return {"ok": True, "output": output}
+
+
+async def _record(
+    deps: RuntimeDeps,
+    ctx: RunCtx,
+    read_only: bool,
+    key: str,
+    status: str,
+    *,
+    output: Any = None,
+    error: dict[str, Any] | None = None,
+    note: str = "",
+) -> None:
+    if not read_only:
+        await ext.finish(
+            deps.db,
+            organization_id=ctx.organization_id,
+            key=key,
+            status=status,
+            output=output,
+            error=error,
+            note=note,
+            agent_id=ctx.agent_id,
+        )
 
 
 async def _audit(s: AsyncSession, ctx: RunCtx, action: str, tool: str, details: dict[str, Any]) -> None:

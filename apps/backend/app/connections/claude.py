@@ -68,6 +68,7 @@ def failure_from(exc: Exception) -> ConnectionFailure:
 
 class AnthropicConnection:
     kind: ConnectionKind = "api"
+    delivery = "stateless"  # asking a model again is not a second action in the outside world
 
     def __init__(self, id: str, model: str, api_key: str, client: Any | None = None) -> None:
         self.id = id

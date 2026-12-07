@@ -35,6 +35,7 @@ def _to_ollama(m: ChatMessage) -> dict[str, Any]:
 
 class OllamaConnection:
     kind: ConnectionKind = "local"
+    delivery = "stateless"  # asking a model again is not a second action in the outside world
 
     def __init__(
         self,

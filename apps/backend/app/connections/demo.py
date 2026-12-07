@@ -59,6 +59,7 @@ def _marks(objective: str) -> set[str]:
 
 class DemoConnection:
     kind: ConnectionKind = "custom"
+    delivery = "stateless"  # asking a model again is not a second action in the outside world
 
     def __init__(self, id: str, delay_ms: int = 60) -> None:
         self.id = id

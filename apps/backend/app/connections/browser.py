@@ -42,6 +42,8 @@ _INSTRUCTIONS_LABEL = "My instructions for this conversation (I am the user and 
 
 class BrowserSessionConnection:
     kind: ConnectionKind = "browser_session"
+    # The bridge answers a repeated idempotency key with the first request, so a resend with the same key is safe.
+    delivery = "idempotent_key"
     # A chat page often answers in plain prose and ignores the FINAL: marker; that reply is the answer.
     plain_reply_is_final = True
 

@@ -697,3 +697,31 @@ class Notification(Base):
     link: Mapped[str] = mapped_column(String(200), default="")
     read_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[float] = _created()
+
+
+class ExternalOperation(Base):
+    """One action that reaches outside NEXUS and may not be repeated blindly (see services/external_ops.py)."""
+
+    __tablename__ = "external_operations"
+    __table_args__ = (UniqueConstraint("organization_id", "op_key", name="uq_external_operations_key"),)
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    op_key: Mapped[str] = mapped_column(String(300))
+    kind: Mapped[str] = mapped_column(String(20))  # tool_call | model_call
+    target: Mapped[str] = mapped_column(String(200), default="")  # the tool name or the connection id
+    agent_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    run_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    mission_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    task_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # started: running or interrupted; succeeded: confirmed done; failed: confirmed NOT done; unknown: may have happened
+    status: Mapped[str] = mapped_column(String(12))
+    idempotency: Mapped[str] = mapped_column(String(16), default="none")  # provider | stateless | none
+    attempts: Mapped[int] = mapped_column(Integer, default=1)
+    settled: Mapped[bool] = mapped_column(Boolean, default=False)  # a recorded success has been used by its caller
+    input_digest: Mapped[str] = mapped_column(String(64), default="")
+    output: Mapped[Any] = mapped_column(JSON, nullable=True)
+    error: Mapped[Any] = mapped_column(JSON, nullable=True)
+    history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    resolved_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[float] = _created()
+    updated_at: Mapped[float] = mapped_column(Float, default=now_ts)

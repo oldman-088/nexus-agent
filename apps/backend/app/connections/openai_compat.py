@@ -38,6 +38,7 @@ def _to_openai(m: ChatMessage) -> dict[str, Any]:
 
 class OpenAICompatibleConnection:
     kind: ConnectionKind = "api"
+    delivery = "stateless"  # asking a model again is not a second action in the outside world
 
     def __init__(
         self,

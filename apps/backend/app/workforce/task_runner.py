@@ -13,8 +13,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ConnectionFailure
+from app.core import retry_policy
 from app.core.ids import new_id
 from app.db.models import Agent, Approval, Mission, PullRequest, Review, Task
+from app.services import external_ops as ext
 from app.services import policies
 from app.services.audit import audit
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
@@ -143,25 +145,65 @@ class TaskRunner:
             self.c.excluded_s += time.monotonic() - t0  # waiting for the owner does not use up the mission's time
 
     # ------------------------------------------------------------------ assignment
-    async def pick_agent(self, task: Task, load: dict[str, int], tried: frozenset[str] = frozenset()) -> Member:
-        """``tried``: workers that already failed this task. A retry goes to somebody else when somebody else exists."""
+    def _eligible(self, task: Task, exhausted: frozenset[str]) -> list[Member]:
+        return [
+            m
+            for m in self.c.workers
+            if m.enabled
+            and m.agent_id not in exhausted
+            and m.agent_id not in (task.excluded_agents or [])
+            and (m.role == task.role or task.role in m.capabilities)
+        ]
+
+    def _retry_decision(
+        self,
+        task: Task,
+        worker: Member,
+        klass: str,
+        attempt: int,
+        max_attempts: int,
+        used: dict[str, int],
+        limits: dict[str, Any],
+    ) -> tuple[bool, float]:
+        """(stop, seconds to wait). The mission's limits always win; the agent's own policy can only be stricter."""
+        policy = retry_policy.effective(worker.spec.get("retry_policy"), limits)
+        if klass == "permanent" or attempt >= max_attempts or not policy.allows(klass):
+            return True, 0.0
+        left = [
+            m
+            for m in self._eligible(task, frozenset())
+            if used.get(m.agent_id, 0) < 1 + retry_policy.effective(m.spec.get("retry_policy"), limits).max_retries
+        ]
+        if not left and not self.c.temporary:
+            return True, 0.0  # everybody who could do it has used the retries their own policy allows
+        if klass == "quality":
+            return False, 0.05
+        n = max(1, used.get(worker.agent_id, 1))
+        return False, float(min(policy.backoff_max_s, policy.backoff_s * (2 ** (n - 1))))
+
+    async def pick_agent(
+        self,
+        task: Task,
+        load: dict[str, int],
+        tried: frozenset[str] = frozenset(),
+        exhausted: frozenset[str] = frozenset(),
+    ) -> Member:
+        """``tried``: workers that already failed this task. A retry goes to somebody else when somebody else exists.
+        ``exhausted``: workers that have used all the retries their own policy allows for this task."""
         preferred = next(
             (
                 m
                 for m in self.c.workers
-                if m.agent_id == task.assigned_agent_id and m.enabled and m.agent_id not in tried
+                if m.agent_id == task.assigned_agent_id
+                and m.enabled
+                and m.agent_id not in tried
+                and m.agent_id not in exhausted
             ),
             None,
         )
         if preferred is not None:  # the owner reassigned this task to a specific agent
             return preferred
-        eligible = [
-            m
-            for m in self.c.workers
-            if m.enabled
-            and m.agent_id not in (task.excluded_agents or [])
-            and (m.role == task.role or task.role in m.capabilities)
-        ]
+        eligible = self._eligible(task, exhausted)
         fresh = [m for m in eligible if m.agent_id not in tried]
         if not fresh and self.c.temporary:  # everybody on the mission team failed it (or none fits): look for one more
             recruit = await self._recruit(task)
@@ -243,13 +285,17 @@ class TaskRunner:
         limits = await self._limits()
         max_attempts = 1 + int(limits.get("max_retries", 2))
         tried: set[str] = set()
+        used: dict[str, int] = {}  # attempts each worker has made at this task
         while True:
             task = await self._task(task_id)
             if task.attempts >= max_attempts:
                 break
             attempt = task.attempts + 1
             try:
-                worker = await self.pick_agent(task, load, frozenset(tried))
+                exhausted = frozenset(
+                    a for a, n in used.items() if n >= 1 + retry_policy.effective(self._spec_of(a), limits).max_retries
+                )
+                worker = await self.pick_agent(task, load, frozenset(tried), exhausted)
             except AttemptFailed as f:
                 await self._fail(task, f, attempt, final=True)
                 return
@@ -260,6 +306,7 @@ class TaskRunner:
                 except AttemptFailed as f:
                     await self._fail(task, f, attempt, final=True)
                     return
+            used[worker.agent_id] = used.get(worker.agent_id, 0) + 1
             load[worker.agent_id] = load.get(worker.agent_id, 0) + 1
             self.c.live[task_id] = (worker.agent_id, asyncio.current_task())  # type: ignore[assignment]
 
@@ -315,25 +362,35 @@ class TaskRunner:
             except AttemptFailed as f:
                 tried.add(worker.agent_id)
                 await self._report(worker, task, attempt, f"FAILED ({f.code}): {f.message}")
-                await self._fail(await self._task(task_id), f, attempt, final=(not f.retry or attempt >= max_attempts))
-                if not f.retry or attempt >= max_attempts:
+                stop, wait = self._retry_decision(
+                    task, worker, "permanent" if not f.retry else f.klass, attempt, max_attempts, used, limits
+                )
+                await self._fail(await self._task(task_id), f, attempt, final=stop)
+                if stop:
                     await self._ask_support(task, worker, tried, f.code, f.message)
                     return
-                await asyncio.sleep(0.05 if f.klass == "quality" else backoff_s(limits, attempt))
+                await asyncio.sleep(wait)
                 continue
             except ConnectionFailure as exc:
                 tried.add(worker.agent_id)
                 failure = AttemptFailed(str(exc.code).upper(), exc.message, retry=True, from_connection=True)
                 await self._report(worker, task, attempt, f"FAILED ({failure.code}): {failure.message}")
-                await self._fail(await self._task(task_id), failure, attempt, final=attempt >= max_attempts)
-                if attempt >= max_attempts:
+                stop, wait = self._retry_decision(task, worker, failure.klass, attempt, max_attempts, used, limits)
+                await self._fail(await self._task(task_id), failure, attempt, final=stop)
+                if stop:
                     await self._ask_support(task, worker, tried, failure.code, failure.message)
                     return
-                await asyncio.sleep(backoff_s(limits, attempt))
+                await asyncio.sleep(wait)
                 continue
             finally:
                 load[worker.agent_id] = max(0, load.get(worker.agent_id, 1) - 1)
                 self.c.live.pop(task_id, None)
+                # the attempt has used (or given up on) its answer: a later attempt with this key is a new request
+                await ext.settle(
+                    self.d.db,
+                    organization_id=self.c.organization_id,
+                    key=f"model:{self.c.mission_id}:{task_id}:{attempt}",
+                )
 
             async def done(s: AsyncSession) -> None:
                 t = await s.get(Task, task_id)
@@ -351,6 +408,10 @@ class TaskRunner:
         # attempts exhausted without a success
         task = await self._task(task_id)
         await self._mark_failed(task_id)
+
+    def _spec_of(self, agent_id: str) -> Any:
+        m = next((x for x in self.c.members if x.agent_id == agent_id), None)
+        return m.spec.get("retry_policy") if m else None
 
     async def _need(self, member: Member, permission: str, task: Task | None = None) -> None:
         """The backend's permission check for one action. A refusal is permanent: asking again changes nothing."""

@@ -13,6 +13,7 @@ import { PrDialog } from "../prs/PrDialog";
 import { PrTable } from "../prs/PrTable";
 import { Kanban } from "./Kanban";
 import { MessagesList } from "./MessagesList";
+import { SquadsTab } from "./SquadsTab";
 import { MissionControls } from "./MissionControls";
 import { TaskDrawer } from "./TaskDrawer";
 import { TaskGraph } from "./TaskGraph";
@@ -59,6 +60,7 @@ export function MissionDetailPage() {
     { id: "tasks", label: t("missions.tab.tasks"), content: tasks.length === 0 ? <p className="text-sm text-nx-muted">{t("missions.noTasks")}</p> : <TaskGraph tasks={tasks} onSelect={setTask} /> },
     { id: "board", label: t("missions.tab.board"), content: <Kanban tasks={tasks} members={members} prs={prs} onSelect={setTask} /> },
     { id: "prs", label: t("missions.tab.prs", { count: prs.length }), content: prs.length === 0 ? <p className="text-sm text-nx-muted">{t("prs.emptyHelp")}</p> : <PrTable prs={prs} onOpen={setPr} /> },
+    { id: "squads", label: t("squads.tab"), content: <SquadsTab missionId={mission.id} /> },
     { id: "flow", label: t("missions.tab.flow"), content: <AgentFlow mission={mission} members={members} /> },
     { id: "messages", label: t("missions.tab.messages"), content: <MessagesList missionId={mission.id} members={members} /> },
   ];

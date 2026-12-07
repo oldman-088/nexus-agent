@@ -183,3 +183,36 @@ async def test_the_manager_forms_squads_around_the_leaders_of_the_teams_it_draws
     assert [x["role"] for x in temp].count("leader") == 1
     assert leader["id"] not in [w["agent_id"] for w in formed["workers"]]  # a leader is never chosen as a worker
     assert seen["brief"] and seen["report"]
+
+
+async def test_the_squads_view_shows_leader_members_directives_support_and_the_report(env: Env) -> None:
+    t = await led_team(env, coders=2)
+    spec = {**t["coders"][0]["spec"], "specialization": "Python services", "skills": ["fastapi"]}
+    assert (await env.api("PUT", f"/agents/{t['coders'][0]['id']}", json={"spec": spec})).status_code == 200
+    seen: dict[str, list[str]] = {}
+    use_conn(env, leader_script(seen, planner(plan(2, chain=False)), fail=("Independent part 2",)), delay_ms=5)
+    m = await new_mission(env, t["team"]["id"], auto_approve_plan=True, limits={"max_retries": 0, "max_replans": 0})
+    await drive(env, m["id"], wait_s=120, until=("completed", "failed", "cancelled"))
+    squads = (await env.api("GET", f"/missions/{m['id']}/squads")).json()["squads"]
+    assert len(squads) == 1
+    sq = squads[0]
+    assert sq["leader"]["agent_id"] == t["leader"]["id"] and sq["leader"]["name"] == "Squad Lead"
+    assert {x["agent_id"] for x in sq["members"]} == {c["id"] for c in t["coders"]}
+    coder_a = next(x for x in sq["members"] if x["agent_id"] == t["coders"][0]["id"])
+    assert coder_a["specialization"] == "Python services" and coder_a["skills"] == ["fastapi"]
+    assert {task["key"] for x in sq["members"] for task in x["tasks"]} >= {"p1", "p2"}
+    assert {d["text"] for d in sq["directives"]} == {DIRECTIVE} and {d["task_key"] for d in sq["directives"]} >= {
+        "p1",
+        "p2",
+    }
+    assert next(r["task_key"] for r in sq["support_requests"]) == "p2" and "different approach" in sq[
+        "support_requests"
+    ][0]["text"]
+    assert any(s["task_key"] == "p2" and s["status"] == "failed" for s in sq["stuck"])
+
+
+async def test_a_team_without_a_leader_has_no_squads(env: Env) -> None:
+    t = await make_team(env, coders=1)
+    m = await new_mission(env, t["team"]["id"])
+    assert (await env.api("GET", f"/missions/{m['id']}/squads")).json()["squads"] == []
+    await env.api("POST", f"/missions/{m['id']}/cancel")

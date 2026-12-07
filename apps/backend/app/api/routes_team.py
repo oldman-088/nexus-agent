@@ -10,6 +10,7 @@ from app.core.rbac import require
 from app.db.models import Agent, AgentVersion, Mission, ProviderConnection, Team
 from app.services import bus as bus_svc
 from app.services import missions as svc
+from app.services import squads as squads_svc
 from app.services import teams as teams_svc
 
 from .deps import Ctx, Session
@@ -88,6 +89,11 @@ async def mission_detail(mission_id: str, ctx: Ctx, session: Session, request: R
     detail = await svc.mission_detail(session, ctx, mission_id)
     detail["live"] = request.app.state.c.workforce.is_live(mission_id)
     return detail
+
+
+@router.get("/missions/{mission_id}/squads")
+async def mission_squads(mission_id: str, ctx: Ctx, session: Session) -> dict[str, Any]:
+    return {"squads": await squads_svc.mission_squads(session, ctx, mission_id)}
 
 
 @router.post("/missions/{mission_id}/approve-plan")

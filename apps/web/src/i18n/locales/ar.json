@@ -1925,5 +1925,25 @@
       "needs_user": "يحتاج تدخلك",
       "not_configured": "غير مضبوط"
     }
+  },
+  "squads": {
+    "tab": "قادة الفرق",
+    "none": "لا يوجد قائد فريق في هذه المهمة.",
+    "leader": "القائد",
+    "members": "الأعضاء ومهامهم",
+    "noTasks": "لا مهام بعد",
+    "directives": "توجيهات القائد",
+    "noDirectives": "لم يعطِ القائد أي توجيه.",
+    "trouble": "المهام المتعثرة وطلبات الدعم",
+    "noTrouble": "لا شيء متعثر.",
+    "attempts_zero": "لا محاولات",
+    "attempts_one": "محاولة واحدة",
+    "attempts_two": "محاولتان",
+    "attempts_few": "{{count}} محاولات",
+    "attempts_many": "{{count}} محاولة",
+    "attempts_other": "{{count}} محاولة",
+    "support": "طلب دعم للمهمة",
+    "report": "التقرير للمدير العام",
+    "noReport": "لم يُسلّم القائد تقريره بعد."
   }
 }

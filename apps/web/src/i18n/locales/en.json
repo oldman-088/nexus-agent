@@ -1893,5 +1893,21 @@
       "needs_user": "Needs you",
       "not_configured": "Not configured"
     }
+  },
+  "squads": {
+    "tab": "Team leaders",
+    "none": "This mission has no team leader.",
+    "leader": "Leader",
+    "members": "Members and their tasks",
+    "noTasks": "no tasks yet",
+    "directives": "Leader's directives",
+    "noDirectives": "The leader has not given any directive.",
+    "trouble": "Stuck tasks and requests for support",
+    "noTrouble": "Nothing stuck.",
+    "attempts_one": "{{count}} attempt",
+    "attempts_other": "{{count}} attempts",
+    "support": "Support requested for",
+    "report": "Report to the general manager",
+    "noReport": "The leader has not reported yet."
   }
 }

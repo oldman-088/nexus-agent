@@ -59,6 +59,7 @@ export const NAV_GROUPS: NavGroup[] = [
     key: "nav.group.connections",
     items: [
       { to: "/connections", key: "nav.connections", icon: Cable },
+      { to: "/providers", key: "nav.providers", icon: Activity },
       { to: "/mcp", key: "nav.mcp", icon: Plug },
     ],
   },

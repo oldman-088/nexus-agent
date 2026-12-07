@@ -11,6 +11,7 @@ from app.connections.bridge_client import BridgeUnavailable
 from app.connections.ollama import DEFAULT_URL, OllamaConnection
 from app.core.rbac import require
 from app.services import connections as svc
+from app.services import provider_status
 from app.services.errors import AppError
 
 from .deps import Ctx, Session
@@ -33,6 +34,25 @@ async def list_connections(ctx: Ctx, session: Session) -> dict[str, Any]:
         "connections": [svc.public_view(r) for r in await svc.list_connections(session, ctx)],
         "api_enabled": await svc.api_enabled(session, ctx.organization_id),
     }
+
+
+@router.get("/overview")
+async def overview(ctx: Ctx, session: Session) -> dict[str, Any]:
+    """Every connection with its last check, who uses it, its backups, and what it really did (stored, instant)."""
+    return {"connections": await provider_status.overview(session, ctx)}
+
+
+@router.post("/check")
+async def check_all(ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
+    await provider_status.check_all(session, ctx, request.app.state.c.factory)
+    return {"connections": await provider_status.overview(session, ctx)}
+
+
+@router.post("/{connection_id}/check")
+async def check_one(connection_id: str, ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
+    await provider_status.check_one(session, ctx, request.app.state.c.factory, connection_id)
+    rows = await provider_status.overview(session, ctx)
+    return next(r for r in rows if r["id"] == connection_id)
 
 
 @router.post("", status_code=201)

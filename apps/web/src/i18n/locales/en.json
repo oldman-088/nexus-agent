@@ -36,7 +36,8 @@
       "connections": "AI connections",
       "knowledge": "Knowledge",
       "system": "System"
-    }
+    },
+    "providers": "Provider status"
   },
   "common": {
     "back": "Back",
@@ -1857,6 +1858,40 @@
       "task_failed": "A task failed",
       "waiting": "Waiting",
       "agent_failed": "Stopped with an error"
+    }
+  },
+  "providers": {
+    "title": "Provider status",
+    "subtitle": "Every AI connection: is it reachable, did it really work, and what backs it up.",
+    "checkAll": "Check all",
+    "checking": "Checking…",
+    "check": "Check",
+    "empty": "No connections yet.",
+    "disabled": "Disabled",
+    "lastOk": "Last successful check",
+    "latency": "Response time of the check",
+    "never": "never",
+    "unknown": "not available",
+    "worked": "Really worked",
+    "workedTimes": "{{count}} answer(s), last {{when}}",
+    "neverWorked": "has not answered any real run yet",
+    "agents": "Used by agents",
+    "alternatives": "Backup connections",
+    "none": "none",
+    "honest": "“Connected” only means a health check answered. “Really worked” counts real runs and mission calls.",
+    "group": {
+      "local": "Local AI (Ollama)",
+      "api": "API providers",
+      "browser_bridge": "Browser Bridge",
+      "other": "Other"
+    },
+    "state": {
+      "connected": "Connected",
+      "offline": "Offline",
+      "error": "Error",
+      "untested": "Not tested",
+      "needs_user": "Needs you",
+      "not_configured": "Not configured"
     }
   }
 }

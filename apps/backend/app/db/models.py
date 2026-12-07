@@ -121,6 +121,12 @@ class ProviderConnection(Base):
         String(40), ForeignKey("credentials.id", ondelete="SET NULL"), nullable=True
     )
     terms_confirmed_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # The last health check (see services/provider_status.py). Reachable is not the same as "worked on a real task".
+    last_check_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_ok_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_state: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    last_detail: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    last_latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[float] = _created()
     updated_at: Mapped[float] = mapped_column(Float, default=now_ts, onupdate=now_ts)
 

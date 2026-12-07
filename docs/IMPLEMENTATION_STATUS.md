@@ -53,3 +53,19 @@
 | First-run onboarding tour | Complete | `features/onboarding/` | e2e `hardening.spec.ts` (ar/en, axe) | |
 | Signed installers (Windows, macOS, Linux), auto-update | Blocked | — | — | Needs signing certificates, those systems, a release server, and bundling the Python backend |
 | Voice input (optional) | Not started | — | — | No local speech-to-text available |
+
+## Update after the autonomous-workforce upgrade (branch `open-parallelism`, merged locally)
+
+Everything below was tested with the scripted demo model or fakes ("mock"), except where it says otherwise. No real
+Ollama, API or parallel Arena run has been exercised yet. See `docs/GAP_REPORT.md` for what is still missing.
+
+| Feature | Status | Implementation path | Tests | Notes |
+|---|---|---|---|---|
+| Dynamic team formation (analysis by the manager, selection by plain code from registered roles, temporary teams, missing specializations reported, recruit on failure) | Complete (mock) | `app/workforce/formation.py`, `engine.py`, migration 0008 | `test_formation.py` (16) | Quality with a real model not seen |
+| Approval policies (`plan`, `merge_main`, `tools_low_risk`, `tools_high_risk`: auto / human / disabled; default human; high-risk never auto) | Complete | `app/services/policies.py`, `runtimes/tooling.py`, `workforce/task_runner.py`, `workflows/nodes.py` | `test_approval_policies.py` (12), `test_workflows.py` | Explicit Human Approval workflow nodes stay human on purpose |
+| Settings screen for the policies | Complete | `apps/web/src/features/settings/ApprovalPolicies.tsx` | 3 vitest + Chrome check | |
+| Manager chat linked to missions (request and final report saved in the conversation, status note for the manager, live `MissionBlock`) | Complete (mock) | `app/services/mission_chat.py`, migration 0009, `features/chat/components/MissionBlock.tsx` | `test_mission_chat.py` (6), 2 vitest | Needs the "Distribute to team" button; a plain message does not start a mission |
+| Parallel execution verified with timestamps (overlap, dependency order, max_concurrency, no double run, failure isolation) | Complete (mock) | tests only | `test_parallel_execution.py` (6) | Real Browser Bridge parallelism **not tested** |
+| Live monitoring: task timeline, formed team shown | Complete | `features/bridge-room/TaskTimeline.tsx` | vitest + Chrome check | |
+| Grouped, collapsible navigation (7 groups, all routes kept) | Complete | `apps/web/src/app/navGroups.ts` | vitest + Chrome check (ar/en/fa) | |
+| Per-agent provider in missions, owner's fallback list honoured, switch recorded as `connection.fallback_used` | Complete (mock) | `app/workforce/context.py` | `test_provider_routing.py` (4) | Mixed local / API / bridge kinds are scripted stand-ins |

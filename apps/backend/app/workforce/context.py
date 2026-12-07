@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ChatMessage, GenerationRequest, ModelConnection
+from app.connections.failover import FailoverConnection
 from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
 from app.db.base import Database
@@ -260,6 +261,16 @@ async def ack_messages(deps: WorkforceDeps, ctx: MissionCtx, *dedup_keys: str) -
         await s.commit()
 
 
+def _lazy_build(deps: WorkforceDeps, row: ProviderConnection) -> Any:
+    """Builds a fallback connection only when the failover wrapper reaches it."""
+
+    async def build() -> Any:
+        async with deps.db.session() as s:
+            return await deps.build_connection(s, row)
+
+    return build
+
+
 async def call_role(
     deps: WorkforceDeps,
     ctx: MissionCtx,
@@ -281,6 +292,17 @@ async def call_role(
         if agent is None or row is None or row.organization_id != ctx.organization_id or not row.enabled:
             raise ConnectionFailure("no_connection", f"{member.name} has no usable connection.")
         conn = await deps.build_connection(s, row)
+        # The owner's fallback policy for this agent (the same list a chat run uses). Never a silent switch: the
+        # failover wrapper refuses uncertain deliveries and pages that need a person, and a switch is recorded below.
+        fallbacks: list[tuple[str, Any]] = []
+        for fid in [str(x) for x in (member.spec.get("fallback_connection_ids") or []) if str(x) != row.id]:
+            frow = await s.get(ProviderConnection, fid)
+            if frow is None or frow.organization_id != ctx.organization_id or not frow.enabled:
+                continue
+            fallbacks.append((fid, _lazy_build(deps, frow)))
+        primary_id = row.id
+        if fallbacks:
+            conn = FailoverConnection(conn, fallbacks)
     system = "\n".join(
         x
         for x in (
@@ -328,4 +350,18 @@ async def call_role(
             if task_id:
                 ctx.activity[task_id] = time.monotonic()
             await asyncio.sleep(ctx.call_retry_wait_s * (attempt + 1))
+    used = getattr(conn, "used", primary_id)
+    if used != primary_id:  # the answer came from a configured fallback: say so
+        await mtx(
+            deps,
+            ctx,
+            events=[
+                (
+                    "connection.fallback_used",
+                    {"agent_id": member.agent_id, "from_connection_id": primary_id, "to_connection_id": used},
+                    member.agent_id,
+                    task_id,
+                )
+            ],
+        )
     return "".join(parts).strip()

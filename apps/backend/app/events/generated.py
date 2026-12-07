@@ -394,6 +394,13 @@ class TeamWorkerRecruitedPayload(BaseModel):
     reason: str | None = None
 
 
+class ConnectionFallbackUsedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: str
+    from_connection_id: str
+    to_connection_id: str
+
+
 PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "run.created": RunCreatedPayload,
     "run.started": RunStartedPayload,
@@ -450,6 +457,7 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "notification.created": NotificationCreatedPayload,
     "team.formed": TeamFormedPayload,
     "team.worker_recruited": TeamWorkerRecruitedPayload,
+    "connection.fallback_used": ConnectionFallbackUsedPayload,
 }
 
 EVENT_TYPES = tuple(PAYLOAD_MODELS)

@@ -977,6 +977,24 @@
         "agent_id",
         "role"
       ]
+    },
+    "connection.fallback_used": {
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "from_connection_id": {
+          "type": "string"
+        },
+        "to_connection_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "from_connection_id",
+        "to_connection_id"
+      ]
     }
   }
 }

@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Ltr } from "@/components/ui/Ltr";
 import { formatNumber } from "@/lib/format";
 import type { Task, TeamMember } from "../backend/api/teamSchemas";
-import { TASK_TONE } from "../missions/statusTone";
+import { TASK_STATE_TONE, TASK_TONE } from "../missions/statusTone";
 import { timelineRows, timelineTotals } from "./timeline";
 
 /** Every task with its worker, state and run time; updates as the backend's task events arrive. */
@@ -28,13 +28,13 @@ export function TaskTimeline({ tasks, members }: { tasks: Task[]; members: TeamM
       <ul className="flex flex-col gap-1">
         {rows.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center gap-2 text-sm" data-testid="timeline-row" data-status={r.status}>
-            <Badge tone={TASK_TONE[r.status]}>{t(`missions.taskStatus.${r.status}`)}</Badge>
+            <Badge tone={TASK_STATE_TONE[r.state] ?? TASK_TONE[r.status]} data-state={r.state}>{t(`missions.taskStatus.${r.state}`, { defaultValue: t(`missions.taskStatus.${r.status}`) })}</Badge>
             <Ltr mono={false}>{r.key}</Ltr>
             <span dir="auto">{r.title}</span>
             {r.worker ? <span className="text-xs text-nx-muted">· {r.worker}</span> : null}
             {r.seconds !== null ? <span className="text-xs text-nx-muted" dir="ltr">{r.seconds}s</span> : null}
             {r.attempts > 1 ? <span className="text-xs text-nx-warning">{t("chat.mission.attempt", { n: r.attempts })}</span> : null}
-            {r.dependsOn.length > 0 && r.status === "pending" ? <span className="text-xs text-nx-muted">{t("bridge.timeline.waitsFor", { n: r.dependsOn.length })}</span> : null}
+            {r.dependsOn.length > 0 && r.state === "waiting_dependency" ? <span className="text-xs text-nx-muted">{t("bridge.timeline.waitsFor", { n: r.dependsOn.length })}</span> : null}
             {r.errorCode ? <Ltr className="text-xs text-nx-danger">{r.errorCode}</Ltr> : null}
           </li>
         ))}

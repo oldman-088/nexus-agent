@@ -7,7 +7,7 @@ import { Markdown } from "@/components/ui/Markdown";
 import { useAgents, useApprovals } from "../../backend/api/queries";
 import { useMission } from "../../backend/api/teamQueries";
 import { MissionControls } from "../../missions/MissionControls";
-import { ACTIVE_MISSION, MISSION_TONE, TASK_TONE } from "../../missions/statusTone";
+import { ACTIVE_MISSION, MISSION_TONE, TASK_STATE_TONE, TASK_TONE } from "../../missions/statusTone";
 import { ApprovalActions } from "./ApprovalActions";
 
 interface FormedWorker {
@@ -68,7 +68,7 @@ export function MissionBlock({ missionId }: { missionId: string }) {
         <ul className="flex flex-col gap-1" data-testid="mission-tasks">
           {live.map((task) => (
             <li key={task.id} className="flex flex-wrap items-center gap-2 text-sm">
-              <Badge tone={TASK_TONE[task.status]}>{t(`missions.taskStatus.${task.status}`)}</Badge>
+              <Badge tone={TASK_STATE_TONE[task.state ?? ""] ?? TASK_TONE[task.status]}>{t(`missions.taskStatus.${task.state ?? task.status}`, { defaultValue: t(`missions.taskStatus.${task.status}`) })}</Badge>
               <span dir="auto">{task.title}</span>
               {name(task.assigned_agent_id) ? <span className="text-xs text-nx-muted">· {name(task.assigned_agent_id)}</span> : null}
               {task.attempts > 1 ? <span className="text-xs text-nx-warning">{t("chat.mission.attempt", { n: task.attempts })}</span> : null}

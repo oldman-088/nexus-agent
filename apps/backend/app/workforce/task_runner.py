@@ -28,10 +28,43 @@ SOURCE_ERRORS = {"no_connection": "NO_CONNECTION"}
 log = logging.getLogger("nexus.workforce")
 
 
+# Why an attempt failed decides what happens next (the General Manager's recovery rule):
+#   permanent: retrying cannot help (no such worker, owner refused, merging switched off): stop at once
+#   quality:   the worker answered but the result was not good enough: try again at once, with the feedback
+#   provider:  the connection or the model could not answer: try again after a growing wait (back-off)
+#   unknown:   anything else: treated like provider (wait, then try again)
+PERMANENT_CODES = frozenset({"NO_WORKER", "NO_REVIEWER", "MERGE_DISABLED", "MERGE_REJECTED"})
+QUALITY_CODES = frozenset({"BAD_WORKER_OUTPUT", "EMPTY_CHANGE", "CHANGES_REQUESTED"})
+
+
+def failure_class(code: str, *, retry: bool = True, from_connection: bool = False) -> str:
+    if not retry or code in PERMANENT_CODES:
+        return "permanent"
+    if code in QUALITY_CODES:
+        return "quality"
+    return "provider" if from_connection else "unknown"
+
+
+def backoff_s(limits: dict[str, Any], attempt: int) -> float:
+    """Seconds to wait before attempt number ``attempt + 1``: base, 2x base, 4x base ... up to the cap."""
+    base = float(limits.get("retry_backoff_s", 1.0))
+    cap = float(limits.get("retry_backoff_max_s", 30))
+    return float(min(cap, base * (2 ** max(0, attempt - 1))))
+
+
 class AttemptFailed(Exception):
-    def __init__(self, code: str, message: str, *, feedback: str | None = None, retry: bool = True) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        feedback: str | None = None,
+        retry: bool = True,
+        from_connection: bool = False,
+    ) -> None:
         super().__init__(message)
         self.code, self.message, self.feedback, self.retry = code, message, feedback, retry
+        self.klass = failure_class(code, retry=retry, from_connection=from_connection)
 
 
 @dataclass
@@ -266,15 +299,16 @@ class TaskRunner:
                 await self._fail(await self._task(task_id), f, attempt, final=(not f.retry or attempt >= max_attempts))
                 if not f.retry or attempt >= max_attempts:
                     return
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(0.05 if f.klass == "quality" else backoff_s(limits, attempt))
                 continue
             except ConnectionFailure as exc:
                 tried.add(worker.agent_id)
-                failure = AttemptFailed(str(exc.code).upper(), exc.message, retry=True)
+                failure = AttemptFailed(str(exc.code).upper(), exc.message, retry=True, from_connection=True)
                 await self._report(worker, task, attempt, f"FAILED ({failure.code}): {failure.message}")
                 await self._fail(await self._task(task_id), failure, attempt, final=attempt >= max_attempts)
                 if attempt >= max_attempts:
                     return
+                await asyncio.sleep(backoff_s(limits, attempt))
                 continue
             finally:
                 load[worker.agent_id] = max(0, load.get(worker.agent_id, 1) - 1)
@@ -339,6 +373,7 @@ class TaskRunner:
                         "message": f.message,
                         "attempt": attempt,
                         "will_retry": not final,
+                        "failure_class": f.klass,
                     },
                     task.assigned_agent_id,
                     task.id,

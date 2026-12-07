@@ -246,6 +246,7 @@ class TaskFailedPayload(BaseModel):
     message: str
     attempt: int
     will_retry: bool
+    failure_class: str | None = None
 
 
 class AgentDelegatedPayload(BaseModel):

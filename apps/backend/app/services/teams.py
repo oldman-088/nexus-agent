@@ -46,12 +46,12 @@ class TeamBody(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=2000)
     pattern: Literal["sequential", "hierarchical", "parallel", "selector"] = "hierarchical"
-    limits: dict[str, int] = Field(default_factory=dict)
+    limits: dict[str, float] = Field(default_factory=dict)  # whole numbers, except retry_backoff_s (seconds)
     members: list[MemberBody] = Field(default_factory=list, max_length=30)
 
 
-def clean_limits(limits: dict[str, int]) -> dict[str, int]:
-    out: dict[str, int] = {}
+def clean_limits(limits: dict[str, float]) -> dict[str, float]:
+    out: dict[str, float] = {}
     for k, v in limits.items():
         if k not in HARD_CAPS:
             raise AppError("invalid_limit", f"Unknown limit: {k}", 422)
@@ -62,7 +62,7 @@ def clean_limits(limits: dict[str, int]) -> dict[str, int]:
                 f"{k} must be between {lowest} and {HARD_CAPS[k]}.",
                 422,
             )
-        out[k] = int(v)
+        out[k] = float(v) if k == "retry_backoff_s" else int(v)
     return out
 
 

@@ -43,7 +43,7 @@ class MissionBody(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     objective: str = Field(min_length=1, max_length=8000)
     auto_approve_plan: bool = False
-    limits: dict[str, int] = Field(default_factory=dict)
+    limits: dict[str, float] = Field(default_factory=dict)
     # fixed: the whole chosen team works.
     # auto: the manager forms a temporary team of just the workers the mission needs.
     formation: Literal["fixed", "auto"] = "fixed"
@@ -90,8 +90,24 @@ def mission_view(m: Mission) -> dict[str, Any]:
     }
 
 
-def task_view(t: Task, deps: list[str]) -> dict[str, Any]:
+def task_state(t: Task, dep_status: list[str]) -> str:
+    """What a task is doing right now, finer than its stored status (which stays the contract for old clients).
+
+    ready: may start at once; waiting_dependency: a prerequisite is not done yet; blocked: a prerequisite failed or
+    was cancelled, so it cannot start until the manager replans; retrying: it failed before and will be tried again.
+    """
+    if t.status != "pending":
+        return t.status
+    if t.attempts > 0 and t.error:
+        return "retrying"
+    if any(s in ("failed", "cancelled") for s in dep_status):
+        return "blocked"
+    return "ready" if all(s == "completed" for s in dep_status) else "waiting_dependency"
+
+
+def task_view(t: Task, deps: list[str], state: str | None = None) -> dict[str, Any]:
     return {
+        "state": state or t.status,
         "id": t.id,
         "key": t.key,
         "title": t.title,
@@ -501,6 +517,7 @@ async def mission_detail(session: AsyncSession, ctx: AuthContext, mission_id: st
         else []
     ):
         deps.setdefault(d.task_id, []).append(d.depends_on_task_id)
+    by_id = {t.id: t for t in tasks}
     prs = list(
         (
             await session.execute(
@@ -512,7 +529,10 @@ async def mission_detail(session: AsyncSession, ctx: AuthContext, mission_id: st
     return {
         "mission": mission_view(m),
         "team": {"id": team.id, "name": team.name, "pattern": team.pattern} if team else None,
-        "tasks": [task_view(t, deps.get(t.id, [])) for t in tasks],
+        "tasks": [
+            task_view(t, deps.get(t.id, []), task_state(t, [by_id[x].status for x in deps.get(t.id, []) if x in by_id]))
+            for t in tasks
+        ],
         "pull_requests": [pr_view(p) for p in prs],
     }
 

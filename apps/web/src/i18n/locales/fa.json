@@ -1053,7 +1053,11 @@
       "completed": "انجام شد",
       "failed": "ناموفق",
       "replaced": "جایگزین شد",
-      "cancelled": "لغو شد"
+      "cancelled": "لغو شد",
+      "ready": "آماده",
+      "waiting_dependency": "منتظر وظیفه دیگر",
+      "blocked": "مسدود",
+      "retrying": "دوباره تلاش می‌شود"
     },
     "column": {
       "waiting": "در انتظار",

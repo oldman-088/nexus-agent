@@ -1069,7 +1069,11 @@
       "completed": "تمت",
       "failed": "فشلت",
       "replaced": "استُبدلت",
-      "cancelled": "أُلغيت"
+      "cancelled": "أُلغيت",
+      "ready": "جاهزة",
+      "waiting_dependency": "بانتظار مهمة أخرى",
+      "blocked": "محجوبة",
+      "retrying": "ستُعاد المحاولة"
     },
     "column": {
       "waiting": "بالانتظار",

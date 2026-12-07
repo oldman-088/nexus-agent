@@ -17,3 +17,10 @@ describe("timeline", () => {
     expect(timelineTotals(rows)).toEqual({ total: 3, done: 1, running: 1, failed: 0 });
   });
 });
+
+describe("timeline states", () => {
+  it("uses the backend's finer state and falls back to the stored status for older servers", () => {
+    const rows = timelineRows([task({ id: "1", state: "waiting_dependency" }), task({ id: "2", state: "retrying" }), task({ id: "3" })], members, 0);
+    expect(rows.map((r) => r.state)).toEqual(["waiting_dependency", "retrying", "pending"]);
+  });
+});

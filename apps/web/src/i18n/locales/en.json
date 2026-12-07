@@ -1053,7 +1053,11 @@
       "completed": "Done",
       "failed": "Failed",
       "replaced": "Replaced",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "ready": "Ready",
+      "waiting_dependency": "Waiting for another task",
+      "blocked": "Blocked",
+      "retrying": "Will retry"
     },
     "column": {
       "waiting": "Waiting",

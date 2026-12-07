@@ -10,7 +10,7 @@ provider. Nothing below is claimed to work with a real provider unless it says s
 | A | General Manager receives a natural-language mission | **Partial** | Works from the chat through the "Distribute to team" button (browser-tested, mock). A plain chat message never starts a mission by itself. |
 | B | Plans and distributes work | Complete (mock; one real serial Arena run) | `test_missions`, `test_formation` |
 | C | Specialists chosen dynamically | Complete (mock) | 16 `test_formation` tests; only registered roles qualify. Quality with a real model not seen. |
-| D | Agents use different providers | **Partial** | Missions use each worker's own `connection_id` (`workforce/context.py::call_role`), but no test mixes connection kinds, and the agent's `fallback_connection_ids` is applied in chats only, not in missions. |
+| D | Agents use different providers | Complete (mock) | Each worker's own connection, fallback list honoured, mixed kinds tested with stand-ins (`test_provider_routing`). Real providers not run. |
 | E | Local manager + Bridge workers | **Unverified** | No mixed-kind test. Real Ollama never run (not running here). |
 | F, G | Parallel and ordered | Complete (mock, timed) | `test_parallel_execution` (6). Real Bridge parallelism **not tested**. |
 | H | No repeated routine approvals | Complete | Policies (`auto`/`human`/`disabled`), default human. |
@@ -28,9 +28,9 @@ provider. Nothing below is claimed to work with a real provider unless it says s
 | 3 | Agent fields: specialization, skills, responsibilities, retry policy | **Partial** | `AgentSpec` has role, goal, instructions, tools, limits (steps, timeout). `permissions` is reserved and not enforced. Capabilities live on the team member. |
 | 3 | Ready-made specialist teams (13 listed) | **Partial** | 8 role templates, 4 team profiles (software, research, analysis, automation). Frontend, backend, OSINT, security, UI/UX, QA, DevOps, writing, architecture are missing as templates. |
 | 5 | Central provider service: availability, rate limits, request status | **Partial** | Health per connection and typed failures (`rate_limited`...) exist; no central view or history. |
-| 5 | Fallback only by configured policy, never silent | **Partial** | Correct in chats (`FailoverConnection`); absent in missions. |
-| 6 | Task states ready / waiting / retrying / blocked | **Missing** | Stored states: pending, running, completed, failed, replaced, cancelled. |
-| 7 | Back-off, failure classification, decompose on failure | **Partial** | Retry count and replan exist; task retries wait 50 ms; no classes; no decompose. |
+| 5 | Fallback only by configured policy, never silent | **Done (stage 1)** | Chats and missions; every switch is an event. |
+| 6 | Task states ready / waiting / retrying / blocked | **Done (stage 2)** | Derived `state` field in the API; stored `status` unchanged. |
+| 7 | Back-off, failure classification, decompose on failure | **Partial** | Back-off and classes done (stage 2). Still missing: splitting a failed task into smaller ones. |
 | 8 | Manager Chat as the primary entry | **Partial** | In the menu's first group, but `/` still opens the dashboard. |
 | 12 | Provider-routing tests (local, API, bridge, mixed, failure, fallback) | **Missing** | Connection kinds are tested alone, never inside a mission. |
 | - | Real providers | **Not done** | Ollama never run; API never called; Arena only a serial run. Needs the owner (Tampermonkey in worker profiles, password). |

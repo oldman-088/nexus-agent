@@ -37,7 +37,7 @@ export const EVENT_PAYLOADS = {
   "task.assigned": z.object({ task_id: z.string(), agent_id: z.string(), agent_name: z.string(), role: z.string() }),
   "task.started": z.object({ task_id: z.string(), attempt: z.number().int() }),
   "task.completed": z.object({ task_id: z.string(), pr_number: z.number().int().nullable().optional() }),
-  "task.failed": z.object({ task_id: z.string(), code: z.string(), message: z.string(), attempt: z.number().int(), will_retry: z.boolean() }),
+  "task.failed": z.object({ task_id: z.string(), code: z.string(), message: z.string(), attempt: z.number().int(), will_retry: z.boolean(), failure_class: z.string().optional() }),
   "agent.delegated": z.object({ task_id: z.string(), from_agent_id: z.string(), to_agent_id: z.string(), role: z.string() }),
   "pr.opened": z.object({ pr_id: z.string(), number: z.number().int(), task_id: z.string(), branch: z.string(), title: z.string(), additions: z.number().int(), deletions: z.number().int() }),
   "pr.reviewed": z.object({ pr_id: z.string(), number: z.number().int(), verdict: z.string(), reviewer_agent_id: z.string() }),

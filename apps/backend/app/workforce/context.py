@@ -33,6 +33,8 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "call_timeout_s": 180,  # one answer from one model (a slow browser chat needs more)
     "call_retries": 2,
     "call_retry_wait_s": 30,
+    "retry_backoff_s": 1.0,  # wait before the next attempt after a provider/unknown failure; doubles each time
+    "retry_backoff_max_s": 30,
     "stall_s": 600,  # a running task with no sign of life for this long is taken away and given out again
 }
 HARD_CAPS: dict[str, int] = {
@@ -45,6 +47,8 @@ HARD_CAPS: dict[str, int] = {
     "call_timeout_s": 1800,
     "call_retries": 5,
     "call_retry_wait_s": 300,
+    "retry_backoff_s": 60,
+    "retry_backoff_max_s": 600,
     "stall_s": 7200,
 }
 TERMINAL = {"completed", "failed", "cancelled"}

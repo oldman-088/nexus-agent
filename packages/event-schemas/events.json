@@ -584,6 +584,9 @@
         },
         "will_retry": {
           "type": "boolean"
+        },
+        "failure_class": {
+          "type": "string"
         }
       },
       "required": [

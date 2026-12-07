@@ -5,6 +5,8 @@ export interface TimelineRow {
   key: string;
   title: string;
   status: Task["status"];
+  /** The finer state from the backend (falls back to the stored status). */
+  state: string;
   worker: string;
   attempts: number;
   /** Seconds the task has run (so far, or in total). Null before it starts. */
@@ -23,6 +25,7 @@ export function timelineRows(tasks: Task[], members: TeamMember[], nowSec: numbe
       key: t.key,
       title: t.title,
       status: t.status,
+      state: t.state ?? t.status,
       worker: name(t.assigned_agent_id),
       attempts: t.attempts,
       seconds: t.started_at ? Math.max(0, Math.round((t.finished_at ?? nowSec) - t.started_at)) : null,

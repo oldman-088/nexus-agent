@@ -65,6 +65,8 @@ export const TaskSchema = z.object({
   description: z.string(),
   role: z.string(),
   status: z.enum(TASK_STATUSES),
+  /** Finer than `status`: ready, waiting_dependency, blocked, retrying (older servers omit it). */
+  state: z.string().optional(),
   assigned_agent_id: z.string().nullable(),
   attempts: z.number(),
   error: z.object({ code: z.string(), message: z.string() }).nullable(),

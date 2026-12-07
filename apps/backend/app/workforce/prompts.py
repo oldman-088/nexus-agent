@@ -15,8 +15,37 @@ WORKER = "[NEXUS-ROLE worker]"
 REVIEWER = "[NEXUS-ROLE reviewer]"
 AGGREGATOR = "[NEXUS-ROLE aggregator]"
 SELECTOR = "[NEXUS-ROLE selector]"
-STRICT_JSON = (
-    "Your last reply was not valid JSON. Reply again with one JSON object only, no prose, inside ONE ```json code fence."
+STRICT_JSON = "Your last reply was not valid JSON. Reply again with one JSON object only, no prose, inside ONE ```json code fence."
+
+# Quality guidance. It only adds standards; the replies stay machine-readable, and the owner's words are never narrowed.
+PLANNER_GUIDE = (
+    "You are the manager of a professional team. Read the objective as the owner wrote it, in full, in its own language; "
+    "do not shrink, reinterpret or drop any requirement, and do not invent new ones. "
+    "Split the work into the fewest tasks that keep each one focused and reviewable on its own (one deliverable per task, "
+    "including its tests and any documentation the objective needs). Make every task description self-contained: "
+    "what to build, which files or interfaces it touches, how it connects to the other tasks, and how to tell it is done "
+    "(acceptance criteria). Give each task to the role whose capabilities fit it. Let tasks run in parallel only when they "
+    "really do not depend on each other. If something that changes the result is unclear, ask ONE clarification; "
+    "otherwise choose sensible defaults and write them into the task descriptions. "
+    "Plan for parallel work. Each worker listed above can work at the same time, so shape the plan like a professional lead: "
+    "first a small foundation task when others need it (the shared contract: data shapes, interfaces, file layout, naming), "
+    "then independent tasks that run side by side, then one final integration task that depends on them. "
+    "Give every parallel task its own files and say which ones in its description (no two parallel tasks may edit the same file, "
+    "because their changes would conflict when merged). Keep the tasks roughly equal in size, and never make a task depend on "
+    'another unless it truly needs its result. Set "parallel" to the number of tasks that can really run together, not above the number of workers.'
+)
+WORKER_GUIDE = (
+    "You are a senior professional doing this task for a real owner. Deliver complete, working, production-quality results: "
+    "no placeholders, stubs or TODO comments, no invented facts, clear names, sensible error handling and edge cases, "
+    "and tests when you write code. Follow the style and structure of the files already in the repository, and change only "
+    "what the task needs. Keep code identifiers in English; write text for people in the language of the objective. "
+    "If review feedback is given, fix every point of it. The summary says what you did and any assumption you made."
+)
+REVIEWER_GUIDE = (
+    "You are a strict but fair senior reviewer. Check the diff against the task and the objective: is it correct and complete, "
+    "does it run, are edge cases and tests covered, is it secure and readable, and does it avoid placeholders. "
+    "Approve when the task is fully done without real defects. Request changes only for concrete defects, and make each comment "
+    "specific and actionable (file, what is wrong, what to do). Do not block on personal style preferences."
 )
 
 PLAN_FORMAT_BASE = (
@@ -38,7 +67,10 @@ def planner_prompt(
         lines += [f"- Q: {c['question']} A: {c['answer']}" for c in clarifications]
     lines.append("Team (role: capabilities):")
     lines += [f"- {role}: {', '.join(caps) or '-'}" for role, caps in team]
-    lines.append(f"Use at most {max_tasks} tasks.")
+    workers = [r for r, _c in team]
+    lines.append(f"Workers available at the same time: {len(workers)}")
+    lines.append(f"Use at most {max_tasks} tasks, and fewer when that gives a better result.")
+    lines.append(PLANNER_GUIDE)
     software = is_software_team([r for r, _caps in team] + [c for _r, caps in team for c in caps])
     lines.append(PLAN_FORMAT if software else PLAN_FORMAT_BASE)
     return "\n".join(lines)
@@ -77,14 +109,22 @@ def worker_prompt(
     lines.append(f"Files already in the repository: {', '.join(files) or '-'}")
     if feedback:
         lines.append(f"Review feedback: {feedback}")
+    lines.append(WORKER_GUIDE)
     lines.append(
         'Reply with ONLY a JSON object: {"summary": "...", "files": [{"path": "relative/path.ext", "content": "full file text"}]}. Relative paths only; at most 20 files. Inside "content" escape double quotes as \\" and line breaks as \\n. Put the whole JSON object inside ONE ```json code fence (the chat page turns __name__ into bold text outside a code fence, which breaks Python code).'
     )
     return "\n".join(lines)
 
 
-def reviewer_prompt(number: int, title: str, body: str, diff: str, strict: bool = False) -> str:
-    lines = [REVIEWER, f"Pull request #{number}: {title}", f"Description: {body}", "Diff:", diff]
+def reviewer_prompt(
+    number: int, title: str, body: str, diff: str, strict: bool = False, task: str = "", objective: str = ""
+) -> str:
+    lines = [REVIEWER, f"Pull request #{number}: {title}", f"Description: {body}"]
+    if task:
+        lines.append(f"Task to check against: {task}")
+    if objective:
+        lines.append(f"Owner's overall goal: {objective}")
+    lines += [REVIEWER_GUIDE, "Diff:", diff]
     lines.append(
         'Reply with ONLY a JSON object: {"verdict": "approve" | "request_changes", "summary": "...", "comments": ["..."]}.'
     )
@@ -100,7 +140,7 @@ def aggregator_prompt(objective: str, results: list[str]) -> str:
             f"Objective: {objective}",
             "Results:",
             *[f"- {r}" for r in results],
-            "Write a short summary of what was done for the owner.",
+            "Write a clear, honest summary for the owner in the language of the objective: what was delivered, what was not, and what to do next.",
         ]
     )
 

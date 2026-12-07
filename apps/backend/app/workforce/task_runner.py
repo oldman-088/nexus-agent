@@ -454,7 +454,13 @@ class TaskRunner:
         verdict: Verdict | None = None
         for strict in (False, True):  # a reply that is not valid JSON is retried once with a strict-JSON prompt
             text = await call_role(
-                self.d, self.c, reviewer, P.reviewer_prompt(pr.number, pr.title, pr.body, diff, strict), task_id=task.id
+                self.d,
+                self.c,
+                reviewer,
+                P.reviewer_prompt(
+                    pr.number, pr.title, pr.body, diff, strict, task.description, await self._objective()
+                ),
+                task_id=task.id,
             )
             try:
                 verdict = parse_verdict(text)

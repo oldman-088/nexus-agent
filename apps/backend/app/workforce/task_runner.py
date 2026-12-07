@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.connections.base import ConnectionFailure
 from app.core.ids import new_id
 from app.db.models import Agent, Approval, Mission, PullRequest, Review, Task
+from app.services import policies
 from app.services.audit import audit
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
@@ -642,6 +643,44 @@ class TaskRunner:
             )
 
     # ------------------------------------------------------------------ merge (protected branch: always needs approval)
+    async def _approve_by_policy(
+        self, approval_id: str, worker: Member, task: Task, tool: str, category: str
+    ) -> Approval:
+        """Record an approval the policy gave, the way an owner's would be recorded (history and audit stay whole)."""
+        reason = f"Approved by policy ({category}: auto)."
+
+        async def decide(s: AsyncSession) -> None:
+            row = await s.get(Approval, approval_id)
+            assert row is not None
+            row.status, row.decided_at, row.reason = "approved", time.time(), reason
+            await audit(
+                s,
+                self.c.organization_id,
+                "approval.approved",
+                agent_id=worker.agent_id,
+                target_type="approval",
+                target_id=approval_id,
+                details={"tool": tool, "policy": category},
+            )
+
+        await mtx(
+            self.d,
+            self.c,
+            extra=decide,
+            events=[
+                (
+                    "approval.approved",
+                    {"approval_id": approval_id, "tool": tool, "reason": reason},
+                    worker.agent_id,
+                    task.id,
+                )
+            ],
+        )
+        async with self.d.db.session() as s:
+            row = await s.get(Approval, approval_id)
+            assert row is not None
+            return row
+
     async def _merge(self, pr: PullRequest, task: Task, worker: Member) -> None:
         # Do not ask the owner to approve a merge that cannot work: main may have moved since the branch was made.
         clash = await self.c.repo.conflicts(pr.branch)
@@ -651,6 +690,13 @@ class TaskRunner:
                 "MERGE_CONFLICT",
                 f"The change conflicts with main in: {', '.join(clash)}.",
                 feedback=f"main changed and conflicts in {', '.join(clash)}. Redo your change on it.",
+            )
+        async with self.d.db.session() as s:
+            policy = await policies.policy_of(s, self.c.organization_id, "merge_main")
+        if policy == policies.DISABLED:
+            await self._close_pr(pr, "merge_disabled")
+            raise AttemptFailed(
+                "MERGE_DISABLED", "Merging into main is turned off by the approval policy (merge_main).", retry=False
             )
         approval_id = new_id("apr")
         detail = {
@@ -698,7 +744,10 @@ class TaskRunner:
                 )
             ],
         )
-        decided = await self._wait_human(approval_id)
+        if policy == policies.AUTO:
+            decided = await self._approve_by_policy(approval_id, worker, task, "merge_pr", "merge_main")
+        else:
+            decided = await self._wait_human(approval_id)
         if decided.status != "approved":
             await self._close_pr(pr, "merge_rejected")
             raise AttemptFailed("MERGE_REJECTED", "The owner did not approve the merge.", retry=False)

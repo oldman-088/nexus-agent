@@ -20,6 +20,7 @@ from app.connections.base import ConnectionFailure
 from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
 from app.db.models import Agent, Approval, Mission, PullRequest, Run, Task, TaskDependency, Team, TeamMember
+from app.services import policies
 
 from . import formation as F
 from . import prompts as P
@@ -616,7 +617,9 @@ class WorkforceEngine:
                 None,
             )
         )
-        auto = m.auto_approve_plan
+        async with self.d.db.session() as s:
+            plan_policy = await policies.policy_of(s, ctx.organization_id, "plan")
+        auto = m.auto_approve_plan or plan_policy == policies.AUTO
         new_state = {k: v for k, v in (m.state or {}).items() if k != "replan"}
         if auto:
             events.append(

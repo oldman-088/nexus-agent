@@ -12,6 +12,7 @@ from app.events.store import append_event
 from app.runtimes.base import UnsupportedOperation
 from app.services import approvals as approvals_svc
 from app.services import chat as chat_svc
+from app.services import policies as policies_svc
 from app.services import runs as runs_svc
 from app.services.errors import AppError
 from app.services.missions import engaged as emergency_engaged
@@ -230,6 +231,26 @@ async def resume(run_id: str, body: ResumeBody, ctx: Ctx, session: Session, requ
         raise AppError("cannot_resume", exc.operation.removeprefix("resume: "), 409) from exc
     c.pool.enqueue(run.id, run.organization_id)
     return {"resuming": True}
+
+
+class PoliciesBody(BaseModel):
+    policies: dict[str, str]
+
+
+@router.get("/approval-policies")
+async def get_approval_policies(ctx: Ctx, session: Session) -> dict[str, Any]:
+    """Per category: auto (approved by policy), human (the owner decides, the default) or disabled (never runs)."""
+    require(ctx, "runs:read")
+    return {
+        "policies": await policies_svc.get_policies(session, ctx.organization_id),
+        "allowed": {k: list(v) for k, v in policies_svc.ALLOWED.items()},
+        "defaults": policies_svc.DEFAULT,
+    }
+
+
+@router.put("/approval-policies")
+async def put_approval_policies(body: PoliciesBody, ctx: Ctx, session: Session) -> dict[str, Any]:
+    return {"policies": await policies_svc.set_policies(session, ctx, body.policies)}
 
 
 @router.get("/approvals")

@@ -1,4 +1,6 @@
-"""Phase 1: dynamic team formation. MOCK tests only: a scripted demo model plays every agent; nothing talks to a real provider.
+"""Phase 1: dynamic team formation.
+
+MOCK tests only: a scripted demo model plays every agent; nothing talks to a real provider.
 
 The scripted manager answers the analysis prompt with whatever the test says; the code under test (matching registered
 roles/capabilities, building the temporary team, assigning, recruiting) is real.

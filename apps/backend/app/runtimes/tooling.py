@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.ids import new_id
 from app.db.models import Approval
 from app.sandbox.manager import RunRef, WorkspaceHandle
+from app.services import policies
 from app.services.audit import audit
 from app.tools.platform import PlatformContext
 from app.tools.registry import ToolError
@@ -55,13 +56,37 @@ async def run_tool_call(
         )
         return failed(exc.code, exc.message)
 
+    by_policy = False  # this approval is given by the organization's policy, not waited for
     if prepared.requires_approval:
+        async with deps.db.session() as s:
+            policy = await policies.policy_of(s, ctx.organization_id, policies.tool_category(prepared.tool.risk))
+        if policy == policies.DISABLED:
+            message = "This action is turned off by the approval policy."
+            await tx(
+                deps,
+                ctx,
+                events=[
+                    (
+                        "tool.execution.failed",
+                        {
+                            "call_id": call_id,
+                            "tool": name,
+                            "code": "disabled_by_policy",
+                            "message": message,
+                            "duration_ms": 0,
+                        },
+                    )
+                ],
+                extra=lambda s: _audit(s, ctx, "tool.denied", name, {"code": "disabled_by_policy"}),
+            )
+            return failed("disabled_by_policy", message)
         approval_id = (
             (ctx.state.get("pending") or {}).get("approval_id")
             if (ctx.state.get("pending") or {}).get("kind") == "approval"
             else None
         )
         if approval_id is None:
+            by_policy = policy == policies.AUTO
             approval_id = new_id("apr")
             ctx.state["pending"] = {
                 "kind": "approval",
@@ -80,6 +105,11 @@ async def run_tool_call(
                         agent_id=ctx.agent_id,
                         tool_name=name,
                         tool_input=prepared.input,
+                        status="approved" if by_policy else "pending",
+                        decided_at=time.time() if by_policy else None,
+                        reason=f"Approved by policy ({policies.tool_category(prepared.tool.risk)}: auto)."
+                        if by_policy
+                        else "",
                     )
                 )
                 await s.flush()
@@ -93,20 +123,26 @@ async def run_tool_call(
                     details={"tool": name},
                 )
 
-            await tx(
-                deps,
-                ctx,
-                status="waiting_approval",
-                events=[
+            events = [
+                (
+                    "approval.requested",
+                    {"approval_id": approval_id, "call_id": call_id, "tool": name, "input": prepared.input},
+                )
+            ]
+            if by_policy:
+                events.append(
                     (
-                        "approval.requested",
-                        {"approval_id": approval_id, "call_id": call_id, "tool": name, "input": prepared.input},
+                        "approval.approved",
+                        {
+                            "approval_id": approval_id,
+                            "tool": name,
+                            "reason": f"Approved by policy ({policies.tool_category(prepared.tool.risk)}: auto).",
+                        },
                     )
-                ],
-                extra=create,
-            )
+                )
+            await tx(deps, ctx, status=None if by_policy else "waiting_approval", events=events, extra=create)
         waited_from = time.monotonic()
-        decided = await deps.approvals.wait(approval_id)
+        decided = await deps.approvals.wait(approval_id)  # already approved when the policy gave it: returns at once
         ctx.excluded_s += time.monotonic() - waited_from  # waiting for a person does not use up the run's time
         ctx.state["pending"] = None
         await tx(deps, ctx, status="running")

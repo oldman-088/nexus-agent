@@ -29,6 +29,7 @@ from app.software_team.gitrepo import GitError, Repo
 from app.workforce.context import DEFAULT_LIMITS
 from app.workforce.engine import WorkforceEngine
 
+from . import policies
 from .audit import audit
 from .errors import AppError, NotFound
 from .teams import check_ready, clean_limits, get_team
@@ -135,6 +136,8 @@ async def create_mission(
     require(ctx, "missions:write")
     if await engaged(session, ctx.organization_id):
         raise AppError("emergency_stop_engaged", "The emergency stop is engaged. Clear it first.", 423)
+    if await policies.policy_of(session, ctx.organization_id, "plan") == policies.DISABLED:
+        raise AppError("operation_disabled", "Starting missions is turned off by the approval policy (plan).", 403)
     team = await get_team(session, ctx, body.team_id)
     members = list(
         (

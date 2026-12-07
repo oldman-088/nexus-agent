@@ -499,7 +499,44 @@
     "apiTitle": "API connections",
     "apiHelp": "Off by default. Prompts sent through an API connection leave this computer.",
     "apiToggle": "Allow OpenAI-compatible API connections",
-    "needAdmin": "Only an admin or the owner can change this."
+    "needAdmin": "Only an admin or the owner can change this.",
+    "policies": {
+      "title": "Approval policies",
+      "help": "Who decides before something sensitive happens. Human approval is the default for everything.",
+      "category": {
+        "merge_main": "Merging into the main branch",
+        "plan": "Mission plans",
+        "tools_low_risk": "Low-risk tools",
+        "tools_high_risk": "Medium and high-risk tools"
+      },
+      "value": {
+        "auto": "Automatic",
+        "human": "Human approval",
+        "disabled": "Disabled"
+      },
+      "hint": {
+        "merge_main": {
+          "auto": "Merged automatically once tests and review pass.",
+          "human": "Waits for you to approve every merge.",
+          "disabled": "Nothing is merged; missions that reach a merge stop."
+        },
+        "plan": {
+          "auto": "Plans start without asking you.",
+          "human": "You approve each plan before work starts.",
+          "disabled": "Missions cannot be started."
+        },
+        "tools_low_risk": {
+          "auto": "Approved by policy (still recorded).",
+          "human": "Waits for you.",
+          "disabled": "These tools never run."
+        },
+        "tools_high_risk": {
+          "human": "Waits for you. Never automatic.",
+          "disabled": "These tools never run."
+        }
+      },
+      "autoWarning": "Pull requests will be merged into main without a person looking. Keep this off unless you trust the tests and the reviewer."
+    }
   },
   "runStatus": {
     "queued": "Queued",

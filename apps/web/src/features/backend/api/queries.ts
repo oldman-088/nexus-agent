@@ -153,6 +153,17 @@ export function useSetApiEnabled() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.connections }),
   });
 }
+export const PoliciesSchema = z.object({ policies: z.record(z.string(), z.string()), allowed: z.record(z.string(), z.array(z.string())), defaults: z.record(z.string(), z.string()) });
+export function useApprovalPolicies() {
+  return useQuery({ queryKey: ["approval-policies"] as const, queryFn: () => api("/approval-policies", PoliciesSchema), enabled: useSignedIn() });
+}
+export function useSetApprovalPolicy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { category: string; value: string }) => api("/approval-policies", z.object({ policies: z.record(z.string(), z.string()) }), { method: "PUT", body: { policies: { [v.category]: v.value } } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["approval-policies"] }),
+  });
+}
 export function usePullModel() {
   return useMutation({ mutationFn: (v: { name: string; base_url: string }) => api("/connections/local/pull", z.object({ status: z.string() }), { method: "POST", body: v }) });
 }

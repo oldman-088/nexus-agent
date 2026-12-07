@@ -12,6 +12,7 @@ import { useSession } from "@/features/backend/store/session";
 import { isLoopbackUrl, useBridgeAuth } from "@/features/bridge/store/bridgeAuth";
 import { LANGUAGES } from "@/i18n";
 import { formatDuration } from "@/lib/format";
+import { ApprovalPolicies } from "./ApprovalPolicies";
 import { type Language, type Theme, usePreferences } from "@/stores/preferences";
 
 export function SettingsPage() {
@@ -84,6 +85,7 @@ export function SettingsPage() {
           {!canSettings ? <p className="mt-2 text-xs text-nx-muted">{t("settings.needAdmin")}</p> : null}
         </CardBody>
       </Card>
+      <ApprovalPolicies />
       <Card aria-labelledby="bridge-title">
         <CardHeader id="bridge-title" title={t("settings.bridge")} description={t("settings.bridgeHelp")} />
         <CardBody className="flex flex-col gap-4">

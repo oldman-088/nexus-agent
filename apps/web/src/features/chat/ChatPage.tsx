@@ -2,18 +2,19 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/ui/States";
 import { toast } from "@/components/ui/Toast";
 import { ApiError } from "../backend/api/client";
 import { exportConversation, useAgents, useConversation, useCreateConversation, useRunAction, useSendMessage } from "../backend/api/queries";
-import { useCreateMission, useTeams } from "../backend/api/teamQueries";
+import { useConversationMissions, useCreateMission, useTeams } from "../backend/api/teamQueries";
 import { useSession } from "../backend/store/session";
 import { readiness } from "../teams/readiness";
 import { useSocketStatus } from "../events/useEventSocket";
 import { Composer } from "./components/Composer";
 import { ConversationList } from "./components/ConversationList";
+import { MissionBlock } from "./components/MissionBlock";
 import { RunBlock } from "./components/RunBlock";
 import { useLiveStreams } from "./store/streams";
 
@@ -44,7 +45,7 @@ export function ChatPage() {
   const agent = agents.data?.find((a) => a.id === (conv.data?.conversation.agent_id ?? agentId));
   const teams = useTeams();
   const createMission = useCreateMission();
-  const navigate = useNavigate();
+  const missions = useConversationMissions(convId);
   const managedTeam = agent ? teams.data?.find((x) => readiness(x.members).ok && x.members.some((m) => m.role === "manager" && m.agent_id === agent.id)) : undefined;
   const scroller = useRef<HTMLDivElement>(null);
   const liveLen = useLiveStreams((s) => Object.values(s.messages).reduce((n, m) => n + m.text.length, 0));
@@ -84,15 +85,27 @@ export function ChatPage() {
   const onDelegate = async (text: string): Promise<void> => {
     if (!managedTeam) return;
     try {
+      // The mission belongs to this conversation: its progress and final report appear right here.
+      let id = convId;
+      if (!id) {
+        if (!agentId) return;
+        id = (await create.mutateAsync(agentId)).id;
+        open(id, agentId);
+      }
       const title = text.replace(/\s+/g, " ").slice(0, 80);
-      const m = await createMission.mutateAsync({ team_id: managedTeam.id, title, objective: text, auto_approve_plan: false, formation: "auto" });
-      void navigate(`/missions/${m.id}`);
+      await createMission.mutateAsync({ team_id: managedTeam.id, title, objective: text, auto_approve_plan: false, formation: "auto", conversation_id: id });
+      void qc.invalidateQueries({ queryKey: ["conversation", id] });
     } catch (e) {
       toast("danger", e instanceof ApiError ? t(`missions.errors.${e.code}`, { defaultValue: e.message }) : t("errors.generic"));
     }
   };
 
   const runs = conv.data?.runs ?? [];
+  // Chat turns and missions in the order they happened.
+  const thread = [
+    ...runs.map((run) => ({ kind: "run" as const, at: run.created_at, run })),
+    ...(missions.data ?? []).map((mission) => ({ kind: "mission" as const, at: mission.created_at, mission })),
+  ].sort((a, b) => a.at - b.at);
   const msgs = conv.data?.messages ?? [];
 
   return (
@@ -121,14 +134,18 @@ export function ChatPage() {
             <ErrorState message={t("chat.loadError")} onRetry={() => void conv.refetch()} />
           ) : (
             <div className="flex flex-col gap-6">
-              {runs.map((run) => (
-                <RunBlock
-                  key={run.id}
-                  run={run}
-                  user={msgs.find((m) => m.run_id === run.id && m.role === "user")}
-                  answer={msgs.find((m) => m.run_id === run.id && m.role === "assistant")}
-                />
-              ))}
+              {thread.map((item) =>
+                item.kind === "run" ? (
+                  <RunBlock
+                    key={item.run.id}
+                    run={item.run}
+                    user={msgs.find((m) => m.run_id === item.run.id && m.role === "user")}
+                    answer={msgs.find((m) => m.run_id === item.run.id && m.role === "assistant")}
+                  />
+                ) : (
+                  <MissionBlock key={item.mission.id} missionId={item.mission.id} />
+                ),
+              )}
             </div>
           )}
         </div>

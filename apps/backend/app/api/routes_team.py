@@ -73,8 +73,8 @@ async def delete_team(team_id: str, ctx: Ctx, session: Session) -> None:
 
 # ------------------------------------------------------------------------------------------ missions
 @router.get("/missions")
-async def list_missions(ctx: Ctx, session: Session) -> dict[str, Any]:
-    return {"missions": [svc.mission_view(m) for m in await svc.list_missions(session, ctx)]}
+async def list_missions(ctx: Ctx, session: Session, conversation_id: str | None = None) -> dict[str, Any]:
+    return {"missions": [svc.mission_view(m) for m in await svc.list_missions(session, ctx, conversation_id)]}
 
 
 @router.post("/missions", status_code=201)

@@ -32,6 +32,14 @@ export function useTeams() {
 export function useMissions() {
   return useQuery({ queryKey: tkeys.missions, queryFn: async () => (await api("/missions", z.object({ missions: z.array(MissionSchema) }))).missions, enabled: useSignedIn() });
 }
+/** The missions started from one manager chat. Live: every mission event refreshes the ["missions"] queries. */
+export function useConversationMissions(conversationId: string | null) {
+  return useQuery({
+    queryKey: ["missions", "conversation", conversationId] as const,
+    queryFn: async () => (await api(`/missions?conversation_id=${conversationId}`, z.object({ missions: z.array(MissionSchema) }))).missions,
+    enabled: useSignedIn() && Boolean(conversationId),
+  });
+}
 export function useMission(id: string | null | undefined) {
   return useQuery({ queryKey: tkeys.mission(id ?? ""), queryFn: () => api(`/missions/${id}`, MissionDetailSchema), enabled: useSignedIn() && Boolean(id) });
 }
@@ -84,7 +92,7 @@ export function useDeleteTeam() {
 export function useCreateMission() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { team_id: string; title: string; objective: string; auto_approve_plan: boolean; formation?: "fixed" | "auto"; limits?: Record<string, number> }) => api("/missions", MissionSchema, { method: "POST", body }),
+    mutationFn: (body: { team_id: string; title: string; objective: string; auto_approve_plan: boolean; formation?: "fixed" | "auto"; conversation_id?: string; limits?: Record<string, number> }) => api("/missions", MissionSchema, { method: "POST", body }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: tkeys.missions }),
   });
 }

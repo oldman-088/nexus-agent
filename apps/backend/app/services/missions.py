@@ -29,7 +29,7 @@ from app.software_team.gitrepo import GitError, Repo
 from app.workforce.context import DEFAULT_LIMITS
 from app.workforce.engine import WorkforceEngine
 
-from . import policies
+from . import mission_chat, policies
 from .audit import audit
 from .errors import AppError, NotFound
 from .teams import check_ready, clean_limits, get_team
@@ -47,6 +47,8 @@ class MissionBody(BaseModel):
     # fixed: the whole chosen team works.
     # auto: the manager forms a temporary team of just the workers the mission needs.
     formation: Literal["fixed", "auto"] = "fixed"
+    # Started from the manager chat: the request and the final report are saved in that conversation.
+    conversation_id: str | None = None
 
 
 async def engaged(session: AsyncSession, org_id: str) -> bool:
@@ -74,6 +76,7 @@ def mission_view(m: Mission) -> dict[str, Any]:
         "plan_revision": m.plan_revision,
         "clarification": m.clarification,
         "run_id": m.run_id,
+        "conversation_id": m.conversation_id,
         "summary": m.summary,
         "error": m.error,
         "repo_path": m.repo_path,
@@ -151,6 +154,9 @@ async def create_mission(
     if body.formation == "auto":
         # The manager picks the workers itself: a disabled worker is just not available, it does not block the mission.
         members = [m for m in members if m.role in ("manager", "reviewer") or agents[m.agent_id].enabled]
+    if body.conversation_id:
+        conv = await mission_chat.check_conversation(session, ctx, body.conversation_id)
+        mission_chat.check_link(conv, {m.agent_id for m in members})
     check_ready(members, agents)
     manager = next(m for m in members if m.role == "manager")
     version = (
@@ -198,11 +204,14 @@ async def create_mission(
         auto_approve_plan=body.auto_approve_plan,
         limits=limits,
         run_id=run.id,
+        conversation_id=body.conversation_id,
         created_by=ctx.user_id,
         state={"formation": "auto"} if body.formation == "auto" else {},
     )
     session.add(mission)
     await session.flush()
+    if body.conversation_id:
+        await mission_chat.save_request(session, ctx.organization_id, mission)
     await append_event(
         session,
         organization_id=ctx.organization_id,
@@ -470,14 +479,12 @@ async def stop_agent(
 
 
 # ------------------------------------------------------------------------------------------ queries
-async def list_missions(session: AsyncSession, ctx: AuthContext) -> list[Mission]:
+async def list_missions(session: AsyncSession, ctx: AuthContext, conversation_id: str | None = None) -> list[Mission]:
     require(ctx, "missions:read")
-    rows = await session.execute(
-        select(Mission)
-        .where(Mission.organization_id == ctx.organization_id)
-        .order_by(Mission.created_at.desc())
-        .limit(100)
-    )
+    query = select(Mission).where(Mission.organization_id == ctx.organization_id)
+    if conversation_id:
+        query = query.where(Mission.conversation_id == conversation_id)
+    rows = await session.execute(query.order_by(Mission.created_at.desc()).limit(100))
     return list(rows.scalars())
 
 

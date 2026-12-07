@@ -20,7 +20,7 @@ from app.connections.base import ConnectionFailure
 from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
 from app.db.models import Agent, Approval, Mission, PullRequest, Run, Task, TaskDependency, Team, TeamMember
-from app.services import policies
+from app.services import mission_chat, policies
 
 from . import formation as F
 from . import prompts as P
@@ -274,6 +274,7 @@ class WorkforceEngine:
             finished=True,
             events=[("run.failed", {"code": code, "message": message}, None, None)],
         )
+        await mission_chat.post_report(self.d.db, ctx.mission_id)
 
     async def _finish_cancel(self, ctx: MissionCtx) -> None:
         async def upd(s: AsyncSession) -> None:
@@ -307,6 +308,7 @@ class WorkforceEngine:
             extra=upd,
             events=[("run.cancelled", {"reason": "cancelled by the owner"}, None, None)],
         )
+        await mission_chat.post_report(self.d.db, ctx.mission_id)
 
     # ------------------------------------------------------------------ planning
     async def _plan(self, ctx: MissionCtx, m: Mission) -> None:
@@ -892,6 +894,7 @@ class WorkforceEngine:
             finished=True,
             events=[("run.completed", {"output_chars": len(summary), "steps": len(results)}, None, None)],
         )
+        await mission_chat.post_report(self.d.db, ctx.mission_id)
 
     # ------------------------------------------------------------------ restart recovery
     async def recover(self, *, auto_resume: bool = True) -> int:

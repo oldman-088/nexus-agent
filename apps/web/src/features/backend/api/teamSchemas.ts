@@ -39,6 +39,7 @@ export const MissionSchema = z.object({
   auto_approve_plan: z.boolean(),
   limits: z.record(z.string(), z.number()),
   plan_warnings: z.array(z.string()),
+  conversation_id: z.string().nullable().optional(),
   formation: z.enum(["fixed", "auto"]).optional(),
   formed: z.record(z.string(), z.unknown()).nullable().optional(),
   plan_revision: z.number(),

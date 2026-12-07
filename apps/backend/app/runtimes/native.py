@@ -24,6 +24,7 @@ from app.db.models import Agent, AgentVersion, Conversation, Message, Run
 from app.events.store import publish_ephemeral
 from app.memory.embeddings import normalise
 from app.runtimes.adapters import autogen
+from app.services import mission_chat
 
 from .base import RunHandle, RunSpec, RunState, RuntimeCapabilities, UnsupportedOperation
 from .context import DEFAULT_STATE, RunCtx, RunEnded, RuntimeDeps, tx
@@ -398,6 +399,10 @@ class NativeReActRuntime:
                 )
             ).scalars()
             msgs = [ChatMessage(role="user" if m.role == "user" else "assistant", content=m.content) for m in rows]
+        async with self.deps.db.session() as s:
+            note = await mission_chat.active_note(s, ctx.conversation_id)
+        if note and msgs and msgs[-1].role == "user":  # the owner may talk to the manager while a mission runs
+            msgs[-1] = ChatMessage(role="user", content=msgs[-1].content + "\n\n" + note)
         msgs = await self._summarized(ctx, conn, msgs)
         return fit(msgs, int(max_chars * 0.7))
 

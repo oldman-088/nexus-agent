@@ -665,6 +665,15 @@
     "export": "Export",
     "liveOffline": "Live updates are reconnecting…",
     "working": "The agent is working…",
+    "mission": {
+      "open": "Open mission",
+      "team": "Team formed for this mission",
+      "missing": "No registered worker for: {{roles}}",
+      "fallback": "The whole team is working because the analysis failed: {{reason}}",
+      "attempt": "attempt {{n}}",
+      "mergeApproval": "Merge approval needed: {{title}}",
+      "final": "Final report"
+    },
     "delegate": "Hand to the team",
     "workingStep": "The agent is working… step {{step}}",
     "waitingApproval": "Waiting for your approval below.",

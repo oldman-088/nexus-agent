@@ -372,6 +372,8 @@ class Mission(Base):
     clarification: Mapped[str | None] = mapped_column(Text, nullable=True)
     clarifications: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
     run_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    # The manager chat this mission was started from. Its progress and final report are shown in that conversation.
+    conversation_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     repo_path: Mapped[str] = mapped_column(String(400), default="")
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)

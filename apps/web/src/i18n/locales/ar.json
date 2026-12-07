@@ -105,7 +105,12 @@
     "agentStopped": "أُوقف. قُطعت {{count}} عملية.",
     "reassign": "أعد إسناد مهمة",
     "openWorkspace": "افتح مساحة العمل",
-    "openLiveBrowser": "افتح المتصفح المباشر"
+    "openLiveBrowser": "افتح المتصفح المباشر",
+    "timeline": {
+      "title": "الجدول الزمني للمهام",
+      "totals": "{{done}} من {{total}} منجزة · {{running}} تعمل · {{failed}} فاشلة",
+      "waitsFor": "بانتظار {{n}} مهمة"
+    }
   },
   "palette": {
     "open": "الأوامر",

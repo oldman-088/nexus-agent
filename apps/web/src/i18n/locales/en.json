@@ -105,7 +105,12 @@
     "agentStopped": "Stopped. {{count}} job(s) were interrupted.",
     "reassign": "Reassign a task",
     "openWorkspace": "Open the workspace",
-    "openLiveBrowser": "Open the live browser"
+    "openLiveBrowser": "Open the live browser",
+    "timeline": {
+      "title": "Task timeline",
+      "totals": "{{done}} of {{total}} done · {{running}} running · {{failed}} failed",
+      "waitsFor": "waits for {{n}} task(s)"
+    }
   },
   "palette": {
     "open": "Commands",

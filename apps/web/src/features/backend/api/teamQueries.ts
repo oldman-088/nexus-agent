@@ -26,8 +26,9 @@ export const tkeys = {
 
 const useSignedIn = () => useSession((s) => s.phase === "signed_in");
 
-export function useTeams() {
-  return useQuery({ queryKey: tkeys.teams, queryFn: async () => (await api("/teams", z.object({ teams: z.array(TeamSchema) }))).teams, enabled: useSignedIn() });
+/** `includeTemporary` also returns the teams formed for single missions (the live monitor needs them). */
+export function useTeams(includeTemporary = false) {
+  return useQuery({ queryKey: includeTemporary ? [...tkeys.teams, "all"] : tkeys.teams, queryFn: async () => (await api(includeTemporary ? "/teams?include_temporary=true" : "/teams", z.object({ teams: z.array(TeamSchema) }))).teams, enabled: useSignedIn() });
 }
 export function useMissions() {
   return useQuery({ queryKey: tkeys.missions, queryFn: async () => (await api("/missions", z.object({ missions: z.array(MissionSchema) }))).missions, enabled: useSignedIn() });

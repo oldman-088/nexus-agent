@@ -105,7 +105,12 @@
     "agentStopped": "متوقف شد. {{count}} کار قطع شد.",
     "reassign": "واگذاری دوباره یک کار",
     "openWorkspace": "باز کردن فضای کار",
-    "openLiveBrowser": "باز کردن مرورگر زنده"
+    "openLiveBrowser": "باز کردن مرورگر زنده",
+    "timeline": {
+      "title": "زمان‌بندی وظایف",
+      "totals": "{{done}} از {{total}} انجام شد · {{running}} در حال اجرا · {{failed}} ناموفق",
+      "waitsFor": "منتظر {{n}} وظیفه"
+    }
   },
   "palette": {
     "open": "فرمان‌ها",

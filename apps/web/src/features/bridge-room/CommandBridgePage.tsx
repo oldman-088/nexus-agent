@@ -14,6 +14,7 @@ import { FocusDialog } from "./FocusDialog";
 import { AgentWindows } from "./AgentWindows";
 import { Hud } from "./Hud";
 import { StationCard } from "./StationCard";
+import { TaskTimeline } from "./TaskTimeline";
 import { PHASES, derivePhase, deriveStations, liveTextByAgent, missionStart } from "./stations";
 import { ACTIVE_MISSION } from "../missions/statusTone";
 
@@ -26,7 +27,7 @@ export function CommandBridgePage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const missions = useMissions();
-  const teams = useTeams();
+  const teams = useTeams(true);
   const agents = useAgents();
   const conns = useConnections();
   const list = missions.data ?? [];
@@ -51,7 +52,9 @@ export function CommandBridgePage() {
     return () => document.removeEventListener("visibilitychange", on);
   }, []);
 
-  const members = useMemo(() => teams.data?.find((x) => x.id === mission?.team_id)?.members ?? [], [teams.data, mission?.team_id]);
+  // A mission with an automatically formed team is monitored through that team, not the whole home team.
+  const formedTeamId = typeof mission?.formed?.team_id === "string" ? mission.formed.team_id : null;
+  const members = useMemo(() => teams.data?.find((x) => x.id === (formedTeamId ?? mission?.team_id))?.members ?? [], [teams.data, formedTeamId, mission?.team_id]);
   const pending = useMemo(() => approvals.filter((a) => a.run_id === mission?.run_id), [approvals, mission?.run_id]);
   const tasks = detail.data?.tasks ?? NO_TASKS;
   const prs = detail.data?.pull_requests ?? NO_PRS;
@@ -145,6 +148,7 @@ export function CommandBridgePage() {
             </div>
           </div>
           )}
+          <TaskTimeline tasks={tasks} members={members} />
           <CommanderConsole mission={mission} pending={pending} />
         </div>
       )}

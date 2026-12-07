@@ -27,7 +27,16 @@
     "mcp": "خوادم MCP",
     "schedules": "الجداول",
     "observability": "المراقبة",
-    "audit": "سجل التدقيق"
+    "audit": "سجل التدقيق",
+    "group": {
+      "command": "مركز القيادة",
+      "organization": "المنظمة",
+      "work": "إدارة العمل",
+      "monitoring": "المراقبة",
+      "connections": "اتصالات الذكاء الاصطناعي",
+      "knowledge": "المعرفة",
+      "system": "النظام"
+    }
   },
   "common": {
     "back": "رجوع",

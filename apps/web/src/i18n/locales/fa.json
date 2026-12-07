@@ -27,7 +27,16 @@
     "mcp": "سرورهای MCP",
     "schedules": "زمان‌بندی‌ها",
     "observability": "پایش",
-    "audit": "گزارش ممیزی"
+    "audit": "گزارش ممیزی",
+    "group": {
+      "command": "مرکز فرماندهی",
+      "organization": "سازمان",
+      "work": "مدیریت کار",
+      "monitoring": "پایش",
+      "connections": "اتصال‌های هوش مصنوعی",
+      "knowledge": "دانش",
+      "system": "سیستم"
+    }
   },
   "common": {
     "back": "بازگشت",

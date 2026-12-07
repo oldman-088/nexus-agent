@@ -1,6 +1,6 @@
-import { Activity, BarChart3, BookOpen, Bot, Brain, CalendarClock, Plug, ScrollText, Cable, CheckCheck, Command, GitPullRequest, LayoutDashboard, Languages, LogOut, MessageSquare, Moon, Network, Rocket, Settings, Sun, SquareTerminal, Users, Waypoints, Workflow } from "lucide-react";
-import { useEffect } from "react";
-import { NavLink, Outlet } from "react-router";
+import { ChevronDown, Command, Languages, LogOut, Moon, Sun } from "lucide-react";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/Button";
 import { Toaster } from "@/components/ui/Toast";
@@ -17,29 +17,17 @@ import { EmergencyBanner, EmergencyStop } from "@/features/safety/EmergencyStop"
 import { NotificationBell } from "@/features/notifications/NotificationBell";
 import { autoLoadBridgeToken } from "@/features/bridge/store/bridgeAuth";
 import { BridgeStatusChip } from "./BridgeStatusChip";
+import { NAV_GROUPS, groupOf } from "./navGroups";
 
-const NAV = [
-  { to: "/", key: "nav.dashboard", icon: LayoutDashboard, end: true },
-  { to: "/agents", key: "nav.agents", icon: Bot },
-  { to: "/teams", key: "nav.teams", icon: Users },
-  { to: "/missions", key: "nav.missions", icon: Rocket },
-  { to: "/bridge", key: "nav.bridge", icon: Workflow },
-  { to: "/pull-requests", key: "nav.prs", icon: GitPullRequest },
-  { to: "/workflows", key: "nav.workflows", icon: Waypoints },
-  { to: "/workspaces", key: "nav.workspaces", icon: SquareTerminal },
-  { to: "/chat", key: "nav.chat", icon: MessageSquare },
-  { to: "/runs", key: "nav.runs", icon: Activity },
-  { to: "/approvals", key: "nav.approvals", icon: CheckCheck, badge: true },
-  { to: "/knowledge", key: "nav.knowledge", icon: BookOpen },
-  { to: "/memory", key: "nav.memory", icon: Brain },
-  { to: "/mcp", key: "nav.mcp", icon: Plug },
-  { to: "/schedules", key: "nav.schedules", icon: CalendarClock },
-  { to: "/observability", key: "nav.observability", icon: BarChart3 },
-  { to: "/audit", key: "nav.audit", icon: ScrollText },
-  { to: "/connections", key: "nav.connections", icon: Cable },
-  { to: "/org-map", key: "nav.orgmap", icon: Network },
-  { to: "/settings", key: "nav.settings", icon: Settings },
-] as const;
+const COLLAPSED_KEY = "nx.nav.collapsed";
+function loadCollapsed(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 export function Layout() {
   const { t } = useTranslation();
@@ -47,6 +35,19 @@ export function Layout() {
   const openPalette = usePalette((s) => s.setOpen);
   const pending = useApprovals("pending").data?.length ?? 0;
   const me = useSession((s) => s.me);
+  const { pathname } = useLocation();
+  const [collapsed, setCollapsed] = useState<string[]>(loadCollapsed);
+  const activeGroup = groupOf(pathname);
+  const toggleGroup = (id: string): void =>
+    setCollapsed((c) => {
+      const next = c.includes(id) ? c.filter((x) => x !== id) : [...c, id];
+      try {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+      } catch {
+        /* storage is optional */
+      }
+      return next;
+    });
   useEffect(() => {
     void autoLoadBridgeToken();
   }, []);
@@ -62,26 +63,46 @@ export function Layout() {
           </span>
           <span className="font-semibold">{t("app.name")}</span>
         </div>
-        <nav aria-label={t("nav.main")} className="flex gap-1 md:flex-col">
-          {NAV.map((item) => {
-            const { to, key, icon: Icon } = item;
+        <nav aria-label={t("nav.main")} className="flex flex-col gap-2">
+          {NAV_GROUPS.map((group) => {
+            const open = group.id === activeGroup || !collapsed.includes(group.id);
             return (
-            <NavLink
-              key={to}
-              to={to}
-              end={"end" in item}
-              className={({ isActive }) =>
-                cn("flex items-center gap-2 rounded-nx-md px-3 py-2 text-sm", isActive ? "bg-nx-surface-3 font-medium" : "text-nx-muted hover:bg-nx-surface-2")
-              }
-            >
-              <Icon className="size-4" aria-hidden="true" />
-              <span className="flex-1">{t(key)}</span>
-              {"badge" in item && pending > 0 ? (
-                <span className="grid min-w-5 place-items-center rounded-full bg-nx-warning-bg px-1.5 text-xs font-semibold text-nx-warning" data-testid="approvals-badge" aria-label={t("nav.pendingApprovals", { count: pending })}>
-                  {pending}
-                </span>
-              ) : null}
-            </NavLink>
+              <section key={group.id} data-testid={`nav-group-${group.id}`}>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.id)}
+                  aria-expanded={open}
+                  aria-controls={`nav-${group.id}`}
+                  className="flex w-full items-center gap-1 rounded-nx-sm px-3 py-1 text-xs font-semibold uppercase tracking-wide text-nx-muted hover:text-nx-text"
+                >
+                  <span className="flex-1 text-start">{t(group.key)}</span>
+                  <ChevronDown className={cn("size-3 transition-transform", open ? "" : "-rotate-90 rtl:rotate-90")} aria-hidden="true" />
+                </button>
+                <ul id={`nav-${group.id}`} hidden={!open} className="flex flex-col gap-1">
+                  {group.items.map((item) => {
+                    const { to, key, icon: Icon } = item;
+                    return (
+                      <li key={to}>
+                        <NavLink
+                          to={to}
+                          end={item.end === true}
+                          className={({ isActive }) =>
+                            cn("flex items-center gap-2 rounded-nx-md px-3 py-2 text-sm", isActive ? "bg-nx-surface-3 font-medium" : "text-nx-muted hover:bg-nx-surface-2")
+                          }
+                        >
+                          <Icon className="size-4" aria-hidden="true" />
+                          <span className="flex-1">{t(key)}</span>
+                          {item.badge && pending > 0 ? (
+                            <span className="grid min-w-5 place-items-center rounded-full bg-nx-warning-bg px-1.5 text-xs font-semibold text-nx-warning" data-testid="approvals-badge" aria-label={t("nav.pendingApprovals", { count: pending })}>
+                              {pending}
+                            </span>
+                          ) : null}
+                        </NavLink>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             );
           })}
         </nav>

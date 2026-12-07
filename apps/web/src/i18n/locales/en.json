@@ -27,7 +27,16 @@
     "mcp": "MCP servers",
     "schedules": "Schedules",
     "observability": "Observability",
-    "audit": "Audit log"
+    "audit": "Audit log",
+    "group": {
+      "command": "Command Center",
+      "organization": "Organization",
+      "work": "Work management",
+      "monitoring": "Monitoring",
+      "connections": "AI connections",
+      "knowledge": "Knowledge",
+      "system": "System"
+    }
   },
   "common": {
     "back": "Back",

@@ -41,6 +41,7 @@ class MessageBody(BaseModel):
     topic: str | None = None
     mission_id: str | None = None
     correlation_id: str | None = Field(default=None, max_length=60)
+    dedup_key: str | None = Field(default=None, max_length=120)
 
 
 # ------------------------------------------------------------------------------------------ teams
@@ -163,8 +164,22 @@ async def send_message(body: MessageBody, ctx: Ctx, session: Session) -> dict[st
         topic=body.topic,
         mission_id=body.mission_id,
         correlation_id=body.correlation_id,
+        dedup_key=body.dedup_key,
     )
     return bus_svc.view(msg)
+
+
+@router.get("/messages/inbox")
+async def message_inbox(
+    ctx: Ctx, session: Session, agent_id: str, mission_id: str | None = None, limit: int = 50
+) -> dict[str, Any]:
+    rows = await bus_svc.inbox(session, ctx, agent_id=agent_id, mission_id=mission_id, limit=limit)
+    return {"messages": [bus_svc.view(m) for m in rows]}
+
+
+@router.post("/messages/{message_id}/ack")
+async def message_ack(message_id: str, ctx: Ctx, session: Session) -> dict[str, Any]:
+    return bus_svc.view(await bus_svc.ack(session, ctx, message_id))
 
 
 @router.get("/messages")

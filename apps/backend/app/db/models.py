@@ -455,7 +455,10 @@ class AgentMessage(Base):
     """Message bus: direct, topic and broadcast messages between agents (and owner directives)."""
 
     __tablename__ = "agent_messages"
-    __table_args__ = (Index("ix_agent_messages_org_created", "organization_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_agent_messages_org_created", "organization_id", "created_at"),
+        Index("uq_agent_messages_dedup", "organization_id", "dedup_key", unique=True),
+    )
     id: Mapped[str] = _id()
     organization_id: Mapped[str] = _org()
     kind: Mapped[str] = mapped_column(String(10))  # direct | topic | broadcast
@@ -467,6 +470,12 @@ class AgentMessage(Base):
     correlation_id: Mapped[str] = mapped_column(String(60))
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[float] = _created()
+    # delivery tracking: sent -> delivered (the recipient took it) -> acked (the recipient confirmed it)
+    status: Mapped[str] = mapped_column(String(12), default="sent", server_default="sent")
+    delivered_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    acked_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # a sender that retries with the same key never creates a second message
+    dedup_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
 
 class Workflow(Base):

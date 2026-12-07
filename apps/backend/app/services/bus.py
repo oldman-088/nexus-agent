@@ -8,6 +8,7 @@ Everything is scoped to the organization.
 from __future__ import annotations
 
 import re
+import time
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -36,6 +37,9 @@ def view(m: AgentMessage) -> dict[str, Any]:
         "correlation_id": m.correlation_id,
         "content": m.content,
         "created_at": m.created_at,
+        "status": m.status,
+        "delivered_at": m.delivered_at,
+        "acked_at": m.acked_at,
     }
 
 
@@ -75,6 +79,7 @@ async def send(
     topic: str | None = None,
     mission_id: str | None = None,
     correlation_id: str | None = None,
+    dedup_key: str | None = None,
 ) -> AgentMessage:
     """Send as an agent (``sender_agent_id``) or as the signed-in owner side (``ctx``, needs `missions:write`)."""
     if kind not in ("direct", "topic", "broadcast"):
@@ -125,8 +130,17 @@ async def send(
             raise AppError("broadcast_scope", "A broadcast needs a mission.", 422)
         recipient_agent_id, topic = None, None
 
+    if dedup_key:  # a retry of the same send returns the first message instead of creating a second one
+        first = (
+            await session.execute(
+                select(AgentMessage).where(AgentMessage.organization_id == org, AgentMessage.dedup_key == dedup_key)
+            )
+        ).scalar_one_or_none()
+        if first is not None:
+            return first
     msg = AgentMessage(
         id=new_id("amsg"),
+        dedup_key=dedup_key,
         organization_id=org,
         kind=kind,
         sender_agent_id=sender_agent_id,
@@ -191,3 +205,53 @@ async def list_messages(
         stmt = stmt.where(AgentMessage.topic == topic)
     rows = await session.execute(stmt.order_by(AgentMessage.created_at).limit(max(1, min(limit, 500))))
     return list(rows.scalars())
+
+
+async def inbox(
+    session: AsyncSession, ctx: AuthContext, *, agent_id: str, mission_id: str | None = None, limit: int = 50
+) -> list[AgentMessage]:
+    """An agent's unacknowledged direct messages, oldest first. Reading them marks them delivered (never twice)."""
+    require(ctx, "missions:write")
+    await _agent(session, ctx.organization_id, agent_id)
+    stmt = select(AgentMessage).where(
+        AgentMessage.organization_id == ctx.organization_id,
+        AgentMessage.recipient_agent_id == agent_id,
+        AgentMessage.status != "acked",
+    )
+    if mission_id:
+        stmt = stmt.where(AgentMessage.mission_id == mission_id)
+    rows = list(
+        (await session.execute(stmt.order_by(AgentMessage.created_at).limit(max(1, min(limit, 200))))).scalars()
+    )
+    now = time.time()
+    for m in rows:
+        if m.status == "sent":
+            m.status, m.delivered_at = "delivered", now
+    await session.commit()
+    return rows
+
+
+async def ack(session: AsyncSession, ctx: AuthContext, message_id: str) -> AgentMessage:
+    """Confirm a message was handled. Acknowledging again changes nothing."""
+    require(ctx, "missions:write")
+    m = await session.get(AgentMessage, message_id)
+    if m is None or m.organization_id != ctx.organization_id:
+        raise NotFound("Message")
+    if m.status != "acked":
+        now = time.time()
+        m.status, m.acked_at = "acked", now
+        m.delivered_at = m.delivered_at or now
+        await session.commit()
+    return m
+
+
+async def unacked_count(session: AsyncSession, org: str, mission_id: str) -> int:
+    rows = await session.execute(
+        select(AgentMessage.id).where(
+            AgentMessage.organization_id == org,
+            AgentMessage.mission_id == mission_id,
+            AgentMessage.kind == "direct",
+            AgentMessage.status != "acked",
+        )
+    )
+    return len(list(rows))

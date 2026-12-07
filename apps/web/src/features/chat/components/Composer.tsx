@@ -1,10 +1,23 @@
-import { Send, Square } from "lucide-react";
+import { Send, Square, Users } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Field";
 
-export function Composer({ disabled, busy, onSend, onStop }: { disabled: boolean; busy: boolean; onSend(text: string): Promise<void> | void; onStop(): void }) {
+export function Composer({
+  disabled,
+  busy,
+  onSend,
+  onStop,
+  onDelegate,
+}: {
+  disabled: boolean;
+  busy: boolean;
+  onSend(text: string): Promise<void> | void;
+  onStop(): void;
+  /** Set when the chosen agent manages a ready team: the message becomes a mission the manager splits among the team. */
+  onDelegate?: (text: string) => Promise<void> | void;
+}) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
   const send = async (): Promise<void> => {
@@ -12,6 +25,12 @@ export function Composer({ disabled, busy, onSend, onStop }: { disabled: boolean
     if (!value || disabled || busy) return;
     setText("");
     await onSend(value);
+  };
+  const delegate = async (): Promise<void> => {
+    const value = text.trim();
+    if (!value || disabled || busy || !onDelegate) return;
+    setText("");
+    await onDelegate(value);
   };
   return (
     <form
@@ -41,6 +60,12 @@ export function Composer({ disabled, busy, onSend, onStop }: { disabled: boolean
         className="max-h-40 flex-1 resize-none"
         data-testid="composer"
       />
+      {onDelegate && !busy ? (
+        <Button type="button" variant="secondary" disabled={disabled || !text.trim()} onClick={() => void delegate()} data-testid="delegate">
+          <Users className="size-4" aria-hidden="true" />
+          {t("chat.delegate")}
+        </Button>
+      ) : null}
       {busy ? (
         <Button variant="danger" onClick={onStop} data-testid="stop">
           <Square className="size-4" aria-hidden="true" />

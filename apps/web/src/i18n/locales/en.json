@@ -665,6 +665,7 @@
     "export": "Export",
     "liveOffline": "Live updates are reconnecting…",
     "working": "The agent is working…",
+    "delegate": "Hand to the team",
     "workingStep": "The agent is working… step {{step}}",
     "waitingApproval": "Waiting for your approval below.",
     "queued": "Waiting for the browser tab. Position {{position}} in the queue.",

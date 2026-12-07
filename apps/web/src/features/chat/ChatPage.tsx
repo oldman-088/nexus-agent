@@ -2,13 +2,15 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/ui/States";
 import { toast } from "@/components/ui/Toast";
 import { ApiError } from "../backend/api/client";
 import { exportConversation, useAgents, useConversation, useCreateConversation, useRunAction, useSendMessage } from "../backend/api/queries";
+import { useCreateMission, useTeams } from "../backend/api/teamQueries";
 import { useSession } from "../backend/store/session";
+import { readiness } from "../teams/readiness";
 import { useSocketStatus } from "../events/useEventSocket";
 import { Composer } from "./components/Composer";
 import { ConversationList } from "./components/ConversationList";
@@ -40,6 +42,10 @@ export function ChatPage() {
   const socket = useSocketStatus((s) => s.status);
   const canChat = useSession((s) => s.can("chat:use"));
   const agent = agents.data?.find((a) => a.id === (conv.data?.conversation.agent_id ?? agentId));
+  const teams = useTeams();
+  const createMission = useCreateMission();
+  const navigate = useNavigate();
+  const managedTeam = agent ? teams.data?.find((x) => readiness(x.members).ok && x.members.some((m) => m.role === "manager" && m.agent_id === agent.id)) : undefined;
   const scroller = useRef<HTMLDivElement>(null);
   const liveLen = useLiveStreams((s) => Object.values(s.messages).reduce((n, m) => n + m.text.length, 0));
   const active = conv.data?.active_run ?? null;
@@ -72,6 +78,17 @@ export function ChatPage() {
       void run;
     } catch (e) {
       toast("danger", e instanceof ApiError ? t(`chat.sendErrors.${e.code}`, { defaultValue: e.message }) : t("errors.generic"));
+    }
+  };
+
+  const onDelegate = async (text: string): Promise<void> => {
+    if (!managedTeam) return;
+    try {
+      const title = text.replace(/\s+/g, " ").slice(0, 80);
+      const m = await createMission.mutateAsync({ team_id: managedTeam.id, title, objective: text, auto_approve_plan: false });
+      void navigate(`/missions/${m.id}`);
+    } catch (e) {
+      toast("danger", e instanceof ApiError ? t(`missions.errors.${e.code}`, { defaultValue: e.message }) : t("errors.generic"));
     }
   };
 
@@ -115,7 +132,7 @@ export function ChatPage() {
             </div>
           )}
         </div>
-        <Composer disabled={!canChat || !agent || (convId !== null && conv.isPending)} busy={busy} onSend={onSend} onStop={() => active && act.mutate({ id: active.id, action: "cancel" })} />
+        <Composer disabled={!canChat || !agent || (convId !== null && conv.isPending)} busy={busy} onSend={onSend} onDelegate={managedTeam ? onDelegate : undefined} onStop={() => active && act.mutate({ id: active.id, action: "cancel" })} />
       </section>
     </div>
   );

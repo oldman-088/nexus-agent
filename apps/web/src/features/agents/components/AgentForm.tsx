@@ -38,6 +38,7 @@ export const BLANK_SPEC: AgentSpec = {
   approval_tools: [],
   limits: { max_steps: 30, timeout_s: 1800, max_tool_calls: 30 },
   permissions: {},
+  retry_policy: {},
   avatar_color: DEFAULT_AVATAR,
   middleware: { blocked_terms: [], summarize_after_chars: null },
 };

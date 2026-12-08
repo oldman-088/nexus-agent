@@ -4,6 +4,7 @@ import { ErrorState, LoadingRows } from "@/components/ui/States";
 import { useAgent } from "../backend/api/queries";
 import { useSession } from "../backend/store/session";
 import { AgentForm } from "./components/AgentForm";
+import { PolicyPanel } from "./components/PolicyPanel";
 import { VersionHistory } from "./components/VersionHistory";
 
 export function AgentEditPage() {
@@ -31,6 +32,7 @@ export function AgentEditPage() {
       ) : (
         <>
           {canWrite ? <AgentForm key={agent.data.current_version} agent={agent.data} /> : <p className="text-sm text-nx-muted">{t("agents.readOnly")}</p>}
+          <PolicyPanel key={agent.data.current_version} agent={agent.data} />
           <VersionHistory agentId={agent.data.id} />
         </>
       )}

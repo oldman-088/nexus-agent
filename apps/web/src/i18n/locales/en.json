@@ -1986,5 +1986,46 @@
     "failedToSave": "The decision could not be saved.",
     "noteOptional": "What did you check? (optional)",
     "noteMin": "What did you check? (at least {{min}} characters)"
+  },
+  "policy": {
+    "title": "Permissions and retries",
+    "intro": "What this agent may do and how it retries. The backend enforces this when the action happens; a model's output cannot change it.",
+    "effectiveTitle": "Effective rights per team",
+    "noTeams": "This agent is not in any team yet, so no role applies.",
+    "mayDo": "May do",
+    "narrowedAway": "Narrowed away by this agent's settings",
+    "roleMax": "The role's maximum",
+    "effectiveRetries": "Retries",
+    "retriesLine": "up to {{n}} (the team allows {{team}})",
+    "missionLimit": "A mission's own limits can only lower these numbers further.",
+    "toolsTitle": "Tools",
+    "noTools": "No tools are listed for this agent.",
+    "allowed": "Allowed",
+    "denied": "Denied",
+    "risk": {
+      "low": "low risk",
+      "medium": "medium risk",
+      "high": "high risk"
+    },
+    "editTitle": "Restrict",
+    "onlyNarrow": "You can only take rights away. Nothing here can give an agent more than its role allows.",
+    "denyActions": "Actions to deny",
+    "maxToolRisk": "Highest tool risk allowed",
+    "noCap": "No cap",
+    "denyTools": "Tools to deny (comma separated)",
+    "retryTitle": "Retry policy",
+    "maxRetries": "Maximum retries (empty = whatever the team allows)",
+    "retryOn": "Retry when the failure is",
+    "class": {
+      "provider": "a provider problem",
+      "quality": "a poor result",
+      "unknown": "an unknown cause"
+    },
+    "backoff": "Wait before a retry, seconds (empty = default)",
+    "useFallback": "Allow the configured fallback connections",
+    "save": "Save as a new version",
+    "saved": "Saved as a new version.",
+    "versionNote": "Permissions and retry policy",
+    "loadFailed": "The policy could not be loaded."
   }
 }

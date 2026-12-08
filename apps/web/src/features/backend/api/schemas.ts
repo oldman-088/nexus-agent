@@ -32,6 +32,8 @@ export const AgentSpecSchema = z.object({
   approval_tools: z.array(z.string()),
   limits: LimitsSchema,
   permissions: z.record(z.string(), z.unknown()),
+  // the agent's own retry rules; without this line a save through the form would silently drop them
+  retry_policy: z.record(z.string(), z.unknown()).default({}),
   avatar_color: z.string(),
   // versions saved before Phase 6 have no middleware
   middleware: z.object({ blocked_terms: z.array(z.string()), summarize_after_chars: z.number().nullable() }).default({ blocked_terms: [], summarize_after_chars: null }),

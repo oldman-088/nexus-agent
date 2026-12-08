@@ -123,3 +123,43 @@ async def test_a_resend_after_an_interruption_needs_a_bridge_that_still_knows_it
     rows = (await env.api("GET", "/external-operations?status=unknown&limit=500")).json()["operations"]
     assert {r["key"].split(":", 2)[2] for r in rows} >= {"g:2", "g:3"}
     await env.api("POST", f"/missions/{mid}/cancel")
+
+
+def _conn_failing_with(error: Exception) -> BrowserSessionConnection:
+    from app.connections.base import ConnectionCapabilities
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://127.0.0.1:4317")
+    conn = BrowserSessionConnection("c", BridgeClient(Settings(bridge_token="t"), client), "tab", "mock")
+
+    async def no_launch(launch: bool = True) -> None:
+        return None
+
+    async def caps() -> ConnectionCapabilities:
+        from app.connections.demo import DemoConnection
+
+        return await DemoConnection("x").capabilities()
+
+    conn.ensure_tab = no_launch  # type: ignore[method-assign,assignment]
+    conn.capabilities = caps  # type: ignore[method-assign,assignment]
+    return conn
+
+
+async def _send(conn: BrowserSessionConnection) -> ConnectionFailure:
+    from app.connections.base import ChatMessage
+
+    request = GenerationRequest(messages=[ChatMessage(role="user", content="hi")], idempotency_key="k")
+    with pytest.raises(ConnectionFailure) as exc:
+        async for _ in conn.stream(request):
+            pass
+    return exc.value
+
+
+async def test_a_failure_to_connect_proves_nothing_was_sent_but_a_timeout_does_not() -> None:
+    never = await _send(_conn_failing_with(httpx.ConnectError("refused")))
+    assert never.code == "bridge_unavailable" and never.retryable and not never.uncertain
+    for error in (httpx.ReadTimeout("slow"), httpx.RemoteProtocolError("dropped"), httpx.ReadError("reset")):
+        maybe = await _send(_conn_failing_with(error))
+        assert maybe.uncertain, type(error).__name__  # the bridge may already have queued the prompt

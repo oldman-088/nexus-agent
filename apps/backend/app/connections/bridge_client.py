@@ -13,7 +13,12 @@ from app.core.config import Settings
 
 
 class BridgeUnavailable(Exception):
-    pass
+    """The bridge could not be used. ``maybe_delivered``: the request may nevertheless have reached it (a read
+    timeout or a dropped answer after it was sent); only a failure to connect proves that it did not."""
+
+    def __init__(self, message: str = "", *, maybe_delivered: bool = False) -> None:
+        super().__init__(message)
+        self.maybe_delivered = maybe_delivered
 
 
 class BridgeClient:
@@ -47,7 +52,8 @@ class BridgeClient:
         try:
             resp = await self._client.request(method, path, headers=self._headers, json=body, timeout=wait_s or 10.0)
         except httpx.HTTPError as exc:
-            raise BridgeUnavailable("The bridge is not reachable.") from exc
+            never_sent = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+            raise BridgeUnavailable("The bridge is not reachable.", maybe_delivered=not never_sent) from exc
         data = resp.json() if resp.content else {}
         if resp.status_code >= 400:
             detail = data.get("detail") if isinstance(data, dict) else None

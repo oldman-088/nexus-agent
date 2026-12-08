@@ -193,8 +193,13 @@ class BrowserSessionConnection:
         try:
             sent = await self.bridge.submit(self.tab_id, prompt, key, int(request.timeout_s * 1000))
         except BridgeUnavailable as exc:
+            # Only a failed connection proves nothing was sent. A timeout or a dropped answer may come after the
+            # bridge queued the prompt, so that is an uncertain delivery (resent only under the same key).
             raise ConnectionFailure(
-                "bridge_unavailable", "The browser bridge is not reachable.", retryable=True
+                "bridge_unavailable",
+                "The browser bridge is not reachable.",
+                retryable=True,
+                uncertain=exc.maybe_delivered,
             ) from exc
         except BridgeError as exc:
             raise ConnectionFailure(exc.code.upper(), exc.message or "The bridge refused the request.") from exc

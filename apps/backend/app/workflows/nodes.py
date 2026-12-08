@@ -7,18 +7,19 @@ import json
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from langgraph.types import interrupt
 from sqlalchemy import select
 
 from app.connections.base import ChatMessage, ConnectionFailure, GenerationRequest, ModelConnection
 from app.core.ids import new_id
-from app.core.rbac import AuthContext, Forbidden
+from app.core.rbac import AuthContext, Forbidden, require
 from app.db.base import Database
 from app.db.models import Agent, AgentVersion, Approval, Mission, OrganizationMember, ProviderConnection
 from app.sandbox.docker import SandboxError
 from app.sandbox.manager import RunRef, SandboxManager, WorkspaceHandle
+from app.services import external_ops as ext
 from app.services import policies
 from app.services.audit import audit
 from app.services.errors import AppError
@@ -170,6 +171,34 @@ class NodeContext:
             raise NodeError("command_failed", f"Exit code {output['exit_code']}: {output['output'][-300:]}")
         return output
 
+    async def authorize(self, action: str) -> None:
+        """The person whose run this is must STILL be allowed to run tools here when the node executes (they may have
+        been removed or demoted since the run started). A refusal is audited and is final."""
+        async with self.s.db.session() as s:
+            role = (
+                await s.execute(
+                    select(OrganizationMember.role).where(
+                        OrganizationMember.organization_id == self.org, OrganizationMember.user_id == self.user_id
+                    )
+                )
+            ).scalar_one_or_none()
+            try:
+                if role is None:
+                    raise Forbidden("workflows:write")
+                require(AuthContext(self.user_id or "", self.org, role, ""), "workflows:write")
+            except Forbidden as exc:
+                await audit(
+                    s,
+                    self.org,
+                    "permission.denied",
+                    user_id=self.user_id,
+                    target_type="workflow_node",
+                    target_id=self.node["id"],
+                    details={"run_id": self.run_id, "action": action, "permission": exc.permission},
+                )
+                await s.commit()
+                raise NodeError("forbidden", f"Missing permission: {exc.permission}") from exc
+
     async def tool(self, name: str, arguments: Any, hosts: list[str], force_approval: bool) -> dict[str, Any]:
         extra = await self.s.extra_tools(self.org) if self.s.extra_tools else {}
         try:
@@ -212,11 +241,43 @@ class NodeContext:
             elif not await self.approval(name, call.input):
                 raise NodeError("approval_rejected", "The owner rejected this tool call.")
         call_id = self.node["id"]
+        await self.authorize(f"tool:{name}")
+        # The same safety net as a tool call in a chat: what was done is written down, and an action that may have
+        # happened (a timeout, a crash, a restart that re-runs this node) is never run again on a guess.
+        op_key = ""
+        if not call.tool.read_only:
+            what = ext.digest({"tool": name, "input": call.input})[:16]
+            op_key = f"workflow:{self.run_id}:{call_id}:{what}:{int(self.record.get('attempt', 0))}"
+            op = await ext.begin(
+                self.s.db,
+                organization_id=self.org,
+                key=op_key,
+                kind="tool_call",
+                target=name,
+                idempotency="none",
+                run_id=self.run_id,
+                input_value={"tool": name, "input": call.input},
+            )
+            if op.action in ("replay", "confirmed"):
+                return cast("dict[str, Any]", op.output)  # this node already did this: its recorded result stands
+            if op.action in ("blocked", "conflict"):
+                raise NodeError(
+                    "outcome_unknown" if op.action == "blocked" else "operation_conflict",
+                    "This action may already have run and its result was never recorded. It was not run again. "
+                    "The owner can mark it as done or not done."
+                    if op.action == "blocked"
+                    else "This action's identity was already used for different input. Nothing was run.",
+                    uncertain=op.action == "blocked",
+                )
         await self.save(
             status="running",
             events=[("tool.execution.started", {"call_id": call_id, "tool": name, "input": call.input})],
         )
         started = time.monotonic()
+
+        async def record(status: str, **kw: Any) -> None:
+            if op_key:
+                await ext.finish(self.s.db, organization_id=self.org, key=op_key, status=status, **kw)
 
         def ms() -> int:
             return int((time.monotonic() - started) * 1000)
@@ -238,7 +299,15 @@ class NodeContext:
             async with asyncio.timeout(max(self.s.step_timeout_s, call.tool.timeout_s)):
                 platform = PlatformContext(self.s.db, self.org, None, None, self.user_id)
                 output = await self.s.gateway.execute(call, self.workspace(), platform)
-        except (ToolError, TimeoutError) as exc:
+        except (asyncio.CancelledError, Exception) as exc:
+            if not isinstance(exc, (ToolError, TimeoutError)):
+                # stopped or crashed while the tool may have been working: the outcome is not known, never "failed"
+                await asyncio.shield(record("unknown", note="interrupted"))
+                raise
+            if isinstance(exc, TimeoutError):
+                await record("unknown", note="timed out")  # it may have done its work before the clock ran out
+            else:
+                await record("failed", error={"code": exc.code, "message": exc.message})
             code = exc.code if isinstance(exc, ToolError) else "timeout"
             message = exc.message if isinstance(exc, ToolError) else "The tool took too long."
             await self.save(
@@ -250,7 +319,8 @@ class NodeContext:
                 ]
             )
             await record_audit(code)
-            raise NodeError(code, message) from exc
+            raise NodeError(code, message, uncertain=isinstance(exc, TimeoutError) and bool(op_key)) from exc
+        await record("succeeded", output=output)
         await self.save(
             events=[
                 ("tool.execution.completed", {"call_id": call_id, "tool": name, "output": output, "duration_ms": ms()})

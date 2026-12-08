@@ -16,9 +16,9 @@ from app.tools.registry import ToolDef
 from app.workforce.context import call_role
 
 from .conftest import Env, owner_org_id
+from .fakes import ScriptedConnection
 from .test_external_operations import counting_tool
 from .test_op_resolution import resolve, setup
-from .fakes import ScriptedConnection
 from .test_runtime import action, setup_agent
 
 
@@ -104,7 +104,13 @@ async def test_an_interrupted_action_stays_blocked_until_the_owner_decides(env: 
 
 async def test_the_ledger_refuses_a_key_reused_for_different_input(env: Env) -> None:
     org = await owner_org_id(env)
-    kw: dict[str, Any] = {"organization_id": org, "key": "k1", "kind": "tool_call", "target": "t", "idempotency": "none"}
+    kw: dict[str, Any] = {
+        "organization_id": org,
+        "key": "k1",
+        "kind": "tool_call",
+        "target": "t",
+        "idempotency": "none",
+    }
     first = await ext.begin(env.c.db, input_value={"path": "a"}, **kw)
     assert first.action == "run"
     await ext.finish(env.c.db, organization_id=org, key="k1", status="succeeded", output={"ok": 1})

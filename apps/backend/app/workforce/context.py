@@ -312,6 +312,16 @@ async def require_permission(
     raise PermissionDenied(permission, message)
 
 
+def _unused_key(key: str, used: list[str]) -> str:
+    """The first of key, key:r1, key:r2 ... that this operation was never sent under."""
+    if key not in used:
+        return key
+    n = 1
+    while f"{key}:r{n}" in used:
+        n += 1
+    return f"{key}:r{n}"
+
+
 async def _guarantee(conn: Any) -> tuple[str, str | None]:
     """What one connection promises about a repeated request: (stateless | provider | none, store epoch)."""
     ask = getattr(conn, "guarantee", None)
@@ -408,6 +418,7 @@ async def call_role(
     ledger, epoch = _weakest(guarantees)
     key = f"{ctx.mission_id}:{purpose}" if purpose else None
     op_key = f"model:{key}" if key else None
+    op: ext.Begin | None = None
     if op_key:
         op = await ext.begin(
             deps.db,
@@ -443,15 +454,32 @@ async def call_role(
                 "repeat, so it was not sent again. Check the result, then resume.",
                 uncertain=True,
             )
+    # The agent's own retry policy governs how often a failed send is repeated, inside what the mission allows
+    # (``call_retries`` is the team/system ceiling, so the effective number is the smaller of the two).
+    policy = retry_policy.effective(member.spec.get("retry_policy"), {"max_retries": ctx.call_retries})
+    link_retries = policy.max_retries if policy.allows("provider") else 0
+    own_cap = retry_policy.clean(member.spec.get("retry_policy")).get("backoff_max_s")
+    used_keys: list[str] = list(op.transport_keys) if op_key and op is not None else []
+    # An interrupted or uncertain attempt is repeated under the key it was really sent with; anything else under the
+    # first key this operation never used. Never a random one.
+    current: str | None = None
+    if key:
+        current = (op.resume_key if op is not None and op.resume_key else None) or _unused_key(key, used_keys)
     resend_same_key = False
-    for attempt in range(ctx.call_retries + 1):
+    for attempt in range(link_retries + 1):
+        if key and attempt > 0 and not resend_same_key:
+            current = _unused_key(key, used_keys)
+        if op_key and current:
+            await ext.note_sent(deps.db, organization_id=ctx.organization_id, key=op_key, transport_key=current)
+            if current not in used_keys:
+                used_keys.append(current)
         request = GenerationRequest(
             messages=[ChatMessage(role="system", content=system), ChatMessage(role="user", content=prompt)],
             timeout_s=timeout_s or ctx.call_timeout_s,
             # After a failure that never reached the provider a new key is right (the bridge answers a repeated key
             # with the first, failed request). After an UNCERTAIN delivery the SAME key is the only safe resend: the
             # provider then answers with the original request instead of delivering a second copy.
-            idempotency_key=key if (resend_same_key or attempt == 0) else (f"{key}:r{attempt}" if key else None),
+            idempotency_key=current,
         )
         try:
             async for chunk in conn.stream(request):
@@ -475,7 +503,7 @@ async def call_role(
             # The link broke before any answer arrived (a browser tab that dropped and reconnects): wait for it and
             # send again. Once text has streamed the answer may be half-delivered, so that is left to the caller.
             may_resend = (not exc.uncertain) or (key is not None and ledger in ("provider", "stateless"))
-            if parts or attempt >= ctx.call_retries or not (exc.uncertain or exc.retryable) or not may_resend:
+            if parts or attempt >= link_retries or not (exc.uncertain or exc.retryable) or not may_resend:
                 if op_key:
                     unsure = exc.uncertain or bool(parts)
                     await ext.finish(
@@ -490,7 +518,8 @@ async def call_role(
             resend_same_key = bool(exc.uncertain and ledger == "provider")
             if task_id:
                 ctx.activity[task_id] = time.monotonic()
-            await asyncio.sleep(ctx.call_retry_wait_s * (attempt + 1))
+            wait = ctx.call_retry_wait_s * (attempt + 1)
+            await asyncio.sleep(min(wait, float(own_cap)) if own_cap is not None else wait)
     if op_key:
         await ext.finish(
             deps.db,

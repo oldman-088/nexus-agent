@@ -709,7 +709,10 @@ class ExternalOperation(Base):
     """One action that reaches outside NEXUS and may not be repeated blindly (see services/external_ops.py)."""
 
     __tablename__ = "external_operations"
-    __table_args__ = (UniqueConstraint("organization_id", "op_key", name="uq_external_operations_key"),)
+    __table_args__ = (
+        UniqueConstraint("organization_id", "op_key", name="uq_external_operations_key"),
+        Index("ix_external_operations_org_kind_status", "organization_id", "kind", "status", "target"),
+    )
     id: Mapped[str] = _id()
     organization_id: Mapped[str] = _org()
     op_key: Mapped[str] = mapped_column(String(300))
@@ -725,6 +728,10 @@ class ExternalOperation(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=1)
     settled: Mapped[bool] = mapped_column(Boolean, default=False)  # a recorded success has been used by its caller
     input_digest: Mapped[str] = mapped_column(String(64), default="")
+    epoch: Mapped[str | None] = mapped_column(String(40), nullable=True)  # the provider key store, first attempt
+    # every key this operation was really sent under (the base key, then any derived one), in order
+    transport_keys: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    output_chars: Mapped[int] = mapped_column(Integer, default=0)  # size of a recorded success (0: empty or none)
     output: Mapped[Any] = mapped_column(JSON, nullable=True)
     error: Mapped[Any] = mapped_column(JSON, nullable=True)
     history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)

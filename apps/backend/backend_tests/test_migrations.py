@@ -51,3 +51,31 @@ async def test_upgrading_and_downgrading_keeps_existing_rows(tmp_path: Path) -> 
     assert _counts(path) == (1, 1)
     await asyncio.to_thread(command.upgrade, cfg, "head")
     assert _counts(path) == (1, 1)
+
+
+async def test_ledger_and_connection_columns_keep_rows_written_before_them(tmp_path: Path) -> None:
+    """Databases that already hold ledger rows and connections (migrations 0011 and 0012) take 0013 without loss."""
+    path = tmp_path / "ledger.db"
+    cfg = _config(f"sqlite+aiosqlite:///{path}")
+    await asyncio.to_thread(command.upgrade, cfg, "0012")
+    db = sqlite3.connect(path)
+    db.execute("INSERT INTO organizations (id,name,slug,settings,created_at) VALUES ('o','O','o','{}',0)")
+    db.execute(
+        "INSERT INTO external_operations (id,organization_id,op_key,kind,target,status,idempotency,attempts,settled,"
+        "input_digest,output,history,created_at,updated_at) VALUES ('x','o','model:m:t:1','model_call','c',"
+        "'unknown','provider',2,0,'d','\"hi\"','[{\"status\": \"started\", \"epoch\": \"e1\"}]',0,0)"
+    )
+    db.commit()
+    db.close()
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+    db = sqlite3.connect(path)
+    row = db.execute(
+        "SELECT status, attempts, epoch, transport_keys, output_chars, output FROM external_operations WHERE id='x'"
+    ).fetchone()
+    index = db.execute("SELECT name FROM sqlite_master WHERE name='ix_external_operations_org_kind_status'").fetchone()
+    db.close()
+    assert row == ("unknown", 2, None, None, 0, '"hi"') and index is not None  # old rows read as "nothing recorded yet"
+    await asyncio.to_thread(command.downgrade, cfg, "0012")
+    db = sqlite3.connect(path)
+    assert db.execute("SELECT count(*) FROM external_operations").fetchone()[0] == 1
+    db.close()

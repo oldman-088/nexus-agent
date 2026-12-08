@@ -19,11 +19,14 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Executable
 
 from app.core.ids import new_id
 from app.core.rbac import AuthContext, require
@@ -50,12 +53,21 @@ class Begin:
     id: str
     attempts: int
     output: Any = None
+    # Every key this operation was already sent under, in order. A caller picks its next transport key from outside
+    # this list; and ``resume_key`` is the key an interrupted or uncertain attempt used, which is the ONLY key a
+    # resend of that attempt may use (a different one would be a second, unrecognisable delivery).
+    transport_keys: list[str] = field(default_factory=list)
+    resume_key: str | None = None
+
+
+def _history(row: ExternalOperation, status: str, note: str = "", **extra: Any) -> list[dict[str, Any]]:
+    entry = {"at": time.time(), "attempt": row.attempts, "status": status, "note": note, **extra}
+    items = [*(row.history or []), entry]
+    return items if len(items) <= MAX_HISTORY else [items[0], *items[-(MAX_HISTORY - 1) :]]  # the first entry stays
 
 
 def _note(row: ExternalOperation, status: str, note: str = "") -> None:
-    row.history = [*(row.history or []), {"at": time.time(), "attempt": row.attempts, "status": status, "note": note}][
-        -MAX_HISTORY:
-    ]
+    row.history = _history(row, status, note)
     row.status, row.updated_at = status, time.time()
 
 
@@ -77,7 +89,137 @@ async def begin(
     """Record that an attempt is about to happen, or say that it must not happen (again).
 
     ``epoch`` identifies the provider's key store (the bridge's). If it is not the one the first attempt used, the
-    provider has lost the keys it knew, so a repeat is no longer recognised: the operation is treated as unsafe."""
+    provider has lost the keys it knew, so a repeat is no longer recognised: the operation is treated as unsafe.
+
+    Safe under concurrency: the row is created under a unique constraint (the loser reads the winner's row), and every
+    state change is a compare-and-set on the state that was read, so two callers can never both take the same step."""
+    wanted = digest(input_value)
+    for _ in range(8):
+        async with db.session() as s:
+            row = (
+                await s.execute(
+                    select(ExternalOperation).where(
+                        ExternalOperation.organization_id == organization_id, ExternalOperation.op_key == key
+                    )
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                new = ExternalOperation(
+                    id=new_id("xop"),
+                    organization_id=organization_id,
+                    op_key=key,
+                    kind=kind,
+                    target=target[:200],
+                    agent_id=agent_id,
+                    run_id=run_id,
+                    mission_id=mission_id,
+                    task_id=task_id,
+                    status="started",
+                    idempotency=idempotency,
+                    attempts=1,
+                    input_digest=wanted,
+                    epoch=epoch,
+                    transport_keys=[],
+                    history=[{"at": time.time(), "attempt": 1, "status": "started", "note": "", "epoch": epoch}],
+                )
+                s.add(new)
+                try:
+                    await s.commit()
+                except IntegrityError:  # somebody created it first: read it and decide on what is really there
+                    await s.rollback()
+                    continue
+                return Begin("run", new.id, 1)
+            if row.input_digest and row.input_digest != wanted:
+                await audit(
+                    s,
+                    organization_id,
+                    "external_op.key_conflict",
+                    agent_id=agent_id,
+                    target_type=kind,
+                    target_id=target,
+                    details={"op": row.id, "key": key},
+                )
+                await s.commit()
+                return Begin("conflict", row.id, row.attempts)
+            used = list(row.transport_keys or [])
+            if confirmed_without_result(row):
+                return Begin("confirmed", row.id, row.attempts, row.output, used)  # done for good
+            if row.status == "succeeded" and not row.settled:
+                return Begin("replay", row.id, row.attempts, row.output, used)  # done; nobody used the result yet
+            first_epoch = row.epoch or ((row.history or [{}])[0] or {}).get("epoch")
+            keys_lost = bool(
+                row.idempotency == "provider"
+                and first_epoch
+                and first_epoch != epoch
+                and row.status in ("started", "unknown")
+            )
+            if row.status in ("started", "unknown") and (idempotency not in SAFE_TO_REPEAT or keys_lost):
+                if row.status == "started":  # interrupted while running: whether it finished is not known
+                    moved = await _cas(
+                        s,
+                        update(ExternalOperation)
+                        .where(ExternalOperation.id == row.id, ExternalOperation.status == "started")
+                        .values(
+                            status="unknown",
+                            updated_at=time.time(),
+                            history=_history(row, "unknown", "interrupted while running; outcome not recorded"),
+                        ),
+                    )
+                    if moved == 0:  # it changed while we looked: look again
+                        await s.rollback()
+                        continue
+                    await audit(
+                        s,
+                        organization_id,
+                        "external_op.unknown",
+                        agent_id=agent_id,
+                        target_type=kind,
+                        target_id=target,
+                        details={"op": row.id, "key": key},
+                    )
+                await s.commit()
+                return Begin("blocked", row.id, row.attempts, transport_keys=used)
+            replay = row.status == "replay"
+            seen_status, seen_attempts = row.status, row.attempts  # the session's object changes after the UPDATE below
+            # an attempt that was in flight or uncertain must be repeated under the key it used
+            resume = used[-1] if used and row.status in ("started", "unknown") else None
+            note = "replay authorised by the owner: dispatching once more" if replay else "attempt again"
+            took = await _cas(
+                s,
+                update(ExternalOperation)
+                .where(
+                    ExternalOperation.id == row.id,
+                    ExternalOperation.status == seen_status,
+                    ExternalOperation.attempts == seen_attempts,
+                )
+                .values(
+                    attempts=seen_attempts + 1,
+                    settled=False,
+                    resolved_by=None,  # the owner's decision is used up by this dispatch (history and audit keep it)
+                    status="started",
+                    updated_at=time.time(),
+                    history=_history(
+                        row, "started", note + (f" (same key {resume})" if resume else ""), attempt=seen_attempts + 1
+                    ),
+                ),
+            )
+            if took == 0:  # another caller took this step first
+                await s.rollback()
+                continue
+            await s.commit()
+            return Begin("run", row.id, seen_attempts + 1, transport_keys=used, resume_key=resume)
+    raise AppError("ledger_busy", "The operation ledger kept changing under this key; try again.", 503)
+
+
+async def _cas(s: AsyncSession, stmt: Executable) -> int:
+    """Run an UPDATE ... WHERE <the state we read>; the number of rows it changed (0: somebody else got there)."""
+    return int(cast("CursorResult[Any]", await s.execute(stmt)).rowcount)
+
+
+async def note_sent(db: Database, *, organization_id: str, key: str, transport_key: str | None) -> None:
+    """Write down the key an attempt is REALLY being sent under, before it is sent."""
+    if transport_key is None:
+        return
     async with db.session() as s:
         row = (
             await s.execute(
@@ -87,71 +229,13 @@ async def begin(
             )
         ).scalar_one_or_none()
         if row is None:
-            row = ExternalOperation(
-                id=new_id("xop"),
-                organization_id=organization_id,
-                op_key=key,
-                kind=kind,
-                target=target[:200],
-                agent_id=agent_id,
-                run_id=run_id,
-                mission_id=mission_id,
-                task_id=task_id,
-                status="started",
-                idempotency=idempotency,
-                attempts=1,
-                input_digest=digest(input_value),
-                history=[{"at": time.time(), "attempt": 1, "status": "started", "note": "", "epoch": epoch}],
-            )
-            s.add(row)
-            await s.commit()
-            return Begin("run", row.id, 1)
-        if row.input_digest and row.input_digest != digest(input_value):
-            await audit(
-                s,
-                organization_id,
-                "external_op.key_conflict",
-                agent_id=agent_id,
-                target_type=kind,
-                target_id=target,
-                details={"op": row.id, "key": key},
-            )
-            await s.commit()
-            return Begin("conflict", row.id, row.attempts)
-        if confirmed_without_result(row):
-            return Begin("confirmed", row.id, row.attempts, row.output)  # done for good: never dispatched again
-        if row.status == "succeeded" and not row.settled:
-            return Begin("replay", row.id, row.attempts, row.output)  # done, and nobody has used the result yet
-        first_epoch = ((row.history or [{}])[0] or {}).get("epoch")
-        keys_lost = bool(
-            row.idempotency == "provider"
-            and first_epoch
-            and first_epoch != epoch
-            and row.status in ("started", "unknown")
-        )
-        if row.status in ("started", "unknown") and (idempotency not in SAFE_TO_REPEAT or keys_lost):
-            if row.status == "started":  # interrupted while running: whether it finished is not known
-                _note(row, "unknown", "interrupted while running; outcome not recorded")
-                await audit(
-                    s,
-                    organization_id,
-                    "external_op.unknown",
-                    agent_id=agent_id,
-                    target_type=kind,
-                    target_id=target,
-                    details={"op": row.id, "key": key},
-                )
-            await s.commit()
-            return Begin("blocked", row.id, row.attempts)
-        row.attempts += 1
-        row.settled = False
-        row.resolved_by = None  # the owner's decision is used up by this dispatch (it stays in history and audit)
-        if row.status == "replay":  # the owner authorised exactly this one more dispatch
-            _note(row, "started", "replay authorised by the owner: dispatching once more")
-        else:
-            _note(row, "started", "attempt again" + (" (same key)" if row.idempotency == "provider" else ""))
+            return
+        keys = list(row.transport_keys or [])
+        if not keys or keys[-1] != transport_key:
+            keys.append(transport_key)
+        row.transport_keys = keys[-20:]
+        row.history = _history(row, row.status, f"sending under key {transport_key}", transport_key=transport_key)
         await s.commit()
-        return Begin("run", row.id, row.attempts)
 
 
 async def finish(
@@ -179,6 +263,7 @@ async def finish(
             return
         if status == "succeeded":
             row.output = _clip(output)
+            row.output_chars = len(output.strip()) if isinstance(output, str) else (0 if output is None else 1)
         row.error = error
         _note(row, status, note or (error or {}).get("message", ""))
         if status == "unknown":

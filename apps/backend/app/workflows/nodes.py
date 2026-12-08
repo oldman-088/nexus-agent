@@ -356,24 +356,75 @@ class NodeContext:
             if x
         )
         settings = spec.get("model_settings") or {}
+        await self.authorize("agent:model")
         attempt = int(self.record.get("attempt", 0))
+        # The same safety net as every other call that reaches a provider: this node's call has ONE identity per
+        # attempt number. The attempt number only moves when the owner resumes after an uncertain delivery, so an
+        # automatic recovery after a crash keeps the identity (and the provider can recognise a repeat), while a
+        # delivery that may have happened is never sent again under a guess.
+        base_key = f"{self.run_id}:{self.node['id']}:{attempt}"
+        op_key = f"workflow-model:{base_key}"
+        ledger, epoch = await ext.guarantee_of(conn)
+        op = await ext.begin(
+            self.s.db,
+            organization_id=self.org,
+            key=op_key,
+            kind="model_call",
+            target=row.id,
+            idempotency=ledger,
+            epoch=epoch,
+            agent_id=agent_id,
+            run_id=self.run_id,
+            input_value={"system": system, "prompt": prompt},
+        )
+        if op.action == "replay" and isinstance(op.output, str):
+            return op.output  # already answered; the crash came before the node's checkpoint
+        if op.action == "conflict":
+            raise NodeError("operation_conflict", "This call's identity was already used for different content.")
+        if op.action in ("confirmed", "replay"):
+            raise NodeError(
+                "result_unavailable",
+                "The owner confirmed this call was delivered but its answer was never recorded. It was not sent again.",
+            )
+        if op.action == "blocked":
+            raise NodeError(
+                "outcome_unknown",
+                "This call may already have reached the provider and the provider cannot recognise a repeat, so it "
+                "was not sent again. The owner can mark it as done or not done.",
+                uncertain=True,
+            )
+        used = list(op.transport_keys)
+        current = op.resume_key or ext.unused_key(base_key, used)
+        await ext.note_sent(self.s.db, organization_id=self.org, key=op_key, transport_key=current)
         request = GenerationRequest(
             messages=[ChatMessage(role="system", content=system), ChatMessage(role="user", content=prompt)],
             timeout_s=self.s.step_timeout_s,
             max_tokens=settings.get("max_tokens"),
             model=settings.get("model"),
-            # the same key after a crash lets the bridge recognise a prompt it already delivered
-            idempotency_key=f"{self.run_id}:{self.node['id']}:{attempt}",
+            idempotency_key=current,
         )
+
+        async def settle(status: str, **kw: Any) -> None:
+            await ext.finish(self.s.db, organization_id=self.org, key=op_key, status=status, agent_id=agent_id, **kw)
+
         try:
             async with asyncio.timeout(self.s.step_timeout_s):
                 result = await conn.generate(request)
         except TimeoutError as exc:
-            raise NodeError("timeout", "The model took too long.") from exc
+            # Giving up waiting says nothing about whether the provider got the prompt.
+            maybe_sent = ledger != "stateless"
+            await settle("unknown" if maybe_sent else "failed", error={"code": "timeout", "message": "timeout"})
+            if maybe_sent:
+                await self.save(attempt=attempt + 1)
+            raise NodeError("timeout", "The model took too long.", uncertain=maybe_sent) from exc
         except ConnectionFailure as exc:
+            await settle(
+                "unknown" if exc.uncertain else "failed", error={"code": str(exc.code), "message": exc.message}
+            )
             if exc.uncertain:
                 await self.save(attempt=attempt + 1)  # only an explicit resume by the owner sends again
             raise NodeError(exc.code, exc.message, uncertain=exc.uncertain) from exc
+        await settle("succeeded", output=result.content)
         return result.content
 
     # ------------------------------------------------------------------ team

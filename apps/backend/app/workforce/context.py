@@ -312,25 +312,8 @@ async def require_permission(
     raise PermissionDenied(permission, message)
 
 
-def _unused_key(key: str, used: list[str]) -> str:
-    """The first of key, key:r1, key:r2 ... that this operation was never sent under."""
-    if key not in used:
-        return key
-    n = 1
-    while f"{key}:r{n}" in used:
-        n += 1
-    return f"{key}:r{n}"
-
-
-async def _guarantee(conn: Any) -> tuple[str, str | None]:
-    """What one connection promises about a repeated request: (stateless | provider | none, store epoch)."""
-    ask = getattr(conn, "guarantee", None)
-    if ask is not None:
-        mode, epoch = await ask()
-        return str(mode), epoch
-    return {"idempotent_key": "provider", "stateless": "stateless"}.get(
-        str(getattr(conn, "delivery", "unsafe")), "none"
-    ), None
+_unused_key = ext.unused_key
+_guarantee = ext.guarantee_of
 
 
 def _weakest(guarantees: list[tuple[str, str | None]]) -> tuple[str, str | None]:

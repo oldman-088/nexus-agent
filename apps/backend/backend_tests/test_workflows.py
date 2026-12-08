@@ -282,7 +282,8 @@ class Model:
     id = "fake"
     kind = "custom"
 
-    def __init__(self, fail: ConnectionFailure | None = None) -> None:
+    def __init__(self, fail: ConnectionFailure | None = None, delivery: str = "idempotent_key") -> None:
+        self.delivery = delivery  # idempotent_key: the provider recognises a repeated key; unsafe: it cannot
         self.fail = fail
         self.requests: list[GenerationRequest] = []
 

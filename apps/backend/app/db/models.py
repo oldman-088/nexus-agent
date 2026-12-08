@@ -408,6 +408,7 @@ class Task(Base):
     assigned_agent_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     excluded_agents: Mapped[list[str]] = mapped_column(JSON, default=list)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+    restarts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # owner restarts (attempts go to 0)
     feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     error: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)

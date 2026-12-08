@@ -153,6 +153,11 @@ class TaskRunner:
             self.c.excluded_s += time.monotonic() - t0  # waiting for the owner does not use up the mission's time
 
     # ------------------------------------------------------------------ assignment
+    @staticmethod
+    def _n(task: Task, attempt: int) -> str:
+        """The invocation number inside a purpose: an owner restart makes every call of the new run a new identity."""
+        return str(attempt) if not task.restarts else f"x{task.restarts}.{attempt}"
+
     def _eligible(self, task: Task, exhausted: frozenset[str]) -> list[Member]:
         return [
             m
@@ -229,7 +234,7 @@ class TaskRunner:
                     self.c.manager,
                     P.selector_prompt(task.title, [(m.agent_id, m.name, m.role) for m in eligible]),
                     task_id=task.id,
-                    purpose=f"select:{task.id}:{task.attempts + 1}",
+                    purpose=f"select:{task.id}:{self._n(task, task.attempts + 1)}",
                 )
                 chosen = str(extract_json(reply).get("agent_id", ""))
                 pick = next((m for m in eligible if m.agent_id == chosen), None)
@@ -449,7 +454,7 @@ class TaskRunner:
                     await self._objective(), task.key, task.title, task.description, worker.name, worker.role, skills
                 ),
                 task_id=task.id,
-                purpose=f"brief:{task.id}:{attempt}",
+                purpose=f"brief:{task.id}:{self._n(task, attempt)}",
             )
         except ConnectionFailure:
             return  # the worker still has the task itself; a silent leader does not block the work
@@ -505,7 +510,7 @@ class TaskRunner:
                     leader,
                     P.lead_support_prompt(await self._objective(), task.key, task.title, code, message, names),
                     task_id=task.id,
-                    purpose=f"support:{task.id}:{task.attempts}",
+                    purpose=f"support:{task.id}:{self._n(task, task.attempts)}",
                 )
             ).strip()
         text = (text or f"Task {task.key} failed ({code}): {message}")[:1500]
@@ -611,7 +616,9 @@ class TaskRunner:
         prompt = P.worker_prompt(
             await self._objective(), task.key, task.title, task.description, attempt, files_now, feedback
         )
-        text = await call_role(self.d, self.c, worker, prompt, task_id=task.id, purpose=f"{task.id}:{attempt}")
+        text = await call_role(
+            self.d, self.c, worker, prompt, task_id=task.id, purpose=f"{task.id}:{self._n(task, attempt)}"
+        )
         try:
             try:
                 data = extract_json(text)

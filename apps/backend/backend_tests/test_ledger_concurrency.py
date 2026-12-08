@@ -187,3 +187,17 @@ async def test_the_agents_retry_policy_governs_resends_inside_the_mission_limit(
         await call_role(env.c.workforce.d, ctx, member, "hello", purpose="policy:1")
     assert len(always_down.sends) == expected_sends
     await env.api("POST", f"/missions/{mid}/cancel")
+
+
+async def test_an_owner_restart_of_a_task_is_a_new_identity_for_its_model_calls(env: Env) -> None:
+    """Restarting resets the attempt counter; the new run must not reuse the old run's key with a different prompt."""
+    from app.workforce.task_runner import TaskRunner
+
+    class T:
+        id, restarts = "t1", 0
+
+    first = TaskRunner._n(T(), 1)  # type: ignore[arg-type]
+    T.restarts = 1
+    again = TaskRunner._n(T(), 1)  # type: ignore[arg-type]
+    assert first == "1" and again != first  # an old row (restarts 0) keeps exactly the identity it always had
+    assert TaskRunner._n(T(), 1) == again  # and a retry inside the same run never changes it

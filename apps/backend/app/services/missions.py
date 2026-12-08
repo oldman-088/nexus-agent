@@ -408,6 +408,7 @@ async def retry_task(
     if t.status not in ("failed", "cancelled"):
         raise AppError("cannot_retry", "Only a failed or cancelled task can be retried.", 409)
     t.status, t.attempts, t.error, t.excluded_agents, t.finished_at = "pending", 0, None, [], None
+    t.restarts += 1  # the model calls of the new run are a new identity, never the old attempt's
     if m.status == "failed":
         m.status, m.error, m.finished_at = "running", None, None
         await _run_events(session, m, ctx.organization_id, "running", [("run.resumed", {"resend": False})])
@@ -437,6 +438,7 @@ async def reassign_task(
     t.assigned_agent_id, t.excluded_agents = agent_id, [a for a in (t.excluded_agents or []) if a != agent_id]
     if t.status == "failed":
         t.status, t.attempts, t.error, t.finished_at = "pending", 0, None, None
+        t.restarts += 1
         if m.status == "failed":
             m.status, m.error, m.finished_at = "running", None, None
             await _run_events(session, m, ctx.organization_id, "running", [("run.resumed", {"resend": False})])

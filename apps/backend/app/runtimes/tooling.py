@@ -25,7 +25,7 @@ async def run_tool_call(
     deps: RuntimeDeps, ctx: RunCtx, name: str, arguments: Any, call_id: str | None = None
 ) -> dict[str, Any]:
     """Returns the observation dict (``{"ok": true, "output": …}`` or ``{"ok": false, "error": …}``)."""
-    call_id = call_id or f"call_{uuid.uuid4().hex[:12]}"
+    call_id = call_id or f"call_{uuid.uuid4().hex[:12]}"  # only labels events and messages; it is not an identity
     spec = ctx.spec
     started = time.monotonic()
 
@@ -175,7 +175,16 @@ async def run_tool_call(
                 "rejected", "The owner rejected this action." + (f" Reason: {decided.reason}" if decided.reason else "")
             )
 
-    op_key = f"tool:{ctx.run_id}:{call_id}"
+    # The identity of this action is made HERE, from the run and WHAT is being done, never from the id the model (or the
+    # provider) attached to the call. The same action asked again after a crash has the same identity, so the ledger
+    # can recognise it; an action that was really done and observed before gets the next number.
+    what = ext.digest({"tool": name, "input": prepared.input})[:16]
+    done = ctx.state.setdefault("op_done", {})
+    op_key = f"tool:{ctx.run_id}:{what}:{int(done.get(what, 0))}"
+
+    def observed() -> None:  # the result reached the agent: asking for the same thing again is a new action
+        done[what] = int(done.get(what, 0)) + 1
+
     if not prepared.tool.read_only:
         op = await ext.begin(
             deps.db,
@@ -186,9 +195,29 @@ async def run_tool_call(
             idempotency="none",  # nothing is assumed: a tool that may have run is never run again on a guess
             agent_id=ctx.agent_id,
             run_id=ctx.run_id,
-            input_value=prepared.input,
+            input_value={"tool": name, "input": prepared.input},
         )
-        if op.action in ("replay", "confirmed"):  # this very call already ran: do not run it twice
+        if op.action == "conflict":
+            message = "This action's identity was already used for different input. Nothing was run."
+            await tx(
+                deps,
+                ctx,
+                events=[
+                    (
+                        "tool.execution.failed",
+                        {
+                            "call_id": call_id,
+                            "tool": name,
+                            "code": "operation_conflict",
+                            "message": message,
+                            "duration_ms": 0,
+                        },
+                    )
+                ],
+            )
+            return failed("operation_conflict", message)
+        if op.action in ("replay", "confirmed"):  # this very action already ran: do not run it twice
+            observed()
             return {"ok": True, "output": op.output}  # (a confirmed one says honestly that no result was recorded)
         if op.action == "blocked":
             message = (
@@ -230,6 +259,7 @@ async def run_tool_call(
         await _record(
             deps, ctx, prepared.tool.read_only, op_key, "failed", error={"code": exc.code, "message": exc.message}
         )
+        observed()
         ms = int((time.monotonic() - started) * 1000)
         await tx(
             deps,
@@ -268,6 +298,7 @@ async def run_tool_call(
         await asyncio.shield(_record(deps, ctx, prepared.tool.read_only, op_key, "unknown", note="interrupted"))
         raise
     await _record(deps, ctx, prepared.tool.read_only, op_key, "succeeded", output=output)
+    observed()
     ms = int((time.monotonic() - started) * 1000)
     await tx(
         deps,

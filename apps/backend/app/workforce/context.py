@@ -425,6 +425,11 @@ async def call_role(
         )
         if op.action == "replay" and isinstance(op.output, str):
             return op.output  # this very request was already answered and nobody used the answer yet
+        if op.action == "conflict":
+            raise ConnectionFailure(
+                "operation_conflict",
+                "This request's identity was already used for different content. It was not sent.",
+            )
         if op.action in ("confirmed", "replay"):  # done, but no text of the answer exists: never ask again to find out
             raise ConnectionFailure(
                 "result_unavailable",

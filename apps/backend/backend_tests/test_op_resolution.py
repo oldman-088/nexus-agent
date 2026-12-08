@@ -61,8 +61,8 @@ async def unknown_model_call(env: Env, ctx: MissionCtx, purpose: str) -> str:
         "target": "c",
         "idempotency": "none",
     }
-    await ext.begin(env.c.db, **kw)
-    assert (await ext.begin(env.c.db, **kw)).action == "blocked"
+    await ext.begin(env.c.db, input_value="hello", **kw)  # the prompt the interrupted call was sending
+    assert (await ext.begin(env.c.db, input_value="hello", **kw)).action == "blocked"
     rows = (await env.api("GET", "/external-operations?status=unknown")).json()["operations"]
     return next(r["id"] for r in rows if r["key"] == key)
 

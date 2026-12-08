@@ -89,6 +89,7 @@ async def interrupted(env: Env, ctx: Any, purpose: str, epoch: str | None) -> No
         target="c",
         idempotency="provider",
         epoch=epoch,
+        input_value="hi",  # the prompt the interrupted call was sending
     )
 
 

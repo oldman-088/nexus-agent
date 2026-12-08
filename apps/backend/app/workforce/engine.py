@@ -926,9 +926,15 @@ class WorkforceEngine:
             lines = [f"{t.key}: {t.title} — {t.status}" for t in mine]
             text = ""
             with contextlib.suppress(ConnectionFailure):
-                text = (await call_role(
-                    self.d, ctx, leader, P.squad_report_prompt(m.objective, lines), purpose=f"squad:{leader.agent_id}"
-                )).strip()
+                text = (
+                    await call_role(
+                        self.d,
+                        ctx,
+                        leader,
+                        P.squad_report_prompt(m.objective, lines),
+                        purpose=f"squad:{leader.agent_id}",
+                    )
+                ).strip()
             text = (text or "; ".join(lines))[:2000]
             reports[leader.agent_id] = text
             done = sum(1 for t in mine if t.status == "completed")

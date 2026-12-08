@@ -50,7 +50,11 @@ log = logging.getLogger("nexus.workforce")
 PERMANENT_CODES = frozenset(
     {"NO_WORKER", "NO_REVIEWER", "MERGE_DISABLED", "MERGE_REJECTED", "PERMISSION_DENIED"}
 ) | frozenset(
-    {"OUTCOME_UNKNOWN", "RESULT_UNAVAILABLE"}  # a person has to look: another attempt cannot settle it
+    {
+        "OUTCOME_UNKNOWN",
+        "RESULT_UNAVAILABLE",
+        "OPERATION_CONFLICT",
+    }  # a person has to look: another attempt cannot settle it
 )
 QUALITY_CODES = frozenset({"BAD_WORKER_OUTPUT", "EMPTY_CHANGE", "CHANGES_REQUESTED"})
 

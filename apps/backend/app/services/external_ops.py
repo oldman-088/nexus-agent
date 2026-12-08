@@ -44,7 +44,9 @@ def digest(value: Any) -> str:
 
 @dataclass
 class Begin:
-    action: str  # run | replay | blocked | confirmed (the owner says it was done; its result was never recorded)
+    # run | replay | blocked | confirmed (the owner says it was done; its result was never recorded)
+    # | conflict (this key was used for a different input: nothing may run under it)
+    action: str
     id: str
     attempts: int
     output: Any = None
@@ -104,6 +106,18 @@ async def begin(
             s.add(row)
             await s.commit()
             return Begin("run", row.id, 1)
+        if row.input_digest and row.input_digest != digest(input_value):
+            await audit(
+                s,
+                organization_id,
+                "external_op.key_conflict",
+                agent_id=agent_id,
+                target_type=kind,
+                target_id=target,
+                details={"op": row.id, "key": key},
+            )
+            await s.commit()
+            return Begin("conflict", row.id, row.attempts)
         if confirmed_without_result(row):
             return Begin("confirmed", row.id, row.attempts, row.output)  # done for good: never dispatched again
         if row.status == "succeeded" and not row.settled:

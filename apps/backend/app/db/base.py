@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -47,9 +48,14 @@ class Database:
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
-        async with self.sessionmaker() as session:
-            session.sync_session.info["bus"] = self.bus
+        session = self.sessionmaker()
+        session.sync_session.info["bus"] = self.bus
+        try:
             yield session
+        finally:
+            # Closing is shielded: a task cancelled in the middle of a statement (a shutdown, a stop) must still hand
+            # its connection back cleanly, or the driver thread is left half-closed and the process hangs at exit.
+            await asyncio.shield(session.close())
 
     async def dispose(self) -> None:
         await self.engine.dispose()

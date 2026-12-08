@@ -63,6 +63,21 @@ class BridgeClient:
         except httpx.HTTPError:
             return False
 
+    async def idempotency(self) -> tuple[bool, str | None]:
+        """What the bridge says about its request keys: (durable across its restarts, store epoch).
+
+        An unreachable bridge, an older bridge that does not report it, or one that says it is not persistent all
+        give (False, None): the caller must then treat a repeated key as no guarantee at all."""
+        try:
+            resp = await self._client.get("/health", timeout=3.0)
+            data = resp.json() if resp.status_code == 200 else {}
+        except (httpx.HTTPError, ValueError):
+            return False, None
+        info = data.get("idempotency") if isinstance(data, dict) else None
+        if not isinstance(info, dict) or info.get("persistent") is not True or not info.get("epoch"):
+            return False, None
+        return True, str(info["epoch"])
+
     async def tabs(self) -> list[dict[str, Any]]:
         return list((await self._json("GET", "/v1/tabs")).get("tabs", []))
 

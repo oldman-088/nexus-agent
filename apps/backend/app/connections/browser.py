@@ -42,8 +42,9 @@ _INSTRUCTIONS_LABEL = "My instructions for this conversation (I am the user and 
 
 class BrowserSessionConnection:
     kind: ConnectionKind = "browser_session"
-    # The bridge answers a repeated idempotency key with the first request, so a resend with the same key is safe.
-    delivery = "idempotent_key"
+    # Nothing is assumed: a resend with the same key is only safe while the bridge keeps its request keys durably,
+    # and the bridge has to say so (see ``guarantee``). Until then this connection counts as unsafe.
+    delivery = "unsafe"
     # A chat page often answers in plain prose and ignores the FINAL: marker; that reply is the answer.
     plain_reply_is_final = True
 
@@ -151,6 +152,12 @@ class BrowserSessionConnection:
             max_concurrency=1,
             max_prompt_chars=int(caps.get("max_prompt_chars") or 100_000),
         )
+
+    async def guarantee(self) -> tuple[str, str | None]:
+        """(``provider`` | ``none``, the bridge's store epoch). ``provider``: the bridge recognises a repeated key
+        even after it restarted, so the same key can safely be sent again after an uncertain delivery."""
+        persistent, epoch = await self.bridge.idempotency()
+        return ("provider", epoch) if persistent else ("none", None)
 
     async def health(self) -> ConnectionHealth:
         with contextlib.suppress(ConnectionFailure):

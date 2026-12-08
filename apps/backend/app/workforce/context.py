@@ -312,6 +312,26 @@ async def require_permission(
     raise PermissionDenied(permission, message)
 
 
+async def _guarantee(conn: Any) -> tuple[str, str | None]:
+    """What one connection promises about a repeated request: (stateless | provider | none, store epoch)."""
+    ask = getattr(conn, "guarantee", None)
+    if ask is not None:
+        mode, epoch = await ask()
+        return str(mode), epoch
+    return {"idempotent_key": "provider", "stateless": "stateless"}.get(
+        str(getattr(conn, "delivery", "unsafe")), "none"
+    ), None
+
+
+def _weakest(guarantees: list[tuple[str, str | None]]) -> tuple[str, str | None]:
+    """The promise the whole path can keep: one connection that cannot recognise a repeat makes it ``none``."""
+    modes = [m for m, _ in guarantees]
+    epoch = next((e for _m, e in guarantees if e), None)
+    if "none" in modes:
+        return "none", None
+    return ("provider", epoch) if "provider" in modes else ("stateless", None)
+
+
 def _lazy_build(deps: WorkforceDeps, row: ProviderConnection) -> Any:
     """Builds a fallback connection only when the failover wrapper reaches it."""
 
@@ -348,6 +368,7 @@ async def call_role(
         if agent is None or row is None or row.organization_id != ctx.organization_id or not row.enabled:
             raise ConnectionFailure("no_connection", f"{member.name} has no usable connection.")
         conn = await deps.build_connection(s, row)
+        guarantees: list[tuple[str, str | None]] = [await _guarantee(conn)]
         # The owner's fallback policy for this agent (the same list a chat run uses). Never a silent switch: the
         # failover wrapper refuses uncertain deliveries and pages that need a person, and a switch is recorded below.
         fallbacks: list[tuple[str, Any]] = []
@@ -359,6 +380,10 @@ async def call_role(
             if frow is None or frow.organization_id != ctx.organization_id or not frow.enabled:
                 continue
             fallbacks.append((fid, _lazy_build(deps, frow)))
+            try:  # a fallback is part of the path the request may take: its guarantee counts too
+                guarantees.append(await _guarantee(await deps.build_connection(s, frow)))
+            except ConnectionFailure:
+                guarantees.append(("none", None))
         primary_id = row.id
         if fallbacks:
             conn = FailoverConnection(conn, fallbacks)
@@ -380,8 +405,7 @@ async def call_role(
     if task_id:
         ctx.activity[task_id] = time.monotonic()
     # What this provider really guarantees about a repeated request. Nothing is assumed: an unknown kind is "unsafe".
-    delivery = str(getattr(conn, "delivery", "unsafe"))
-    ledger = {"idempotent_key": "provider", "stateless": "stateless"}.get(delivery, "none")
+    ledger, epoch = _weakest(guarantees)
     key = f"{ctx.mission_id}:{purpose}" if purpose else None
     op_key = f"model:{key}" if key else None
     if op_key:
@@ -392,6 +416,7 @@ async def call_role(
             kind="model_call",
             target=primary_id,
             idempotency=ledger,
+            epoch=epoch,
             agent_id=member.agent_id,
             run_id=ctx.run_id,
             mission_id=ctx.mission_id,

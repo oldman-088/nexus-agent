@@ -65,13 +65,17 @@ async def begin(
     kind: str,
     target: str,
     idempotency: str,
+    epoch: str | None = None,
     agent_id: str | None = None,
     run_id: str | None = None,
     mission_id: str | None = None,
     task_id: str | None = None,
     input_value: Any = None,
 ) -> Begin:
-    """Record that an attempt is about to happen, or say that it must not happen (again)."""
+    """Record that an attempt is about to happen, or say that it must not happen (again).
+
+    ``epoch`` identifies the provider's key store (the bridge's). If it is not the one the first attempt used, the
+    provider has lost the keys it knew, so a repeat is no longer recognised: the operation is treated as unsafe."""
     async with db.session() as s:
         row = (
             await s.execute(
@@ -95,7 +99,7 @@ async def begin(
                 idempotency=idempotency,
                 attempts=1,
                 input_digest=digest(input_value),
-                history=[{"at": time.time(), "attempt": 1, "status": "started", "note": ""}],
+                history=[{"at": time.time(), "attempt": 1, "status": "started", "note": "", "epoch": epoch}],
             )
             s.add(row)
             await s.commit()
@@ -104,7 +108,14 @@ async def begin(
             return Begin("confirmed", row.id, row.attempts, row.output)  # done for good: never dispatched again
         if row.status == "succeeded" and not row.settled:
             return Begin("replay", row.id, row.attempts, row.output)  # done, and nobody has used the result yet
-        if row.status in ("started", "unknown") and idempotency not in SAFE_TO_REPEAT:
+        first_epoch = ((row.history or [{}])[0] or {}).get("epoch")
+        keys_lost = bool(
+            row.idempotency == "provider"
+            and first_epoch
+            and first_epoch != epoch
+            and row.status in ("started", "unknown")
+        )
+        if row.status in ("started", "unknown") and (idempotency not in SAFE_TO_REPEAT or keys_lost):
             if row.status == "started":  # interrupted while running: whether it finished is not known
                 _note(row, "unknown", "interrupted while running; outcome not recorded")
                 await audit(

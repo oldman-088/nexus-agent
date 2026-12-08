@@ -48,6 +48,8 @@ class Settings:
     default_command_timeout_ms: int = 60_000
     # How long a page that reloaded mid-answer may take to reconnect and finish its request before it ends as uncertain.
     resume_grace_s: float = 120.0
+    # Finished idempotency records are removed after this long; uncertain and unfinished ones never are.
+    idempotency_retention_s: float = 14 * 24 * 3600
     cdp_url: str | None = None
     chrome_path: str | None = None
     cdp_port: int = 9333
@@ -63,6 +65,7 @@ class Settings:
             state_dir=Path(state_dir).expanduser() if state_dir else base.state_dir,
             adapters_dir=Path(adapters_dir).expanduser() if adapters_dir else base.adapters_dir,
             userscript_bundle=Path(bundle).expanduser() if bundle else base.userscript_bundle,
+            idempotency_retention_s=float(os.environ.get("NEXUS_IDEMPOTENCY_RETENTION_S", base.idempotency_retention_s)),
             min_script_version=os.environ.get("NEXUS_MIN_SCRIPT_VERSION", base.min_script_version),
             app_origins=_env_list("NEXUS_APP_ORIGINS", base.app_origins),
             session_ttl_s=_env_int("NEXUS_SESSION_TTL_S", base.session_ttl_s),

@@ -514,7 +514,14 @@ def register_routes(app: FastAPI, hub: Hub, browser: BrowserPool) -> None:
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
-        return {"status": "ok", "service": "nexus-bridge", "version": BRIDGE_VERSION}
+        return {
+            "status": "ok",
+            "service": "nexus-bridge",
+            "version": BRIDGE_VERSION,
+            # What a client may rely on: request keys survive a restart of this process (SQLite), and `epoch`
+            # changes only if that record store is lost, in which case earlier keys can no longer be recognised.
+            "idempotency": {"persistent": True, "epoch": hub.idem.epoch, "counts": hub.idem.counts()},
+        }
 
     @app.get("/userscript/nexus.user.js", response_class=PlainTextResponse)
     async def userscript(request: Request) -> PlainTextResponse:

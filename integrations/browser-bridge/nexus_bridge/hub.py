@@ -24,6 +24,7 @@ from fastapi import WebSocket
 
 from .adapters import AdapterRegistry
 from .config import Settings
+from .idempotency import IdempotencyStore, Record, payload_digest
 from .pairing import PairingManager, SessionTokens
 from .protocol import (
     AGENT_COMMANDS,
@@ -178,7 +179,12 @@ class Hub:
         self.api_token = self.store.api_token()
         self.tabs: dict[str, TabSession] = {}
         self.requests: OrderedDict[str, BridgeRequest] = OrderedDict()
-        self.by_key: dict[str, str] = {}
+        # Durable: a key keeps its meaning across restarts of the bridge, the backend, the browser and the userscript.
+        self.idem = IdempotencyStore(settings.state_dir, settings.idempotency_retention_s)
+        recovered = self.idem.recover()
+        if recovered["uncertain"] or recovered["cancelled"]:
+            logger.warning("restart recovery: %s", recovered)
+        self.idem.prune()
         self.subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self.pending_pairing_tabs: dict[str, dict[str, Any]] = {}
         self.started_at = _now()
@@ -324,13 +330,11 @@ class Hub:
     # ------------------------------------------------------------------ requests
     def _remember(self, req: BridgeRequest) -> None:
         self.requests[req.request_id] = req
-        self.by_key[req.idempotency_key] = req.request_id
         while len(self.requests) > MAX_FINISHED_REQUESTS:
             oldest_id, oldest = next(iter(self.requests.items()))
             if not oldest.final:
                 break
-            self.requests.pop(oldest_id)
-            self.by_key.pop(oldest.idempotency_key, None)
+            self.requests.pop(oldest_id)  # only the in-memory copy: the durable record stays
 
     def get_request(self, request_id: str) -> BridgeRequest:
         req = self.requests.get(request_id)
@@ -338,14 +342,78 @@ class Hub:
             raise HubError("request_not_found", "Unknown request.", 404)
         return req
 
+    # ------------------------------------------------------------------ idempotency
+    def _duplicate(self, key: str | None, digest: str) -> BridgeRequest | None:
+        """The original request when ``key`` was used before. The same key with another payload is refused."""
+        if not key:
+            return None
+        rec = self.idem.get(key)
+        if rec is None:
+            return None
+        if rec.digest != digest:
+            raise HubError(
+                "idempotency_key_conflict",
+                "This idempotency key was already used for a different request. Nothing was sent.",
+                409,
+            )
+        logger.info("duplicate idempotency key ignored request=%s status=%s", rec.request_id, rec.status)
+        return self._from_record(rec)
+
+    def _record_new(self, req: BridgeRequest, digest: str) -> BridgeRequest | None:
+        """Write the request down before it is queued. Returns the original if another caller got the key first."""
+        created = self.idem.create(
+            key=req.idempotency_key,
+            request_id=req.request_id,
+            kind=req.kind,
+            digest=digest,
+            tab_id=req.tab_id,
+            timeout_ms=req.timeout_ms,
+        )
+        if created is not None:
+            return None
+        rec = self.idem.get(req.idempotency_key)
+        if rec is None:  # pragma: no cover - the key vanished between two reads
+            raise HubError("idempotency_unavailable", "The request could not be recorded.", 503)
+        if rec.digest != digest:
+            raise HubError("idempotency_key_conflict", "This idempotency key was already used for a different request.", 409)
+        return self._from_record(rec)
+
+    def _from_record(self, rec: Record) -> BridgeRequest:
+        """The live request, or one rebuilt from its durable record (after a restart, or once evicted from memory)."""
+        live = self.requests.get(rec.request_id)
+        if live is not None:
+            return live
+        req = BridgeRequest(
+            request_id=rec.request_id,
+            idempotency_key=rec.key,
+            tab_id=rec.tab_id,
+            kind=cast(Literal["prompt", "command"], rec.kind),
+            timeout_ms=rec.timeout_ms,
+            status=cast(RequestStatus, rec.status),
+            content=rec.content,
+            data=rec.data,
+            error=rec.error,
+            created_at=rec.created_at,
+            finished_at=rec.finished_at,
+            dispatched=rec.dispatched,
+        )
+        if req.final:
+            req.done.set()
+        self.requests[req.request_id] = req
+        return req
+
+    def _mark_dispatched(self, req: BridgeRequest) -> None:
+        """Written BEFORE the page is told: a crash while sending then leaves 'uncertain', never 'not delivered'."""
+        req.dispatched = True
+        self.idem.update(req.request_id, status="running", dispatched=True)
+
     def submit_prompt(
         self, tab_id: str, text: str, idempotency_key: str | None, timeout_ms: int | None
     ) -> tuple[BridgeRequest, bool]:
-        if idempotency_key and idempotency_key in self.by_key:
-            existing = self.requests.get(self.by_key[idempotency_key])
-            if existing is not None:
-                logger.info("duplicate idempotency key ignored request=%s", existing.request_id)
-                return existing, True
+        digest = payload_digest("prompt", text=text)
+        duplicate = self._duplicate(idempotency_key, digest)
+        if duplicate is not None:
+            return duplicate, True
         tab = self.get_tab(tab_id)
         if not text.strip():
             raise HubError("text_required", "The prompt is empty.", 422)
@@ -359,6 +427,9 @@ class Hub:
             text=text,
             timeout_ms=timeout_ms or self.settings.default_request_timeout_ms,
         )
+        raced = self._record_new(req, digest)
+        if raced is not None:
+            return raced, True
         self._remember(req)
         tab.queue.append(req)
         tab.record("queued", req.request_id)
@@ -371,12 +442,12 @@ class Hub:
     def submit_command(
         self, tab_id: str, name: str, args: dict[str, Any], idempotency_key: str | None, timeout_ms: int | None
     ) -> tuple[BridgeRequest, bool]:
-        if idempotency_key and idempotency_key in self.by_key:
-            existing = self.requests.get(self.by_key[idempotency_key])
-            if existing is not None:
-                return existing, True
-        tab = self.get_tab(tab_id)
         clean = self._validate_command(name, args)
+        digest = payload_digest("command", command=name, args=clean)
+        duplicate = self._duplicate(idempotency_key, digest)
+        if duplicate is not None:
+            return duplicate, True
+        tab = self.get_tab(tab_id)
         req = BridgeRequest(
             request_id=f"req_{uuid.uuid4().hex[:20]}",
             idempotency_key=idempotency_key or uuid.uuid4().hex,
@@ -387,6 +458,9 @@ class Hub:
             text=clean.get("text"),
             timeout_ms=timeout_ms or self.settings.default_command_timeout_ms,
         )
+        raced = self._record_new(req, digest)
+        if raced is not None:
+            return raced, True
         self._remember(req)
         tab.record(f"command:{name}", req.request_id)
         if name in QUEUE_BYPASS_COMMANDS:
@@ -484,6 +558,14 @@ class Hub:
         req.finished_at = _now()
         if req.started_at is None:
             req.started_at = req.finished_at
+        self.idem.update(
+            req.request_id,
+            status=status,
+            content=req.content,
+            data=req.data,
+            error=req.error,
+            finished=True,
+        )
         req.done.set()
         logger.info(
             "request finished request=%s status=%s chars=%d ms=%d error=%s",
@@ -559,7 +641,7 @@ class Hub:
     async def _run_side(self, tab: TabSession, req: BridgeRequest) -> None:
         req.status = "running"
         req.started_at = _now()
-        req.dispatched = True
+        self._mark_dispatched(req)
         self.publish_request(req)
         assert req.command is not None
         sent = await self.send(
@@ -625,7 +707,7 @@ class Hub:
                 args=req.args,
                 timeout_ms=req.timeout_ms,
             ).model_dump()
-        req.dispatched = True
+        self._mark_dispatched(req)
         if not await self.send(tab, out):
             self._finish(
                 req,

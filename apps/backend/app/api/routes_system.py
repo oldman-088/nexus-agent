@@ -80,8 +80,10 @@ async def tools(ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
 
 
 class ResolveBody(BaseModel):
-    outcome: str
+    outcome: str  # succeeded | failed | replay
     note: str = Field(default="", max_length=500)
+    result: str | None = Field(default=None, max_length=60_000)  # the model's answer, if the owner has it
+    confirm_replay: bool = False
 
 
 @router.get("/external-operations")
@@ -99,7 +101,10 @@ async def external_operations(
 
 @router.post("/external-operations/{op_id}/resolve")
 async def resolve_external_operation(op_id: str, body: ResolveBody, ctx: Ctx, session: Session) -> dict[str, Any]:
-    return ext_ops.view(await ext_ops.resolve(session, ctx, op_id, body.outcome, body.note))
+    return ext_ops.view(await ext_ops.resolve(
+            session, ctx, op_id, body.outcome, body.note, result=body.result, confirm_replay=body.confirm_replay
+        )
+    )
 
 
 @router.get("/audit")

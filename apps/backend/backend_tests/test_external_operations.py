@@ -120,11 +120,18 @@ async def test_an_owner_confirmed_success_is_replayed_not_repeated(env: Env) -> 
     await ext.begin(env.c.db, organization_id=org, key=key, kind="tool_call", target="shell", idempotency="none")
     await ext.begin(env.c.db, organization_id=org, key=key, kind="tool_call", target="shell", idempotency="none")
     [row] = await ops(env, status="unknown")
-    assert (
+    assert (  # a risky operation is not resolved without saying what was checked
         await env.api("POST", f"/external-operations/{row['id']}/resolve", json={"outcome": "succeeded"})
+    ).status_code == 422
+    assert (
+        await env.api(
+            "POST",
+            f"/external-operations/{row['id']}/resolve",
+            json={"outcome": "succeeded", "note": "checked: the change is there"},
+        )
     ).status_code == 200
     got = await ext.begin(env.c.db, organization_id=org, key=key, kind="tool_call", target="shell", idempotency="none")
-    assert got.action == "replay" and got.output["resolved_by_owner"] is True
+    assert got.action == "confirmed" and got.output["resolved_by_owner"] is True and got.output["result_unavailable"]
     assert (
         await env.api("POST", f"/external-operations/{row['id']}/resolve", json={"outcome": "failed"})
     ).status_code == 409

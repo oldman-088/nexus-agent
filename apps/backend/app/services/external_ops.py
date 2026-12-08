@@ -44,7 +44,7 @@ def digest(value: Any) -> str:
 
 @dataclass
 class Begin:
-    action: str  # run | replay | blocked
+    action: str  # run | replay | blocked | confirmed (the owner says it was done; its result was never recorded)
     id: str
     attempts: int
     output: Any = None
@@ -100,6 +100,8 @@ async def begin(
             s.add(row)
             await s.commit()
             return Begin("run", row.id, 1)
+        if confirmed_without_result(row):
+            return Begin("confirmed", row.id, row.attempts, row.output)  # done for good: never dispatched again
         if row.status == "succeeded" and not row.settled:
             return Begin("replay", row.id, row.attempts, row.output)  # done, and nobody has used the result yet
         if row.status in ("started", "unknown") and idempotency not in SAFE_TO_REPEAT:
@@ -118,7 +120,11 @@ async def begin(
             return Begin("blocked", row.id, row.attempts)
         row.attempts += 1
         row.settled = False
-        _note(row, "started", "attempt again" + (" (same key)" if row.idempotency == "provider" else ""))
+        row.resolved_by = None  # the owner's decision is used up by this dispatch (it stays in history and audit)
+        if row.status == "replay":  # the owner authorised exactly this one more dispatch
+            _note(row, "started", "replay authorised by the owner: dispatching once more")
+        else:
+            _note(row, "started", "attempt again" + (" (same key)" if row.idempotency == "provider" else ""))
         await s.commit()
         return Begin("run", row.id, row.attempts)
 
@@ -173,7 +179,7 @@ async def settle(db: Database, *, organization_id: str, key: str) -> None:
                 )
             )
         ).scalar_one_or_none()
-        if row is not None and not row.settled:
+        if row is not None and not row.settled and not row.resolved_by:  # an owner's resolution is never "used up"
             row.settled = True
             await s.commit()
 
@@ -228,30 +234,76 @@ async def list_operations(
     return list(rows.scalars())
 
 
+def confirmed_without_result(row: ExternalOperation) -> bool:
+    """The owner confirmed this operation happened but nothing recorded what it returned."""
+    return bool(
+        row.status == "succeeded"
+        and row.resolved_by
+        and isinstance(row.output, dict)
+        and row.output.get("result_unavailable")
+    )
+
+
+MIN_NOTE = 10  # characters of a real explanation ("checked the file: it exists"), not "ok"
+MIN_REPLAY_NOTE = 25
+
+
 async def resolve(
-    session: AsyncSession, ctx: AuthContext, op_id: str, outcome: str, note: str = ""
+    session: AsyncSession,
+    ctx: AuthContext,
+    op_id: str,
+    outcome: str,
+    note: str = "",
+    *,
+    result: str | None = None,
+    confirm_replay: bool = False,
 ) -> ExternalOperation:
-    """The owner says what really happened to an operation whose outcome was unknown."""
+    """The owner says what really happened to an operation whose outcome was unknown. Three different things:
+
+    * ``succeeded``  it DID happen. Never dispatched again. A model's answer is only kept if the owner supplies it
+                     (``result``); otherwise the record honestly says the result is unavailable.
+    * ``failed``     it did NOT happen (checked). A later attempt is a normal first attempt.
+    * ``replay``     nobody can tell, and the owner accepts the risk of a second delivery. Needs ``confirm_replay`` and
+                     a longer note, allows exactly ONE more dispatch, and is audited as a risk acceptance.
+    """
     require(ctx, "settings:write")
-    if outcome not in ("succeeded", "failed"):
-        raise AppError("invalid_outcome", "The outcome must be succeeded or failed.", 422)
+    if outcome not in ("succeeded", "failed", "replay"):
+        raise AppError("invalid_outcome", "The outcome must be succeeded, failed or replay.", 422)
     row = await session.get(ExternalOperation, op_id)
     if row is None or row.organization_id != ctx.organization_id:
         raise NotFound("Operation")
     if row.status != "unknown":
         raise AppError("not_unknown", "Only an operation whose outcome is unknown can be resolved.", 409)
+    risky = row.kind == "tool_call" or row.idempotency == "none"
+    text = " ".join(note.split())
+    if (risky or outcome == "replay") and len(text) < (MIN_REPLAY_NOTE if outcome == "replay" else MIN_NOTE):
+        need = MIN_REPLAY_NOTE if outcome == "replay" else MIN_NOTE
+        raise AppError("note_required", f"Explain what you checked (at least {need} characters).", 422)
+    if outcome == "replay" and not confirm_replay:
+        raise AppError(
+            "replay_not_confirmed",
+            "Replaying may deliver the action twice. Send confirm_replay=true to accept that risk.",
+            422,
+        )
+    if result is not None and (outcome != "succeeded" or row.kind != "model_call"):
+        raise AppError("result_not_allowed", "A result can only be given for a succeeded model call.", 422)
     if outcome == "succeeded":
-        row.output = {"resolved_by_owner": True, "note": note[:500]}
+        row.output = (
+            result[:MAX_STORED]
+            if result is not None and result.strip()
+            else {"resolved_by_owner": True, "result_unavailable": True, "note": text[:500]}
+        )
     row.resolved_by = ctx.user_id
-    _note(row, outcome, f"owner: {note[:300]}")
+    row.settled = False
+    _note(row, outcome, f"owner: {text[:300]}")
     await audit(
         session,
         ctx.organization_id,
-        "external_op.resolve",
+        "external_op.replay_authorized" if outcome == "replay" else "external_op.resolve",
         user_id=ctx.user_id,
         target_type=row.kind,
         target_id=row.target,
-        details={"op": row.id, "outcome": outcome},
+        details={"op": row.id, "outcome": outcome, "result_supplied": result is not None, "note": text[:300]},
     )
     await session.commit()
     return row

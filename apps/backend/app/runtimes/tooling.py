@@ -188,8 +188,8 @@ async def run_tool_call(
             run_id=ctx.run_id,
             input_value=prepared.input,
         )
-        if op.action == "replay":  # this very call already ran and its result was recorded: do not run it twice
-            return {"ok": True, "output": op.output}
+        if op.action in ("replay", "confirmed"):  # this very call already ran: do not run it twice
+            return {"ok": True, "output": op.output}  # (a confirmed one says honestly that no result was recorded)
         if op.action == "blocked":
             message = (
                 "This action may already have run: its result was never recorded. It was not run again. "

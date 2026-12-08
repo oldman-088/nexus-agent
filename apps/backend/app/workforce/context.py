@@ -400,6 +400,12 @@ async def call_role(
         )
         if op.action == "replay" and isinstance(op.output, str):
             return op.output  # this very request was already answered and nobody used the answer yet
+        if op.action in ("confirmed", "replay"):  # done, but no text of the answer exists: never ask again to find out
+            raise ConnectionFailure(
+                "result_unavailable",
+                "The owner confirmed this request was delivered, but its answer was never recorded. It was not sent "
+                "again and no answer is invented. Supply the answer when resolving, or authorise a replay.",
+            )
         if op.action == "blocked":
             raise ConnectionFailure(
                 "outcome_unknown",

@@ -1,4 +1,4 @@
-import { Activity, BarChart3, BookOpen, Bot, Brain, CalendarClock, Cable, CheckCheck, GitPullRequest, LayoutDashboard, type LucideIcon, MessageSquare, Network, Plug, Rocket, ScrollText, Settings, SquareTerminal, Users, Waypoints, Workflow } from "lucide-react";
+import { Activity, BarChart3, BookOpen, Bot, Brain, CalendarClock, Cable, CheckCheck, GitPullRequest, LayoutDashboard, type LucideIcon, MessageSquare, Network, Plug, Rocket, ScrollText, Settings, ShieldAlert, SquareTerminal, Users, Waypoints, Workflow } from "lucide-react";
 
 export interface NavItem {
   to: string;
@@ -60,6 +60,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/connections", key: "nav.connections", icon: Cable },
       { to: "/providers", key: "nav.providers", icon: Activity },
+      { to: "/operations", key: "nav.operations", icon: ShieldAlert },
       { to: "/mcp", key: "nav.mcp", icon: Plug },
     ],
   },

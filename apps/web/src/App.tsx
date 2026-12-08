@@ -12,6 +12,7 @@ import { AuthGate } from "@/features/auth/AuthGate";
 import { useBridgeEvents } from "@/features/bridge/hooks/useBridgeEvents";
 import { ChatPage } from "@/features/chat/ChatPage";
 import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
+import { OperationsPage } from "@/features/operations/OperationsPage";
 import { ProvidersPage } from "@/features/providers/ProvidersPage";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { useEventSocket } from "@/features/events/useEventSocket";
@@ -76,6 +77,7 @@ const router = createHashRouter([
       { path: "approvals", element: <ApprovalsPage /> },
       { path: "connections", element: <ConnectionsPage /> },
       { path: "providers", element: <ProvidersPage /> },
+      { path: "operations", element: <OperationsPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <Navigate to="/" replace /> },
     ],

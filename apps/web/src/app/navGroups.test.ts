@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NAV_GROUPS, groupOf } from "./navGroups";
 
-const BEFORE = ["/", "/agents", "/teams", "/missions", "/bridge", "/pull-requests", "/workflows", "/workspaces", "/dashboard", "/runs", "/approvals", "/knowledge", "/memory", "/mcp", "/schedules", "/observability", "/audit", "/connections", "/providers", "/org-map", "/settings"];
+const BEFORE = ["/", "/agents", "/teams", "/missions", "/bridge", "/pull-requests", "/workflows", "/workspaces", "/dashboard", "/runs", "/approvals", "/knowledge", "/memory", "/mcp", "/schedules", "/observability", "/audit", "/connections", "/providers", "/operations", "/org-map", "/settings"];
 
 describe("navigation groups", () => {
   it("keeps every route that existed, once, and has the seven groups", () => {

@@ -37,7 +37,8 @@
       "knowledge": "Knowledge",
       "system": "System"
     },
-    "providers": "Provider status"
+    "providers": "Provider status",
+    "operations": "External operations"
   },
   "common": {
     "back": "Back",
@@ -1912,5 +1913,78 @@
     "support": "Support requested for",
     "report": "Report to the general manager",
     "noReport": "The leader has not reported yet."
+  },
+  "operations": {
+    "title": "External operations",
+    "subtitle": "Every action that reached outside NEXUS, whether it is known to have happened, and what was decided about the doubtful ones.",
+    "filter": "Filter by state",
+    "empty": "Nothing has been recorded yet.",
+    "loadFailed": "The operations could not be loaded.",
+    "filterOption": {
+      "all": "All",
+      "unknown": "Outcome unknown",
+      "started": "Started",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "replay": "Replay authorized"
+    },
+    "status": {
+      "unknown": "Outcome unknown",
+      "started": "Started",
+      "succeeded": "Succeeded",
+      "succeededByOwner": "Succeeded (confirmed by the owner)",
+      "failed": "Failed (nothing happened)",
+      "failedByOwner": "Not done (confirmed by the owner)",
+      "replayAuthorized": "Replay authorized"
+    },
+    "kind": {
+      "model_call": "Model call",
+      "tool_call": "Tool action"
+    },
+    "mode": {
+      "provider": "The provider recognises a repeated key",
+      "stateless": "Asking again is harmless",
+      "none": "A repeat cannot be recognised"
+    },
+    "attempts_one": "{{count}} attempt",
+    "attempts_other": "{{count}} attempts",
+    "unknownExplained": "This may already have happened. NEXUS will not send it again on its own.",
+    "noResultRecorded": "Confirmed as delivered, but no answer text was recorded. Nothing was invented.",
+    "resolve": "Decide",
+    "details": "Details",
+    "hide": "Hide",
+    "identity": "Identity",
+    "guarantee": "Repeat protection",
+    "mission": "Mission / run",
+    "agent": "Agent",
+    "sentUnder": "Sent under keys",
+    "error": "Error",
+    "historyTitle": "History",
+    "resolveTitle": "What happened to this operation?",
+    "resolveIntro": "Check the outside service first. Your decision is recorded with your name.",
+    "duplicateWarning": "Warning: if this action reached the outside world, doing it again can duplicate its effect (a second message, a second change).",
+    "whatHappened": "Your decision",
+    "outcome": {
+      "succeeded": "It was done",
+      "failed": "It was NOT done",
+      "replay": "I do not know, and I accept a possible duplicate"
+    },
+    "outcomeHelp": {
+      "succeeded": "Records success. It is never sent again.",
+      "failed": "Only if you checked and found no trace. The next attempt is then a normal first attempt.",
+      "replay": "A separate, risky decision: allows exactly one more send."
+    },
+    "answerOptional": "The answer, if you have it (optional)",
+    "noAnswerHint": "If you leave it empty, the record says the answer is unavailable. Nothing is invented.",
+    "confirmReplay": "I understand this may deliver the action twice, and I authorize one more send.",
+    "submit": {
+      "succeeded": "Confirm it was done",
+      "failed": "Confirm it was not done",
+      "replay": "Authorize one replay"
+    },
+    "resolved": "Decision recorded.",
+    "failedToSave": "The decision could not be saved.",
+    "noteOptional": "What did you check? (optional)",
+    "noteMin": "What did you check? (at least {{min}} characters)"
   }
 }

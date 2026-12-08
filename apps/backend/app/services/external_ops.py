@@ -16,9 +16,12 @@ Providers are treated by what they really support; nothing here assumes idempote
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import hashlib
 import json
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -71,6 +74,19 @@ def _note(row: ExternalOperation, status: str, note: str = "") -> None:
     row.status, row.updated_at = status, time.time()
 
 
+def _uninterruptible[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
+    """A ledger write is never torn in half by a cancellation (a shutdown, a stop): it finishes, then the caller is
+    cancelled. A write cut off mid-statement leaves a half-closed database connection and can leave the record in a
+    state nobody wrote."""
+
+    @functools.wraps(fn)
+    async def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        return await asyncio.shield(asyncio.ensure_future(fn(*args, **kwargs)))
+
+    return run
+
+
+@_uninterruptible
 async def begin(
     db: Database,
     *,
@@ -216,6 +232,7 @@ async def _cas(s: AsyncSession, stmt: Executable) -> int:
     return int(cast("CursorResult[Any]", await s.execute(stmt)).rowcount)
 
 
+@_uninterruptible
 async def note_sent(db: Database, *, organization_id: str, key: str, transport_key: str | None) -> None:
     """Write down the key an attempt is REALLY being sent under, before it is sent."""
     if transport_key is None:
@@ -238,6 +255,7 @@ async def note_sent(db: Database, *, organization_id: str, key: str, transport_k
         await s.commit()
 
 
+@_uninterruptible
 async def finish(
     db: Database,
     *,
@@ -279,6 +297,7 @@ async def finish(
         await s.commit()
 
 
+@_uninterruptible
 async def settle(db: Database, *, organization_id: str, key: str) -> None:
     """The caller has used the recorded success: a later request with the same key is a new attempt, not a replay."""
     async with db.session() as s:

@@ -275,3 +275,7 @@ async def test_a_manual_restart_cannot_replay_an_operation_that_is_still_unknown
     async with env.c.db.session() as s:
         task = await s.get(Task, failed["id"])
         assert task is not None and task.restarts == 1
+        [old] = await session_rows(s, f"model:{m['id']}:{failed['id']}:older-unknown")
+        # the earlier operation is still there with its whole history: a new identity erased nothing
+        assert old.id == op.id and old.status == "failed" and old.resolved_by
+        assert [h["status"] for h in old.history][-1] == "failed" and len(old.history) >= 3

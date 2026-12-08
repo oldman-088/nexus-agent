@@ -135,3 +135,48 @@ async def owner_org_id(env: Env) -> str:
 
 
 __all__ = ["Callable", "ConnectionFailure", "Env", "ScriptedConnection"]
+
+
+# ------------------------------------------------------------------------------- hang diagnostics (opt-in)
+def _install_hang_dump() -> None:
+    """``NEXUS_TEST_HANG_DUMP=<seconds> pytest ...`` prints every pending asyncio task with its stack, and the
+    threads, once after that many seconds. Finds where an intermittent hang sits; inert unless the variable is set."""
+    import asyncio.base_events as be
+    import faulthandler
+    import os
+    import sys
+    import threading
+    import time
+
+    delay = float(os.environ.get("NEXUS_TEST_HANG_DUMP", "0") or 0)
+    if delay <= 0:
+        return
+    loops: list[asyncio.AbstractEventLoop] = []
+    original = be.BaseEventLoop.run_until_complete
+
+    def tracked(self: asyncio.BaseEventLoop, future: Any) -> Any:
+        if self not in loops:
+            loops.append(self)
+        return original(self, future)
+
+    be.BaseEventLoop.run_until_complete = tracked  # type: ignore[method-assign]
+
+    def dump() -> None:
+        time.sleep(delay)
+        faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+        for loop in loops:
+            if loop.is_closed():
+                continue
+
+            def show(loop: asyncio.AbstractEventLoop = loop) -> None:
+                for task in asyncio.all_tasks(loop):
+                    if not task.done():
+                        print(f"PENDING {task.get_name()} cancelling={task.cancelling()}", file=sys.stderr)
+                        task.print_stack(limit=8, file=sys.stderr)
+
+            loop.call_soon_threadsafe(show)
+
+    threading.Thread(target=dump, daemon=True, name="hang-dump").start()
+
+
+_install_hang_dump()

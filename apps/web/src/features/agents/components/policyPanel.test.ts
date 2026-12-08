@@ -30,7 +30,7 @@ describe("the agent schema", () => {
     const spec = AgentSpecSchema.parse({
       name: "A", description: "", role: "", specialization: "", skills: [], responsibilities: "", goal: "", instructions: "",
       runtime: "native", connection_id: null, model_settings: { model: null, max_tokens: null }, tools: [], tool_config: {},
-      approval_tools: [], limits: { max_steps: 1, timeout_s: 1, max_tool_calls: 1 }, permissions: {}, avatar_color: "#000",
+      approval_tools: [], limits: { max_steps: 1, timeout_s: 1, max_tool_calls: 1 }, permissions: {}, avatar_color: "token",
       retry_policy: { max_retries: 1 },
     });
     expect(spec.retry_policy).toEqual({ max_retries: 1 });

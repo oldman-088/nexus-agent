@@ -14,6 +14,7 @@ from app.core.rbac import AuthContext, require
 from app.db.models import (
     Agent,
     AgentVersion,
+    ExternalOperation,
     Mission,
     Organization,
     PullRequest,
@@ -397,6 +398,31 @@ async def cancel_mission(session: AsyncSession, ctx: AuthContext, mission_id: st
     return m
 
 
+async def _refuse_while_unresolved(session: AsyncSession, task: Task) -> None:
+    """A restart gives the task's model calls a new identity, which would resend a message that may already have
+    arrived. So the owner must first say what happened to every operation of this task that is still in doubt."""
+    doubtful = (
+        (
+            await session.execute(
+                select(ExternalOperation.id).where(
+                    ExternalOperation.organization_id == task.organization_id,
+                    ExternalOperation.task_id == task.id,
+                    ExternalOperation.status.in_(("started", "unknown")),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if doubtful:
+        raise AppError(
+            "unresolved_operations",
+            f"{len(doubtful)} operation(s) of this task may already have happened. Resolve them first "
+            "(confirm done, confirm not done, or authorise a replay), then restart the task.",
+            409,
+        )
+
+
 async def retry_task(
     session: AsyncSession, ctx: AuthContext, mission_id: str, task_id: str, engine: WorkforceEngine
 ) -> Task:
@@ -407,6 +433,7 @@ async def retry_task(
         raise NotFound("Task")
     if t.status not in ("failed", "cancelled"):
         raise AppError("cannot_retry", "Only a failed or cancelled task can be retried.", 409)
+    await _refuse_while_unresolved(session, t)
     t.status, t.attempts, t.error, t.excluded_agents, t.finished_at = "pending", 0, None, [], None
     t.restarts += 1  # the model calls of the new run are a new identity, never the old attempt's
     if m.status == "failed":
@@ -437,6 +464,7 @@ async def reassign_task(
         raise AppError("not_a_worker", "Choose a worker from this mission's team.", 422)
     t.assigned_agent_id, t.excluded_agents = agent_id, [a for a in (t.excluded_agents or []) if a != agent_id]
     if t.status == "failed":
+        await _refuse_while_unresolved(session, t)
         t.status, t.attempts, t.error, t.finished_at = "pending", 0, None, None
         t.restarts += 1
         if m.status == "failed":

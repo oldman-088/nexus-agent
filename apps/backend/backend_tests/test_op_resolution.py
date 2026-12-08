@@ -228,3 +228,50 @@ async def test_only_owners_and_admins_resolve_and_only_unknown_operations(env: E
     assert (await resolve(env, op, outcome="failed", note="I checked and nothing happened")).status_code == 409
     assert conn.sends == []
     await env.api("POST", f"/missions/{mid}/cancel")
+
+
+async def session_rows(s: Any, key: str) -> list[Any]:
+    from app.db.models import ExternalOperation
+    from sqlalchemy import select
+
+    return list((await s.execute(select(ExternalOperation).where(ExternalOperation.op_key == key))).scalars())
+
+
+async def test_a_manual_restart_cannot_replay_an_operation_that_is_still_unknown(env: Env) -> None:
+    """A restart gives the task calls a new identity, so it is refused until the owner decided about the old one."""
+    from app.db.models import Task
+    from app.services import external_ops as ext_ops
+
+    from .team_helpers import drive
+
+    t = await make_team(env, limits={"max_replans": 0})
+    m = await new_mission(env, t["team"]["id"], objective="Build it [fail-always]", auto_approve_plan=True)
+    d = await drive(env, m["id"])
+    failed = next(x for x in d["tasks"] if x["status"] == "failed")
+    org = await owner_org_id(env)
+    kw: dict[str, Any] = {
+        "organization_id": org,
+        "key": f"model:{m['id']}:{failed['id']}:older-unknown",
+        "kind": "model_call",
+        "target": "c",
+        "idempotency": "none",
+        "mission_id": m["id"],
+        "task_id": failed["id"],
+    }
+    await ext_ops.begin(env.c.db, input_value="x", **kw)
+    assert (await ext_ops.begin(env.c.db, input_value="x", **kw)).action == "blocked"  # now: unknown
+    url = f"/missions/{m['id']}/tasks/{failed['id']}"
+    refused = await env.api("POST", f"{url}/retry")
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "unresolved_operations"
+    async with env.c.db.session() as s:
+        task = await s.get(Task, failed["id"])
+        assert task is not None and task.status == "failed" and task.restarts == 0  # nothing changed
+        [op] = await session_rows(s, f"model:{m['id']}:{failed['id']}:older-unknown")
+        assert op.status == "unknown"  # and the old record was not touched
+    # once the owner has decided it was NOT done, the restart is allowed and runs under a new identity
+    resolved = await resolve(env, op.id, outcome="failed", note="nothing was sent, I checked the provider")
+    assert resolved.status_code == 200
+    assert (await env.api("POST", f"{url}/retry")).status_code == 200
+    async with env.c.db.session() as s:
+        task = await s.get(Task, failed["id"])
+        assert task is not None and task.restarts == 1

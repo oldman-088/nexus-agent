@@ -26,6 +26,10 @@ export const ProviderSchema = z.object({
   fallback_for: z.array(Ref),
   alternatives: z.array(z.object({ id: z.string(), name: z.string(), state: z.string() })),
   worked: z.object({ successes: z.number(), last_success_at: z.number().nullable() }),
+  is_mock: z.boolean().default(false),
+  last_check_age_s: z.number().nullable().default(null),
+  stale: z.boolean().default(true),
+  simulated: z.object({ successes: z.number(), last_success_at: z.number().nullable() }).default({ successes: 0, last_success_at: null }),
 });
 export type ProviderRow = z.infer<typeof ProviderSchema>;
 const Overview = z.object({ connections: z.array(ProviderSchema) });
@@ -41,6 +45,14 @@ export const STATE_TONE: Record<string, "success" | "danger" | "warning" | "neut
 };
 
 const GROUPS = ["local", "api", "browser_bridge", "other"] as const;
+
+export function ageLabel(seconds: number | null, never: string): string {
+  if (seconds === null) return never;
+  if (seconds < 90) return `${seconds}s`;
+  if (seconds < 5400) return `${Math.round(seconds / 60)}m`;
+  if (seconds < 172800) return `${Math.round(seconds / 3600)}h`;
+  return `${Math.round(seconds / 86400)}d`;
+}
 
 function when(ts: number | null, never: string): string {
   return ts ? new Date(ts * 1000).toLocaleString() : never;
@@ -93,8 +105,9 @@ export function ProvidersPage() {
                   </div>
                   <dl className="grid gap-x-6 gap-y-1 text-sm md:grid-cols-2">
                     <div><dt className="inline text-nx-muted">{t("providers.lastOk")}: </dt><dd className="inline">{when(r.last_ok_at, t("providers.never"))}</dd></div>
+                    <div><dt className="inline text-nx-muted">{t("providers.checkedAgo")}: </dt><dd className="inline" dir="ltr">{ageLabel(r.last_check_age_s, t("providers.never"))}{r.stale && r.last_check_age_s !== null ? <> · <Badge tone="warning">{t("providers.stale")}</Badge></> : null}</dd></div>
                     <div><dt className="inline text-nx-muted">{t("providers.latency")}: </dt><dd className="inline" dir="ltr">{r.latency_ms === null ? t("providers.unknown") : `${r.latency_ms} ms`}</dd></div>
-                    <div><dt className="inline text-nx-muted">{t("providers.worked")}: </dt><dd className="inline">{r.worked.successes > 0 ? t("providers.workedTimes", { count: r.worked.successes, when: when(r.worked.last_success_at, "") }) : t("providers.neverWorked")}</dd></div>
+                    <div><dt className="inline text-nx-muted">{t("providers.worked")}: </dt><dd className="inline">{r.worked.successes > 0 ? t("providers.workedTimes", { count: r.worked.successes, when: when(r.worked.last_success_at, "") }) : r.is_mock ? t("providers.simulatedOnly", { count: r.simulated.successes }) : t("providers.neverWorked")}</dd></div>
                     <div><dt className="inline text-nx-muted">{t("providers.agents")}: </dt><dd className="inline" dir="auto">{r.agents.map((a) => a.name).join("، ") || t("providers.none")}</dd></div>
                     <div className="md:col-span-2"><dt className="inline text-nx-muted">{t("providers.alternatives")}: </dt><dd className="inline" dir="auto">{r.alternatives.map((a) => `${a.name} (${t(`providers.state.${a.state}`, { defaultValue: a.state })})`).join("، ") || t("providers.none")}</dd></div>
                   </dl>

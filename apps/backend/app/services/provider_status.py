@@ -90,6 +90,14 @@ def group_of(row: ProviderConnection) -> str:
     return "other"
 
 
+def is_mock(row: ProviderConnection) -> bool:
+    """A built-in simulator, not a real provider: what it answers says nothing about any real service."""
+    return row.kind == "custom" and (row.config or {}).get("engine") == "demo"
+
+
+STALE_AFTER_S = 15 * 60  # a check older than this is shown as stale: the answer may no longer be true
+
+
 def provider_label(row: ProviderConnection) -> str:
     cfg = row.config or {}
     if cfg.get("provider"):
@@ -149,6 +157,8 @@ async def overview(session: AsyncSession, ctx: AuthContext) -> list[dict[str, An
                     ExternalOperation.organization_id == org,
                     ExternalOperation.kind == "model_call",
                     ExternalOperation.status == "succeeded",
+                    ExternalOperation.resolved_by.is_(None),  # not a success the owner declared by hand
+                    ExternalOperation.output_chars > 0,  # an empty answer is not a task done
                 )
                 .group_by(ExternalOperation.target)
             )
@@ -158,6 +168,12 @@ async def overview(session: AsyncSession, ctx: AuthContext) -> list[dict[str, An
     for r in rows:
         n_runs, last_run = runs.get(r.id, (0, None))
         n_calls, last_call = calls.get(r.id, (0, None))
+        mock = is_mock(r)
+        score = {
+            "successes": int(n_runs) + int(n_calls),
+            "last_success_at": max([t for t in (last_run, last_call) if t is not None], default=None),
+        }
+        age = None if r.last_check_at is None else max(0, int(time.time() - r.last_check_at))
         alternatives = [
             {"id": f, "name": by_id[f].name, "state": by_id[f].last_state or "untested", "enabled": by_id[f].enabled}
             for f in sorted(fallbacks_of.get(r.id, set()))
@@ -180,10 +196,12 @@ async def overview(session: AsyncSession, ctx: AuthContext) -> list[dict[str, An
                 "agents": primary.get(r.id, []),
                 "fallback_for": backup.get(r.id, []),
                 "alternatives": alternatives,
-                "worked": {
-                    "successes": int(n_runs) + int(n_calls),
-                    "last_success_at": max([t for t in (last_run, last_call) if t is not None], default=None),
-                },
+                "is_mock": mock,
+                "last_check_age_s": age,
+                "stale": age is None or age > STALE_AFTER_S,
+                # real task successes only; a simulator's answers are listed apart and never count as real
+                "worked": {"successes": 0, "last_success_at": None} if mock else score,
+                "simulated": score if mock else {"successes": 0, "last_success_at": None},
             }
         )
     order = {"local": 0, "api": 1, "browser_bridge": 2, "other": 3}

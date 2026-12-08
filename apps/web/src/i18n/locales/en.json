@@ -1861,6 +1861,9 @@
     }
   },
   "providers": {
+    "checkedAgo": "Checked",
+    "stale": "Stale: check again",
+    "simulatedOnly": "Simulator only: {{count}} simulated answers, none counted as real work",
     "title": "Provider status",
     "subtitle": "Every AI connection: is it reachable, did it really work, and what backs it up.",
     "checkAll": "Check all",

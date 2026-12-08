@@ -318,6 +318,9 @@ def view(r: ExternalOperation) -> dict[str, Any]:
         "error": r.error,
         "history": r.history,
         "resolved_by": r.resolved_by,
+        "epoch": r.epoch,
+        "transport_keys": r.transport_keys or [],  # the keys it was really sent under, in order
+        "result_recorded": r.output_chars > 0,  # whether an answer text exists (the text itself is not listed)
         "created_at": r.created_at,
         "updated_at": r.updated_at,
     }

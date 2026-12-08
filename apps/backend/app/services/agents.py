@@ -289,3 +289,64 @@ async def diff_versions(session: AsyncSession, ctx: AuthContext, agent_id: str, 
         if va.spec.get(key) != vb.spec.get(key):
             out.append({"field": key, "before": va.spec.get(key), "after": vb.spec.get(key)})
     return out
+
+
+async def policy_view(
+    session: AsyncSession, ctx: AuthContext, agent_id: str, gateway: ToolGateway
+) -> dict[str, Any]:
+    """What this agent may do and how it retries, per team it works in: the role's maximum, what the agent's own
+    settings narrow it to, and the retry policy after the team and system ceilings. Read-only; nothing here grants."""
+    from app.db.models import Team, TeamMember
+    from app.workforce.context import DEFAULT_LIMITS
+
+    agent, version = await get_agent(session, ctx, agent_id)
+    spec = version.spec or {}
+    own_perms = agent_permissions.clean(spec.get("permissions"))
+    own_retry = retry_policy.clean(spec.get("retry_policy"))
+    tools = []
+    for name in spec.get("tools") or []:
+        tool = gateway.get(str(name))
+        risk = tool.risk if tool is not None else "medium"  # an MCP tool or an unknown one is never assumed low risk
+        why = agent_permissions.tool_denied(spec.get("permissions"), str(name), risk)
+        tools.append({"name": str(name), "risk": risk, "allowed": why is None, "denied_because": why})
+    memberships = (
+        await session.execute(
+            select(TeamMember, Team)
+            .join(Team, Team.id == TeamMember.team_id)
+            .where(TeamMember.agent_id == agent.id, Team.organization_id == ctx.organization_id)
+        )
+    ).all()
+    teams = []
+    for member, team in memberships:
+        role_max = agent_permissions.role_permissions(member.role)
+        granted = agent_permissions.effective(member.role, spec.get("permissions"))
+        limits = {**DEFAULT_LIMITS, **(team.limits or {})}
+        eff = retry_policy.effective(spec.get("retry_policy"), limits)
+        teams.append(
+            {
+                "team_id": team.id,
+                "team_name": team.name,
+                "role": member.role,
+                "role_maximum": sorted(role_max),
+                "effective": sorted(granted),
+                "narrowed_away": sorted(role_max - granted),
+                "retry": {
+                    "team_max_retries": int(limits["max_retries"]),
+                    "max_retries": eff.max_retries,
+                    "retry_on": list(eff.retry_on),
+                    "backoff_s": eff.backoff_s,
+                    "backoff_max_s": eff.backoff_max_s,
+                    "use_fallback": eff.use_fallback,
+                },
+            }
+        )
+    return {
+        "agent_id": agent.id,
+        "requested": {"permissions": own_perms, "retry_policy": own_retry},
+        "all_actions": sorted(agent_permissions.ALL_ACTIONS),
+        "risks": list(agent_permissions.RISKS),
+        "retry_classes": list(retry_policy.RETRY_CLASSES),
+        "tools": tools,
+        "teams": teams,
+        "note": "A mission's own limits can only lower the retry numbers further; settings can only narrow a role.",
+    }

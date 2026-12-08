@@ -72,6 +72,11 @@ async def get(agent_id: str, ctx: Ctx, session: Session) -> dict[str, Any]:
     return _view(a, v)
 
 
+@router.get("/{agent_id}/policy")
+async def policy(agent_id: str, ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
+    return await svc.policy_view(session, ctx, agent_id, request.app.state.c.gateway)
+
+
 @router.put("/{agent_id}")
 async def update(agent_id: str, body: UpdateBody, ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
     a, v = await svc.update_agent(session, ctx, agent_id, body.spec, request.app.state.c.gateway, body.note)

@@ -170,7 +170,13 @@ async def test_a_mission_records_every_model_call_and_settles_them(env: Env) -> 
         stored = list(
             (await s.execute(select(ExternalOperation).where(ExternalOperation.mission_id == m["id"]))).scalars()
         )
-    assert all(r.settled for r in stored)
+    import re
+
+    worker_calls = [r for r in stored if re.fullmatch(r"model:mis_\w+:task_\w+:\d+", r.op_key)]
+    assert worker_calls and all(r.settled for r in worker_calls)  # the attempt used its answer
+    # every other call (plan, review, summary...) is recorded under its own purpose; an answer nobody used yet stays
+    # replayable, so a resumed mission gets the same answer instead of asking the provider again
+    assert {r.op_key.split(":")[2].split(":")[0] for r in stored if r not in worker_calls} >= {"plan", "review"}
 
 
 async def test_a_provider_that_cannot_recognise_a_repeat_is_never_resent_after_an_uncertain_delivery(env: Env) -> None:

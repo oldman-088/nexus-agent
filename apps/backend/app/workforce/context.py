@@ -330,9 +330,14 @@ async def call_role(
     *,
     task_id: str | None = None,
     timeout_s: float | None = None,
-    key: str | None = None,
+    purpose: str | None = None,
 ) -> str:
-    """One single-turn call to a member's connection; the text streams live as agent.stream (fresh message id)."""
+    """One single-turn call to a member's connection; the text streams live as agent.stream (fresh message id).
+
+    ``purpose`` names this invocation inside its mission (``plan:r0:...``, ``review:<pr>:first``...). With the mission
+    id it is the call's stable identity: the same invocation, retried or resumed, always has the same key, so the ledger
+    and the provider can recognise it. A call without a purpose has no identity: it is still made, but an uncertain
+    delivery is never resent (nothing could prove a second copy would not be a duplicate)."""
     from app.connections.base import ConnectionFailure
     from app.core.ids import new_id as nid
 
@@ -377,6 +382,7 @@ async def call_role(
     # What this provider really guarantees about a repeated request. Nothing is assumed: an unknown kind is "unsafe".
     delivery = str(getattr(conn, "delivery", "unsafe"))
     ledger = {"idempotent_key": "provider", "stateless": "stateless"}.get(delivery, "none")
+    key = f"{ctx.mission_id}:{purpose}" if purpose else None
     op_key = f"model:{key}" if key else None
     if op_key:
         op = await ext.begin(
@@ -432,7 +438,7 @@ async def call_role(
         except ConnectionFailure as exc:
             # The link broke before any answer arrived (a browser tab that dropped and reconnects): wait for it and
             # send again. Once text has streamed the answer may be half-delivered, so that is left to the caller.
-            may_resend = (not exc.uncertain) or ledger in ("provider", "stateless")
+            may_resend = (not exc.uncertain) or (key is not None and ledger in ("provider", "stateless"))
             if parts or attempt >= ctx.call_retries or not (exc.uncertain or exc.retryable) or not may_resend:
                 if op_key:
                     unsure = exc.uncertain or bool(parts)

@@ -221,6 +221,7 @@ class TaskRunner:
                     self.c.manager,
                     P.selector_prompt(task.title, [(m.agent_id, m.name, m.role) for m in eligible]),
                     task_id=task.id,
+                    purpose=f"select:{task.id}:{task.attempts + 1}",
                 )
                 chosen = str(extract_json(reply).get("agent_id", ""))
                 pick = next((m for m in eligible if m.agent_id == chosen), None)
@@ -440,6 +441,7 @@ class TaskRunner:
                     await self._objective(), task.key, task.title, task.description, worker.name, worker.role, skills
                 ),
                 task_id=task.id,
+                purpose=f"brief:{task.id}:{attempt}",
             )
         except ConnectionFailure:
             return  # the worker still has the task itself; a silent leader does not block the work
@@ -495,6 +497,7 @@ class TaskRunner:
                     leader,
                     P.lead_support_prompt(await self._objective(), task.key, task.title, code, message, names),
                     task_id=task.id,
+                    purpose=f"support:{task.id}:{task.attempts}",
                 )
             ).strip()
         text = (text or f"Task {task.key} failed ({code}): {message}")[:1500]
@@ -601,7 +604,7 @@ class TaskRunner:
             await self._objective(), task.key, task.title, task.description, attempt, files_now, feedback
         )
         text = await call_role(
-            self.d, self.c, worker, prompt, task_id=task.id, key=f"{self.c.mission_id}:{task.id}:{attempt}"
+            self.d, self.c, worker, prompt, task_id=task.id, purpose=f"{task.id}:{attempt}"
         )
         try:
             try:
@@ -765,6 +768,7 @@ class TaskRunner:
                 reviewer,
                 P.reviewer_prompt(pr.number, pr.title, pr.body, diff, strict, task.description),
                 task_id=task.id,
+                purpose=f"review:{pr.id}:{'strict' if strict else 'first'}",
             )
             try:
                 verdict = parse_verdict(text)

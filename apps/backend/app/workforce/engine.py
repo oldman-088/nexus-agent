@@ -358,6 +358,7 @@ class WorkforceEngine:
         warnings: list[str] = []
         question: str | None = None
         problems: list[str] = []
+        what = str((replan or {}).get("task_id", "initial"))
         for _try in (1, 2):
             text = await self._ask(
                 ctx,
@@ -365,6 +366,7 @@ class WorkforceEngine:
                 prompt
                 + (f"\nYour previous plan was invalid: {'; '.join(problems)}. Fix these problems." if problems else ""),
                 m.id,
+                f"plan:r{m.plan_revision}:c{len(m.clarifications or [])}:{what}:t{_try}",
             )
             if text is None:
                 return
@@ -426,6 +428,7 @@ class WorkforceEngine:
                     else ""
                 ),
                 m.id,
+                f"form:t{_try}",
             )
             if text is None:
                 return False
@@ -553,9 +556,9 @@ class WorkforceEngine:
         )
         return True
 
-    async def _ask(self, ctx: MissionCtx, member: Member, prompt: str, mission_id: str) -> str | None:
+    async def _ask(self, ctx: MissionCtx, member: Member, prompt: str, mission_id: str, purpose: str) -> str | None:
         try:
-            return await call_role(self.d, ctx, member, prompt)
+            return await call_role(self.d, ctx, member, prompt, purpose=purpose)
         except ConnectionFailure as exc:
             await self._fail(ctx, "PLANNER_FAILED", f"{member.name}: {exc.message}")
             return None
@@ -923,7 +926,9 @@ class WorkforceEngine:
             lines = [f"{t.key}: {t.title} — {t.status}" for t in mine]
             text = ""
             with contextlib.suppress(ConnectionFailure):
-                text = (await call_role(self.d, ctx, leader, P.squad_report_prompt(m.objective, lines))).strip()
+                text = (await call_role(
+                    self.d, ctx, leader, P.squad_report_prompt(m.objective, lines), purpose=f"squad:{leader.agent_id}"
+                )).strip()
             text = (text or "; ".join(lines))[:2000]
             reports[leader.agent_id] = text
             done = sum(1 for t in mine if t.status == "completed")
@@ -977,7 +982,9 @@ class WorkforceEngine:
                 can_summarize = False  # refused and audited; the plain summary above is used
         if ctx.manager is not None and can_summarize:
             with contextlib.suppress(ConnectionFailure):  # otherwise the deterministic summary above is used
-                reply = await call_role(self.d, ctx, ctx.manager, P.aggregator_prompt(m.objective, results))
+                reply = await call_role(
+                    self.d, ctx, ctx.manager, P.aggregator_prompt(m.objective, results), purpose="aggregate"
+                )
                 summary = reply or summary
         if ctx.manager:  # announce before the run is closed, so nothing follows run.completed
             await post_message(

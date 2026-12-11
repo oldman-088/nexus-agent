@@ -452,6 +452,9 @@ async def call_role(
     if key:
         current = (op.resume_key if op is not None and op.resume_key else None) or _unused_key(key, used_keys)
     resend_same_key = False
+    # Whether some earlier send of this operation may have arrived. A provider that recognises keys (or none at all)
+    # keeps that doubt until it answers for the request itself: a later send that never got there proves nothing.
+    in_doubt = bool(op is not None and op.resume_key and ledger != "stateless")
     for attempt in range(link_retries + 1):
         if key and attempt > 0 and not resend_same_key:
             current = _unused_key(key, used_keys)
@@ -486,12 +489,20 @@ async def call_role(
                     offset += len(chunk.text)
             break
         except ConnectionFailure as exc:
+            if ledger != "stateless":
+                if exc.answered:
+                    in_doubt = False
+                elif in_doubt:
+                    exc.uncertain = True
+                in_doubt = in_doubt or exc.uncertain
             # The link broke before any answer arrived (a browser tab that dropped and reconnects): wait for it and
             # send again. Once text has streamed the answer may be half-delivered, so that is left to the caller.
             may_resend = (not exc.uncertain) or (key is not None and ledger in ("provider", "stateless"))
             if parts or attempt >= link_retries or not (exc.uncertain or exc.retryable) or not may_resend:
+                if parts and not exc.answered:
+                    exc.uncertain = True  # half an answer arrived: the request certainly got there
                 if op_key:
-                    unsure = exc.uncertain or bool(parts)
+                    unsure = exc.uncertain
                     await ext.finish(
                         deps.db,
                         organization_id=ctx.organization_id,

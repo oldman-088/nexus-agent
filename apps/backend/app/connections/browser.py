@@ -244,7 +244,8 @@ class BrowserSessionConnection:
             )
         code = str(err.get("code") or "PROVIDER_ERROR")
         message = str(err.get("message") or "The provider page reported an error.")
-        raise ConnectionFailure(code, message, uncertain=status == "uncertain" or code == "UNCERTAIN_SUBMISSION")
+        uncertain = status == "uncertain" or code == "UNCERTAIN_SUBMISSION"
+        raise ConnectionFailure(code, message, uncertain=uncertain, answered=not uncertain)
 
     async def _watch(self, request_id: str) -> None:
         """Report queue position and human-needed states while a request waits."""

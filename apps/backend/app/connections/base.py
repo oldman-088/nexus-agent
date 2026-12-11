@@ -71,14 +71,20 @@ class ConnectionHealth(BaseModel):
 
 
 class ConnectionFailure(Exception):
-    """A connection could not produce an answer. ``uncertain`` means the prompt may have been delivered."""
+    """A connection could not produce an answer. ``uncertain`` means the prompt may have been delivered.
 
-    def __init__(self, code: str, message: str, *, retryable: bool = False, uncertain: bool = False) -> None:
+    ``answered`` means the provider itself reported how THIS request ended (it is a verdict on the request, not a
+    problem reaching the provider), so it also settles an earlier attempt under the same key."""
+
+    def __init__(
+        self, code: str, message: str, *, retryable: bool = False, uncertain: bool = False, answered: bool = False
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.retryable = retryable
         self.uncertain = uncertain
+        self.answered = answered
 
 
 AgentCommandName = Literal[

@@ -1,4 +1,8 @@
-# Real integration readiness (nothing here has been run against a real provider)
+# Real integration readiness (written before any real provider was used)
+
+> Update 2026-12-11: two real local Ollama direct runs (`qwen3:4b`) were made in an isolated state folder; the first
+> returned an empty answer, the second a correct one. Details in `IMPLEMENTATION_STATUS.md`. Everything else below is
+> still unverified against real providers.
 
 Everything verified so far used Mock/fake connections. No login, credential, real message or real external operation was used.
 

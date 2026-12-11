@@ -16,7 +16,7 @@
 | Auth (argon2id, rotating sessions), organizations, RBAC, tenant isolation | Complete | `apps/backend/app/{core,services}/auth.py`, `core/rbac.py` | `test_auth.py` (16), `test_isolation_rbac.py` | No invite UI: other users exist only through the database in this phase |
 | Database + Alembic migrations (24 tables) on SQLite and PostgreSQL 16 | Complete | `apps/backend/app/db/`, `apps/backend/migrations/` | `check.sh`: up, `down -1`, up on both | SQLite WAL by default; Redis queue backend not implemented (in-process queue behind an interface) |
 | Event outbox, bus, replayable WebSocket, generated event types | Complete | `apps/backend/app/events/`, `packages/event-schemas/` | `test_events.py` (rollback, redaction, replay from last id, pagination) | Only event types whose features exist |
-| Connections: browser session, Ollama, OpenAI-compatible (off by default, key encrypted) | Complete (Ollama/API tested against fakes) | `apps/backend/app/connections/` | `test_connections.py` (25, incl. bridge stream, cancel, hints) | **Not tested against a real Ollama** (installed here, not running, no model) or a real API endpoint |
+| Connections: browser session, Ollama, OpenAI-compatible (off by default, key encrypted) | Complete (Ollama/API tested against fakes) | `apps/backend/app/connections/` | `test_connections.py` (25, incl. bridge stream, cancel, hints) | Ollama: two real direct runs on 2026-12-11 (`qwen3:4b`, isolated state folder): the first returned an empty answer, the second a correct one (see the last sections). Ollama inside a team mission, and any real API endpoint: **not tested** |
 | Agents with immutable versions, clone, enable, diff | Complete | `apps/backend/app/services/agents.py` | `test_agents.py` + e2e | `permissions` field is reserved (not enforced) |
 | Native ReAct runtime (native tools + text protocol, limits, loop detection, cancel, pause/resume, per-step checkpoints) | Complete | `apps/backend/app/runtimes/` | `test_runtime.py` (19), `test_restart.py` | `pause` is declared unsupported; approvals do not expire |
 | Tool Registry + Gateway (calculator, current_time, http_get with allow-list + approval, knowledge_search stub) | Complete | `apps/backend/app/tools/` | `test_tools.py` | knowledge search is a stub by design |
@@ -82,8 +82,9 @@ Ollama, API or parallel Arena run has been exercised yet. See `docs/GAP_REPORT.m
 
 ## Update after the pre-integration safety remediation (branch `autonomy-next`)
 
-All of this was verified with Mock/fake providers and tools only. **Nothing was run against a real provider, a real bridge
-session, a real browser account or a real external service.** Counts are from per-file runs (see "Tests").
+All of this was verified with Mock/fake providers and tools only. **When this section was written, nothing had been run
+against a real provider, a real bridge session, a real browser account or a real external service.** (Later, on
+2026-12-11, two real local Ollama requests were made: see the last sections.) Counts are from per-file runs (see "Tests").
 
 ### Completed components
 | Component | Where | Evidence |
@@ -112,14 +113,14 @@ Backend 474+ passed, 10 skipped (sandbox/platform need Docker or external tools)
 ### Known limits and risks
 - **Intermittent test hang (not resolved).** Symptom: a pytest process does not finish; stack shows a cancelled task inside SQLAlchemy's aiosqlite `_terminate_graceful_close` after the event loop closed. Seen in `test_team_api` teardown (4 of 6 runs on one commit, 0 of 6 on the base commit), `test_missions` (stalled at the 23rd test in about half of the full-file runs) and once in `test_approval_policies` in a 46-file batch. Mitigation applied: ledger writes and session close are shielded from cancellation; afterwards `test_team_api` 10/10, `test_missions` 4/4 full-file runs. A deterministic cancellation sweep does **not** reproduce the hang with or without the mitigation, so the cause is supported by evidence (stack, before/after rates) but **not proven**. `NEXUS_TEST_HANG_DUMP=<seconds>` prints pending tasks and stacks to help the next occurrence. The older whole-suite stall (single pytest process, AutoGen test) was not re-investigated.
 - **Single backend process assumed.** Two backend processes on one database are protected by the ledger only for operations that cannot be safely repeated; task assignment and mission engines are not coordinated across processes.
-- **Real providers untested.** Idempotency across a real Browser Bridge + Tampermonkey + a logged-in chat page, real Ollama streaming, real API rate limits and error codes, and real-world "uncertain" timing are all unverified. Procedures: `docs/REAL_INTEGRATION_READINESS.md`; acceptance test: `docs/NEXUS_AUTONOMOUS_MISSION_TEST.md` (not run).
+- **Real providers untested** (when written; two real Ollama direct runs followed on 2026-12-11, see below). Idempotency across a real Browser Bridge + Tampermonkey + a logged-in chat page, real Ollama streaming inside a mission, real API rate limits and error codes, and real-world "uncertain" timing are all unverified. Procedures: `docs/REAL_INTEGRATION_READINESS.md`; acceptance test: `docs/NEXUS_AUTONOMOUS_MISSION_TEST.md` (not run).
 - A provider fake that "recognises keys" proves the backend's behaviour, not that a real chat site does.
 - Browser check (`tests/e2e/pre-integration-pages.spec.ts`, headless Chromium, demo model only, test bridge/backend with fresh state): dashboard, provider status, external operations, teams, mission detail (all tabs), Command Bridge, agent policy panel and approvals opened in Arabic (RTL) and English (LTR): 2 of 2 passed, with zero console errors, zero page errors, zero failed API requests, correct `dir`, no sideways scrolling. Screenshots were inspected for provider status (simulator answers shown as simulated, not real) and operations/agent policy in Arabic. Minor UX gap: the operations list shows the connection id, not its name. This does not replace a manual check with a real browser profile.
 
 ## Update: a mission works around an unknown outcome (branch `autonomy-next`)
 
 Verified with Mock providers, real SQLite and the real engine only. **No real provider, bridge session or browser account
-was contacted, and Ollama was not run.**
+was contacted for this work, and Ollama was not run for it** (the real Ollama runs came afterwards, below).
 
 ### What happens now
 One task's model call ends in doubt → only that task becomes `unresolved` → every task that does not depend on it, and
@@ -177,8 +178,8 @@ passes used the same instant); the test was fixed, not the product.
 ## Update: the first real local-model request, and the empty-answer fix (branch `autonomy-next`, commit `b877031`)
 
 ### The first real request (Ollama, local, 2026-12-11)
-This is the only real-provider result so far, and it was **not** a success. Everything else in this file was verified with
-Mock providers.
+This first real-provider result was **not** a success (a second, successful run followed: see the next section).
+Everything else in this file up to here was verified with Mock providers.
 
 - Setup: a separate state folder (`~/.nexus/ollama-test`; the owner's own database was not opened for writing and its
   fingerprint was unchanged afterwards), Ollama on `127.0.0.1:11434`, model `qwen3:4b` (the model list check, `GET
@@ -188,8 +189,8 @@ Mock providers.
   answer** (0 characters). `Run.answered_by` named the Ollama connection. No retry, no second request, no fallback.
 - The usage figures were hidden in the stored event (`[redacted]`): the redaction hid any key containing "token".
 - Cause: **not confirmed**. The likely cause is that the model spent the 600-token limit on its separate "thinking" stream,
-  which NEXUS does not read, and answered nothing (`/no_think` in the prompt did not prevent it). Confirming it needs
-  another request, which has not been made.
+  which NEXUS does not read, and answered nothing (`/no_think` in the prompt did not prevent it). When written, confirming
+  it needed another request; the second run below supports it (that run used 1701 output tokens, most of them reasoning).
 - The evidence is kept (database snapshot, Ollama and backend logs, the scripts, checksums) in the session scratchpad
   `ollama-test/evidence-run1/` and in the checkpoint archive's `evidence/` folder.
 
@@ -215,7 +216,36 @@ An unfinished stream is unchanged: it is still an unknown outcome and is never t
   failed**. mypy clean (115 files), tsc and eslint clean, ruff clean apart from two old long-line warnings.
 
 ### Still open
-- The cause of the first empty answer, and a successful real answer, are not shown yet. Nothing real has produced a usable
-  result.
+- (When written: no successful real answer yet. Superseded by the second run below.)
 - Not tried: a real mission through a team, the browser bridge, an API provider.
 - The empty-answer rule is in the direct-run runtime and in mission calls. Other callers of a model were not checked one by one.
+
+## Update: the second real local-model request succeeded (2026-12-11, after commit `b877031`)
+
+The same isolated setup and the same prompt as the first request, with the code that includes the empty-answer fix.
+Changed on purpose, one thing at a time: `max_tokens` 600 → 3000, the agent's `timeout_s` 600 → 3600, and the backend's
+`NEXUS_STEP_TIMEOUT_S` 600 → 3600 (that ceiling cuts every request's read time; at this machine's speed 600 s covers
+about 1400 tokens). Agent version 2, a new conversation; one agent, no tools, no fallback, `max_steps` 1, `max_retries` 0.
+
+| Evidence | Value |
+|---|---|
+| Requests that reached Ollama (`POST /api/chat` in a fresh log) | **1** (HTTP 200, 10 min 10 s) |
+| Run | `run_m9k8wtrdcs0yefkwdk`, `completed`, `error` null, `step` 1, `attempt` 0 |
+| Who answered (`answered_by`) | `conn_m9k2ccztns7fq54rkb`, the `local` Ollama connection (`127.0.0.1:11434`) |
+| Model | `qwen3:4b` (configured on the agent and connection; the stored event does not name the model) |
+| `provider.response.received` | `usable: true`, `chars: 178`, `reasoning_chars: 6701`, `input_tokens` 146, `output_tokens` 1701 |
+| Answer saved in the isolated database | Two bullet points that correctly summarise the supplied text |
+| Retries, fallbacks, second requests, external operations | None |
+| Owner's own database | Unchanged (fingerprint of `nexus.db` and `-wal` checked before and after) |
+
+What it shows: a real local model answered through the direct-run path, the answer was stored, and the fix's fields
+(`usable`, `reasoning_chars`, token counts) work on real output. It also supports the first run's likely cause (most of
+the 1701 output tokens were reasoning). Speed on this machine: about 2.8 tokens per second.
+
+What it does not show: the interface displaying the real answer (not looked at), the answer surviving a backend restart
+(the backend was stopped and the database snapshot holds it, but it was not started again to read it), Ollama inside a
+team mission, any other provider. The first run stays recorded as it was (`completed` with an empty answer, before the
+fix).
+
+Evidence: session scratchpad `ollama-test/evidence-run2/` (database snapshot, Ollama and backend logs, scripts, send
+output, `SHA256SUMS`), also archived in the recovery checkpoint made after this update.

@@ -1,7 +1,9 @@
 # Gap report: original requirements vs. the code (after the merge of `open-parallelism`)
 
 Method: every row was checked in the code or by running it. "Mock" = scripted demo model or fakes; "real" = a real
-provider. Nothing below is claimed to work with a real provider unless it says so.
+provider. Nothing below is claimed to work with a real provider unless it says so. (Update 2026-12-11: two real local
+Ollama direct runs were made afterwards; the second succeeded. See `IMPLEMENTATION_STATUS.md`. The rows below are kept as
+written.)
 
 ## Acceptance criteria A-O (upgrade prompt, Part 15)
 

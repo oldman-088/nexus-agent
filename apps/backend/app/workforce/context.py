@@ -437,6 +437,9 @@ async def call_role(
                 "repeat, so it was not sent again. Check the result, then resume.",
                 uncertain=True,
             )
+    # A resumed attempt that was interrupted or left in doubt is not offered to a fallback: only the primary.
+    if op is not None and op.resume_key and isinstance(conn, FailoverConnection):
+        conn = conn.primary
     # The agent's own retry policy governs how often a failed send is repeated, inside what the mission allows
     # (``call_retries`` is the team/system ceiling, so the effective number is the smaller of the two).
     policy = retry_policy.effective(member.spec.get("retry_policy"), {"max_retries": ctx.call_retries})

@@ -2,6 +2,7 @@
 
 Rules, taken from AATM and kept strict:
 * a failure that may have delivered the prompt (``uncertain``) is never retried elsewhere, so nothing is sent twice;
+  a later try through the same wrapper goes only to the connection that is in doubt;
 * a page that needs a person (check, sign-in, terms) is never worked around: the run pauses as before;
 * a connection with different tool support is skipped, because the prompt was built for the first one;
 * once any text has streamed, there is no switch.
@@ -56,6 +57,7 @@ class FailoverConnection:
         self.used: str = primary.id  # who produced the last answer
         # The same, but only when it was a fallback: None when the primary itself answered.
         self.fallback_used: str | None = None
+        self._in_doubt: tuple[str, ModelConnection] | None = None
 
     async def capabilities(self) -> ConnectionCapabilities:
         return await self.primary.capabilities()
@@ -70,6 +72,13 @@ class FailoverConnection:
         wanted = (await self.primary.capabilities()).native_tool_calling
         candidates: list[tuple[str, Builder | None]] = [(self.primary.id, None), *self.fallbacks]
         self.fallback_used = None
+        if self._in_doubt is not None:  # an earlier try may have reached it: nobody else gets this request
+            cid, conn = self._in_doubt
+            async for chunk in conn.stream(request):
+                yield chunk
+            self.used = cid
+            self.fallback_used = None if cid == self.primary.id else cid
+            return
         last: ConnectionFailure | None = None
         for index, (cid, build) in enumerate(candidates):
             try:
@@ -90,6 +99,8 @@ class FailoverConnection:
                 return
             except ConnectionFailure as exc:
                 last = exc
+                if exc.uncertain:
+                    self._in_doubt = (cid, conn)
                 if spoke or not may_fail_over(exc) or index == len(candidates) - 1:
                     raise
                 logger.info("failover from %s to the next connection after %s", cid, exc.code)

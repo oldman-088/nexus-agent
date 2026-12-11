@@ -83,9 +83,13 @@ class AttemptFailed(Exception):
         feedback: str | None = None,
         retry: bool = True,
         from_connection: bool = False,
+        uncertain: bool = False,
     ) -> None:
         super().__init__(message)
+        # uncertain: a request may have been carried out. Nothing is tried again without the owner.
+        retry = retry and not uncertain
         self.code, self.message, self.feedback, self.retry = code, message, feedback, retry
+        self.uncertain = uncertain
         self.klass = failure_class(code, retry=retry, from_connection=from_connection)
 
 
@@ -387,7 +391,9 @@ class TaskRunner:
                 continue
             except ConnectionFailure as exc:
                 tried.add(worker.agent_id)
-                failure = AttemptFailed(str(exc.code).upper(), exc.message, retry=True, from_connection=True)
+                failure = AttemptFailed(
+                    str(exc.code).upper(), exc.message, from_connection=True, uncertain=exc.uncertain
+                )
                 await self._report(worker, task, attempt, f"FAILED ({failure.code}): {failure.message}")
                 stop, wait = self._retry_decision(task, worker, failure.klass, attempt, max_attempts, used, limits)
                 await self._fail(await self._task(task_id), failure, attempt, final=stop)
@@ -566,7 +572,7 @@ class TaskRunner:
         async def upd(s: AsyncSession) -> None:
             t = await s.get(Task, task.id)
             assert t is not None
-            t.error = {"code": f.code, "message": f.message}
+            t.error = {"code": f.code, "message": f.message, **({"uncertain": True} if f.uncertain else {})}
             t.feedback = f.feedback
             t.status = "failed" if final else "pending"
             if final:

@@ -33,6 +33,19 @@ def _to_ollama(m: ChatMessage) -> dict[str, Any]:
     return out
 
 
+def _event(line: str) -> dict[str, Any]:
+    """One line of the stream. A line that cannot be read means the rest of the answer cannot be trusted."""
+    try:
+        data = json.loads(line)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise ConnectionFailure(
+            "ollama_bad_response", "Ollama sent something that is not a valid answer.", uncertain=True
+        )
+    return data
+
+
 class OllamaConnection:
     kind: ConnectionKind = "local"
     delivery = "stateless"  # asking a model again is not a second action in the outside world
@@ -116,18 +129,26 @@ class OllamaConnection:
         started = time.monotonic()
         calls: list[ToolCall] = []
         usage: dict[str, int] | None = None
+        done = False
+        # Where the request stands decides what a failure means. Before it is sent, or when Ollama itself answers
+        # with an error, nothing is in doubt. Once it is sent, only a final ``done: true`` event says it finished:
+        # anything else leaves the outcome unknown (``uncertain``), and a partial answer is never a result.
         try:
             async with self._client.stream(
                 "POST", f"{self.base_url}/api/chat", json=body, timeout=httpx.Timeout(10.0, read=request.timeout_s)
             ) as resp:
-                if resp.status_code >= 400:
+                if resp.status_code != 200:
                     raise ConnectionFailure(
                         "ollama_error", f"Ollama answered {resp.status_code}.", retryable=resp.status_code >= 500
                     )
                 async for line in resp.aiter_lines():
                     if not line.strip():
                         continue
-                    data = json.loads(line)
+                    data = _event(line)
+                    if data.get("error"):
+                        raise ConnectionFailure(
+                            "ollama_error", f"Ollama reported an error: {str(data['error'])[:300]}", retryable=True
+                        )
                     msg = data.get("message") or {}
                     if msg.get("content"):
                         yield GenerationChunk(text=str(msg["content"]))
@@ -141,15 +162,31 @@ class OllamaConnection:
                                 arguments=args if isinstance(args, dict) else {},
                             )
                         )
-                    if data.get("done") and ("prompt_eval_count" in data or "eval_count" in data):
-                        usage = {
-                            "input_tokens": int(data.get("prompt_eval_count", 0)),
-                            "output_tokens": int(data.get("eval_count", 0)),
-                        }
-        except httpx.TimeoutException as exc:
-            raise ConnectionFailure("timeout", "The model did not answer in time.", retryable=True) from exc
-        except httpx.HTTPError as exc:
+                    if data.get("done") is True:
+                        done = True
+                        if "prompt_eval_count" in data or "eval_count" in data:
+                            usage = {
+                                "input_tokens": int(data.get("prompt_eval_count", 0)),
+                                "output_tokens": int(data.get("eval_count", 0)),
+                            }
+                        break
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:  # never left this process
             raise ConnectionFailure("ollama_unreachable", "Ollama is not reachable.", retryable=True) from exc
+        except httpx.TimeoutException as exc:
+            raise ConnectionFailure(
+                "timeout", "The model did not answer in time.", retryable=True, uncertain=True
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise ConnectionFailure(
+                "ollama_interrupted",
+                "The connection to Ollama broke before the answer was complete.",
+                retryable=True,
+                uncertain=True,
+            ) from exc
+        if not done:
+            raise ConnectionFailure(
+                "ollama_incomplete", "Ollama's answer ended before it was complete.", retryable=True, uncertain=True
+            )
         yield GenerationChunk(
             result=GenerationResult(
                 tool_calls=calls, usage=usage, duration_ms=int((time.monotonic() - started) * 1000), model=body["model"]

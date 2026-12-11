@@ -758,7 +758,8 @@ class WorkforceEngine:
                         running[t.id] = asyncio.create_task(self._run_one(ctx, runner, t.id, load))
                 if not running:
                     if failed:
-                        if await self._maybe_replan(ctx, m, failed[0]):
+                        first = next((t for t in failed if (t.error or {}).get("uncertain")), failed[0])
+                        if await self._maybe_replan(ctx, m, first):
                             return
                         return
                     if not ready:
@@ -874,6 +875,14 @@ class WorkforceEngine:
                 await s.commit()
 
     async def _maybe_replan(self, ctx: MissionCtx, m: Mission, failed: Task) -> bool:
+        if (failed.error or {}).get("uncertain"):  # a new plan would redo the work through somebody else
+            await self._fail(
+                ctx,
+                "OUTCOME_UNKNOWN",
+                f"Task {failed.key} may or may not have been carried out: {(failed.error or {}).get('message', '')} "
+                "Nothing was tried again. Check the external operation and decide.",
+            )
+            return True
         if m.replans >= int(m.limits.get("max_replans", 1)):
             await self._fail(
                 ctx,

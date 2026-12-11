@@ -252,7 +252,9 @@ class NativeReActRuntime:
                 await self._fail(ctx, exc.code, exc.message)
                 return
         fallback_ids = [str(x) for x in (ctx.spec.get("fallback_connection_ids") or []) if str(x) != run.connection_id]
-        if fallback_ids and d.resolve_by_id is not None:
+        # A model call that was interrupted or left in doubt is not offered to a fallback when the run continues.
+        interrupted = (ctx.state.get("pending") or {}).get("kind") == "model"
+        if fallback_ids and d.resolve_by_id is not None and not interrupted:
             resolve = d.resolve_by_id
 
             def make(cid: str) -> Builder:

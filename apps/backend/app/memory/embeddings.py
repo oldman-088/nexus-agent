@@ -15,6 +15,8 @@ from typing import Protocol
 
 import httpx
 
+from app.connections.loopback import NotLocal, loopback_url
+
 DIMENSIONS = 512
 _WORD = re.compile(r"\w+", re.UNICODE)
 _ARABIC = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ی": "ي", "ک": "ك"})
@@ -65,8 +67,12 @@ class OllamaEmbedder:
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         try:
-            async with httpx.AsyncClient(timeout=120) as client:
-                resp = await client.post(f"{self.base_url}/api/embed", json={"model": self.model, "input": texts})
+            url = loopback_url(self.base_url)  # the memory texts stay on this machine
+        except NotLocal as exc:
+            raise EmbeddingError(f"The local embedding address was refused. {exc}") from exc
+        try:
+            async with httpx.AsyncClient(timeout=120, trust_env=False) as client:
+                resp = await client.post(f"{url}/api/embed", json={"model": self.model, "input": texts})
                 resp.raise_for_status()
                 vectors = resp.json()["embeddings"]
         except (httpx.HTTPError, KeyError, ValueError) as exc:

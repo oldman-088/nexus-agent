@@ -22,6 +22,7 @@ from .base import (
     ToolCall,
     collect,
 )
+from .loopback import NotLocal, loopback_url
 
 DEFAULT_URL = "http://127.0.0.1:11434"
 
@@ -60,9 +61,13 @@ class OllamaConnection:
     ) -> None:
         self.id = id
         self.model = model
-        self.base_url = base_url.rstrip("/")
+        try:  # checked here, so no request of any kind can be made to an address that is not local
+            self.base_url = loopback_url(base_url)
+        except NotLocal as exc:
+            raise ConnectionFailure("endpoint_not_local", str(exc)) from exc
         self.native_tools = native_tools
-        self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=None))
+        # trust_env=False: a proxy set in the environment must not carry local traffic elsewhere
+        self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=None), trust_env=False)
 
     async def capabilities(self) -> ConnectionCapabilities:
         return ConnectionCapabilities(

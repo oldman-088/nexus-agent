@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ConnectionFailure
 from app.connections.bridge_client import BridgeClient, BridgeError, BridgeUnavailable
+from app.connections.loopback import NotLocal, loopback_url
 from app.core.crypto import SecretBox
 from app.core.ids import new_id
 from app.core.rbac import AuthContext, require
@@ -52,6 +53,15 @@ def _http_url(value: Any, what: str) -> str:
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise AppError("invalid_url", f"{what} must be an http(s) URL.", 422)
     return url
+
+
+def _local_url(value: Any) -> str:
+    """The Ollama address as the owner wrote it, once it is shown to be on this machine."""
+    try:
+        loopback_url(str(value or ""))
+    except NotLocal as exc:
+        raise AppError("endpoint_not_local", str(exc), 422) from exc
+    return str(value).strip().rstrip("/")
 
 
 async def api_enabled(session: AsyncSession, org_id: str) -> bool:
@@ -172,7 +182,7 @@ async def create_connection(
         if not model:
             raise AppError("model_required", "Choose a model name.", 422)
         cfg = {
-            "base_url": _http_url(body.config.get("base_url") or "http://127.0.0.1:11434", "The Ollama address"),
+            "base_url": _local_url(body.config.get("base_url") or "http://127.0.0.1:11434"),
             "model": model,
             "native_tools": bool(body.config.get("native_tools")),
         }
@@ -281,7 +291,8 @@ async def update_connection(
     if patch.config is not None and row.kind in ("local", "api"):
         merged = {**row.config, **{k: v for k, v in patch.config.items() if k in ("base_url", "model", "native_tools")}}
         if "base_url" in patch.config:
-            merged["base_url"] = _http_url(merged["base_url"], "The address")
+            url = merged["base_url"]
+            merged["base_url"] = _local_url(url) if row.kind == "local" else _http_url(url, "The address")
         row.config = merged
     if patch.api_key and row.kind == "api":
         cred = await session.get(Credential, row.credential_id) if row.credential_id else None

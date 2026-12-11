@@ -120,13 +120,19 @@ async def bridge_token(ctx: Ctx, request: Request) -> dict[str, Any]:
     return {"token": request.app.state.c.bridge.api_token()}
 
 
+def _ollama(cid: str, model: str, base_url: str) -> OllamaConnection:
+    try:
+        return OllamaConnection(cid, model, base_url)
+    except ConnectionFailure as exc:  # an address that is not on this machine
+        raise AppError(exc.code, exc.message, 422) from exc
+
+
 @router.get("/local/models")
 async def local_models(ctx: Ctx, base_url: str = DEFAULT_URL) -> dict[str, Any]:
     require(ctx, "connections:read")
-    if not base_url.startswith(("http://", "https://")):
-        raise AppError("invalid_url", "The address must be http(s).", 422)
+    conn = _ollama("probe", "", base_url)
     try:
-        return {"available": True, "models": await OllamaConnection("probe", "", base_url).list_models()}
+        return {"available": True, "models": await conn.list_models()}
     except ConnectionFailure:
         return {"available": False, "models": []}
 
@@ -134,9 +140,7 @@ async def local_models(ctx: Ctx, base_url: str = DEFAULT_URL) -> dict[str, Any]:
 @router.post("/local/pull", status_code=202)
 async def pull(body: PullBody, ctx: Ctx, tasks: BackgroundTasks) -> dict[str, str]:
     require(ctx, "connections:write")
-    if not body.base_url.startswith(("http://", "https://")):
-        raise AppError("invalid_url", "The address must be http(s).", 422)
-    conn = OllamaConnection("pull", body.name, body.base_url)
+    conn = _ollama("pull", body.name, body.base_url)
 
     async def run() -> None:
         try:

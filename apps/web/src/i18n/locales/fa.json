@@ -1054,7 +1054,11 @@
       "aggregating": "در حال خلاصه‌سازی",
       "completed": "کامل شد",
       "failed": "ناموفق",
-      "cancelled": "لغو شد"
+      "cancelled": "لغو شد",
+      "running_with_blocked_tasks": "در حال اجرا، برخی کارها متوقف‌اند",
+      "recovering": "در حال بررسی نتیجه",
+      "needs_intervention": "به تصمیم شما نیاز دارد",
+      "completed_with_warnings": "با هشدار تکمیل شد"
     },
     "taskStatus": {
       "pending": "در انتظار",
@@ -1066,7 +1070,8 @@
       "ready": "آماده",
       "waiting_dependency": "منتظر وظیفه دیگر",
       "blocked": "مسدود",
-      "retrying": "دوباره تلاش می‌شود"
+      "retrying": "دوباره تلاش می‌شود",
+      "unresolved": "نتیجه نامعلوم"
     },
     "column": {
       "waiting": "در انتظار",
@@ -2027,5 +2032,44 @@
     "saved": "به‌عنوان نسخه جدید ذخیره شد.",
     "versionNote": "مجوزها و سیاست تلاش مجدد",
     "loadFailed": "سیاست بارگذاری نشد."
+  },
+  "recovery": {
+    "title": "نتیجه‌های نامعلوم",
+    "help": "یک درخواست شاید انجام شده و شاید نه. NEXUS بقیه کارها را ادامه می‌دهد و بدون تکرار آن بررسی می‌کند چه شده است.",
+    "planning": "برنامه‌ریزی مأموریت",
+    "checks": "بررسی‌ها: {{done}} از {{max}}",
+    "next": "بررسی بعدی: {{at}}",
+    "needsYou": "NEXUS نمی‌تواند با اطمینان بفهمد چه شده. بگویید چه شده تا مأموریت ادامه یابد.",
+    "openOperations": "باز کردن عملیات خارجی",
+    "state": {
+      "waiting": "در انتظار بررسی",
+      "checking": "در حال بررسی",
+      "released": "حل شد",
+      "needs_intervention": "به تصمیم شما نیاز دارد",
+      "closed": "بسته شد"
+    },
+    "decision": {
+      "quarantined": "کنار گذاشته شد",
+      "interrupted": "قطع شد؛ همان درخواست ادامه می‌یابد",
+      "confirmed_success": "انجام آن تأیید شد",
+      "confirmed_failure": "انجام نشدن آن تأیید شد",
+      "never_received_resend_same_key": "هرگز نرسیده بود؛ با همان کلید دوباره فرستاده شد",
+      "resend_same_key": "با همان کلید دوباره فرستاده شد",
+      "ask_same_provider_again": "از همان مدل دوباره پرسیده شد",
+      "owner_authorised_replay": "با اجازه شما تکرار شد",
+      "still_running": "هنوز نزد ارائه‌دهنده در حال اجراست",
+      "provider_unreachable": "ارائه‌دهنده در دسترس نیست",
+      "provider_does_not_know": "ارائه‌دهنده هم نمی‌داند",
+      "provider_cannot_vouch_now": "اکنون نمی‌توان از ارائه‌دهنده پرسید",
+      "connection_unavailable": "اتصال وجود ندارد یا غیرفعال است",
+      "check_failed": "بررسی ناموفق بود",
+      "checks_exhausted": "پس از همه بررسی‌ها هنوز نامعلوم است",
+      "cannot_be_checked": "نمی‌توان از این ارائه‌دهنده پرسید",
+      "provider_keys_lost": "ارائه‌دهنده سابقه خود را از دست داده",
+      "held_while_stopped": "تا وقتی مأموریت متوقف است معلق می‌ماند",
+      "mission_cancelled": "مأموریت لغو شد",
+      "mission_completed": "مأموریت پایان یافت",
+      "mission_ended": "مأموریت پایان یافت"
+    }
   }
 }

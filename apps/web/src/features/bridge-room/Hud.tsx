@@ -32,7 +32,7 @@ const clock = (s: number): string => `${String(Math.floor(s / 60)).padStart(2, "
 export function Hud({ mission, members, connections, memberConnections, start }: { mission: Mission; members: TeamMember[]; connections: Connection[]; memberConnections: string[]; start: number | null }) {
   const { t } = useTranslation();
   const socket = useSocketStatus((s) => s.status);
-  const running = mission.status === "running" || mission.status === "planning" || mission.status === "aggregating";
+  const running = ["running", "running_with_blocked_tasks", "planning", "aggregating"].includes(mission.status);
   const elapsed = useElapsed(start, running);
   const used = connections.filter((c) => memberConnections.includes(c.id));
   return (

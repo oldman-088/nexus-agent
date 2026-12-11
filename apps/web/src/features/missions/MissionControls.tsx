@@ -19,7 +19,7 @@ export function MissionControls({ mission }: { mission: Mission }) {
   const [reason, setReason] = useState("");
   const run = (v: Parameters<typeof act.mutate>[0]): void => act.mutate(v, { onError: (e) => toast("danger", e instanceof ApiError ? t(`missions.errors.${e.code}`, { defaultValue: e.message }) : t("errors.generic")) });
   if (!canWrite) return <p className="text-sm text-nx-muted">{t("missions.readOnly")}</p>;
-  const finished = ["completed", "failed", "cancelled"].includes(mission.status);
+  const finished = ["completed", "completed_with_warnings", "failed", "cancelled"].includes(mission.status);
 
   return (
     <div className="flex flex-col gap-4">
@@ -55,7 +55,7 @@ export function MissionControls({ mission }: { mission: Mission }) {
 
       {!finished ? (
         <div className="flex flex-wrap gap-2">
-          {mission.status === "running" || mission.status === "planning" ? <Button onClick={() => run({ action: "pause" })} data-testid="pause-mission"><Pause className="size-4" aria-hidden="true" />{t("missions.pause")}</Button> : null}
+          {["running", "running_with_blocked_tasks", "recovering", "planning"].includes(mission.status) ? <Button onClick={() => run({ action: "pause" })} data-testid="pause-mission"><Pause className="size-4" aria-hidden="true" />{t("missions.pause")}</Button> : null}
           {mission.status === "paused" ? <Button variant="primary" onClick={() => run({ action: "resume" })} data-testid="resume-mission"><Play className="size-4 nx-flip-rtl" aria-hidden="true" />{t("missions.resume")}</Button> : null}
           <Button variant="danger" onClick={() => window.confirm(t("missions.cancelConfirm")) && run({ action: "cancel" })} data-testid="cancel-mission"><Ban className="size-4" aria-hidden="true" />{t("missions.cancel")}</Button>
         </div>

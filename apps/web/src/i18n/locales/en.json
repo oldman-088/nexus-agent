@@ -1054,7 +1054,11 @@
       "aggregating": "Summarising",
       "completed": "Completed",
       "failed": "Failed",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "running_with_blocked_tasks": "Running, some tasks blocked",
+      "recovering": "Recovering",
+      "needs_intervention": "Needs your decision",
+      "completed_with_warnings": "Completed with warnings"
     },
     "taskStatus": {
       "pending": "Waiting",
@@ -1066,7 +1070,8 @@
       "ready": "Ready",
       "waiting_dependency": "Waiting for another task",
       "blocked": "Blocked",
-      "retrying": "Will retry"
+      "retrying": "Will retry",
+      "unresolved": "Outcome unknown"
     },
     "column": {
       "waiting": "Waiting",
@@ -2027,5 +2032,44 @@
     "saved": "Saved as a new version.",
     "versionNote": "Permissions and retry policy",
     "loadFailed": "The policy could not be loaded."
+  },
+  "recovery": {
+    "title": "Unknown outcomes",
+    "help": "A request may or may not have been carried out. NEXUS keeps doing everything else and checks what happened, without doing it twice.",
+    "planning": "Planning the mission",
+    "checks": "Checks: {{done}} of {{max}}",
+    "next": "Next check: {{at}}",
+    "needsYou": "NEXUS cannot find out safely. Say what happened and the mission continues.",
+    "openOperations": "Open external operations",
+    "state": {
+      "waiting": "Waiting to check",
+      "checking": "Checking",
+      "released": "Settled",
+      "needs_intervention": "Needs your decision",
+      "closed": "Closed"
+    },
+    "decision": {
+      "quarantined": "Set aside",
+      "interrupted": "Interrupted, continuing the same request",
+      "confirmed_success": "Confirmed done",
+      "confirmed_failure": "Confirmed not done",
+      "never_received_resend_same_key": "Never received, sent again with the same key",
+      "resend_same_key": "Sent again with the same key",
+      "ask_same_provider_again": "Asked the same model again",
+      "owner_authorised_replay": "Repeated with your permission",
+      "still_running": "Still running at the provider",
+      "provider_unreachable": "Provider not reachable",
+      "provider_does_not_know": "The provider does not know either",
+      "provider_cannot_vouch_now": "The provider cannot be asked right now",
+      "connection_unavailable": "Connection missing or disabled",
+      "check_failed": "The check failed",
+      "checks_exhausted": "Still unknown after every check",
+      "cannot_be_checked": "This provider cannot be asked",
+      "provider_keys_lost": "The provider lost its record",
+      "held_while_stopped": "On hold while the mission is stopped",
+      "mission_cancelled": "Mission cancelled",
+      "mission_completed": "Mission finished",
+      "mission_ended": "Mission ended"
+    }
   }
 }

@@ -1,3 +1,4 @@
+import { SUCCEEDED } from "../missions/statusTone";
 import type { Approval, EventWire } from "../backend/api/schemas";
 import type { Mission, PullRequest, Task, TeamMember } from "../backend/api/teamSchemas";
 
@@ -25,9 +26,9 @@ const roleKind = (role: string): Station["role"] => (role === "manager" ? "manag
 const lastLines = (text: string | undefined, n = 8): string[] => (text ? text.split("\n").slice(-n) : []);
 
 export function derivePhase(mission: Mission, tasks: Task[], prs: PullRequest[], pending: Approval[]): Phase {
-  if (mission.status === "completed") return "done";
+  if (SUCCEEDED.has(mission.status)) return "done";
   if (["planning", "awaiting_clarification", "awaiting_plan_approval"].includes(mission.status)) return "plan";
-  if (["failed", "cancelled", "paused"].includes(mission.status)) return "idle";
+  if (["failed", "cancelled", "paused", "recovering", "needs_intervention"].includes(mission.status)) return "idle";
   if (pending.some((a) => a.tool === "merge_pr")) return "merge";
   if (prs.some((p) => p.status === "open")) return "review";
   if (tasks.some((t) => t.status === "running" || t.status === "pending")) return "build";
@@ -44,7 +45,7 @@ export function deriveStations(
   liveText: Record<string, string>,
 ): Station[] {
   const needsHuman = new Set(pending.map((a) => a.agent_id));
-  const waitingOwner = mission.status === "awaiting_clarification" || mission.status === "awaiting_plan_approval";
+  const waitingOwner = ["awaiting_clarification", "awaiting_plan_approval", "needs_intervention"].includes(mission.status);
   return members.map((m) => {
     const kind = roleKind(m.role);
     const running = tasks.find((t) => t.status === "running" && t.assigned_agent_id === m.agent_id);
@@ -54,7 +55,7 @@ export function deriveStations(
     else if (kind === "worker" && running) state = "writing";
     else if (kind === "manager" && (mission.status === "planning" || mission.status === "aggregating")) state = "thinking";
     else if (kind === "reviewer" && prs.some((p) => p.status === "open")) state = "thinking";
-    else if (mission.status === "completed") state = "done";
+    else if (SUCCEEDED.has(mission.status)) state = "done";
     return {
       agentId: m.agent_id,
       name: m.agent_name,

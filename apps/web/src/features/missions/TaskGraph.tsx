@@ -10,6 +10,7 @@ const H = 64;
 const BORDER: Record<Task["status"], string> = {
   pending: "var(--nx-border)",
   running: "var(--nx-accent)",
+  unresolved: "var(--nx-warning)",
   completed: "var(--nx-success)",
   failed: "var(--nx-danger)",
   replaced: "var(--nx-border)",

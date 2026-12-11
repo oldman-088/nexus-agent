@@ -15,6 +15,7 @@ import { Kanban } from "./Kanban";
 import { MessagesList } from "./MessagesList";
 import { SquadsTab } from "./SquadsTab";
 import { MissionControls } from "./MissionControls";
+import { RecoveryPanel } from "./RecoveryPanel";
 import { TaskDrawer } from "./TaskDrawer";
 import { TaskGraph } from "./TaskGraph";
 import { MISSION_TONE } from "./statusTone";
@@ -53,6 +54,7 @@ export function MissionDetailPage() {
               </dl>
             </CardBody>
           </Card>
+          <RecoveryPanel records={detail.data.recovery ?? []} tasks={tasks} />
           <MissionControls mission={mission} />
         </div>
       ),

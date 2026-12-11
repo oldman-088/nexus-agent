@@ -40,7 +40,7 @@ export function FocusDialog({ station, mission, onClose }: { station: Station; m
               <OctagonX className="size-4" aria-hidden="true" />{t("bridge.stopAgent")}
             </Button>
           ) : null}
-          {canWrite && mission.status === "running" ? <Button onClick={() => act.mutate({ action: "pause" })} data-testid="focus-pause">{t("missions.pause")}</Button> : null}
+          {canWrite && (mission.status === "running" || mission.status === "running_with_blocked_tasks") ? <Button onClick={() => act.mutate({ action: "pause" })} data-testid="focus-pause">{t("missions.pause")}</Button> : null}
           {canWrite && mission.status === "paused" ? <Button variant="primary" onClick={() => act.mutate({ action: "resume" })} data-testid="focus-resume">{t("missions.resume")}</Button> : null}
           <Link to={`/missions/${mission.id}?tab=board`}><Button>{t("bridge.reassign")}</Button></Link>
           {mission.repo_path ? <a href={`vscode://file/${encodeURI(mission.repo_path)}`} className="inline-flex h-10 items-center gap-2 rounded-nx-md border border-nx-border bg-nx-surface-2 px-4 hover:bg-nx-surface-3"><ExternalLink className="size-4" aria-hidden="true" />{t("bridge.openWorkspace")}</a> : null}

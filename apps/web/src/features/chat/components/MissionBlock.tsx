@@ -7,7 +7,7 @@ import { Markdown } from "@/components/ui/Markdown";
 import { useAgents, useApprovals } from "../../backend/api/queries";
 import { useMission } from "../../backend/api/teamQueries";
 import { MissionControls } from "../../missions/MissionControls";
-import { ACTIVE_MISSION, MISSION_TONE, TASK_STATE_TONE, TASK_TONE } from "../../missions/statusTone";
+import { ACTIVE_MISSION, SUCCEEDED, MISSION_TONE, TASK_STATE_TONE, TASK_TONE } from "../../missions/statusTone";
 import { ApprovalActions } from "./ApprovalActions";
 
 interface FormedWorker {
@@ -88,7 +88,7 @@ export function MissionBlock({ missionId }: { missionId: string }) {
 
       <MissionControls mission={mission} />
 
-      {mission.status === "completed" && mission.summary ? (
+      {SUCCEEDED.has(mission.status) && mission.summary ? (
         <section data-testid="mission-final">
           <p className="text-xs font-medium text-nx-muted">{t("chat.mission.final")}</p>
           <Markdown text={mission.summary} />

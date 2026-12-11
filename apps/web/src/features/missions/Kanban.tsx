@@ -8,7 +8,7 @@ const COLUMNS: Array<{ id: string; match: (t: Task) => boolean }> = [
   { id: "waiting", match: (t) => t.status === "pending" },
   { id: "running", match: (t) => t.status === "running" },
   { id: "done", match: (t) => t.status === "completed" },
-  { id: "attention", match: (t) => t.status === "failed" || t.status === "cancelled" },
+  { id: "attention", match: (t) => t.status === "failed" || t.status === "cancelled" || t.status === "unresolved" },
 ];
 
 /** Kanban board of the mission's tasks. */

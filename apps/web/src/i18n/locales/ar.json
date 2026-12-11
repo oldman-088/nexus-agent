@@ -1070,7 +1070,11 @@
       "aggregating": "جارٍ التلخيص",
       "completed": "اكتملت",
       "failed": "فشلت",
-      "cancelled": "أُلغيت"
+      "cancelled": "أُلغيت",
+      "running_with_blocked_tasks": "تعمل، وبعض المهام متوقفة",
+      "recovering": "تتحقق من نتيجة",
+      "needs_intervention": "تحتاج قرارك",
+      "completed_with_warnings": "اكتملت مع تحذيرات"
     },
     "taskStatus": {
       "pending": "بالانتظار",
@@ -1082,7 +1086,8 @@
       "ready": "جاهزة",
       "waiting_dependency": "بانتظار مهمة أخرى",
       "blocked": "محجوبة",
-      "retrying": "ستُعاد المحاولة"
+      "retrying": "ستُعاد المحاولة",
+      "unresolved": "النتيجة غير معروفة"
     },
     "column": {
       "waiting": "بالانتظار",
@@ -2067,5 +2072,44 @@
     "saved": "حُفظ كنسخة جديدة.",
     "versionNote": "الصلاحيات وسياسة إعادة المحاولة",
     "loadFailed": "تعذّر تحميل السياسة."
+  },
+  "recovery": {
+    "title": "نتائج غير معروفة",
+    "help": "طلبٌ ربما نُفّذ وربما لم يُنفّذ. يواصل NEXUS كل ما عداه ويتحقق مما حدث دون تنفيذه مرتين.",
+    "planning": "تخطيط المهمة",
+    "checks": "عمليات التحقق: {{done}} من {{max}}",
+    "next": "التحقق التالي: {{at}}",
+    "needsYou": "لا يستطيع NEXUS معرفة ما حدث بأمان. حدّد ما حدث وستستمر المهمة.",
+    "openOperations": "افتح العمليات الخارجية",
+    "state": {
+      "waiting": "بانتظار التحقق",
+      "checking": "يتحقق الآن",
+      "released": "حُسمت",
+      "needs_intervention": "تحتاج قرارك",
+      "closed": "مغلقة"
+    },
+    "decision": {
+      "quarantined": "عُزلت",
+      "interrupted": "انقطعت، ويستمر الطلب نفسه",
+      "confirmed_success": "تأكد تنفيذها",
+      "confirmed_failure": "تأكد عدم تنفيذها",
+      "never_received_resend_same_key": "لم تصل أصلاً، وأُرسلت بالمفتاح نفسه",
+      "resend_same_key": "أُرسلت ثانيةً بالمفتاح نفسه",
+      "ask_same_provider_again": "أُعيد سؤال النموذج نفسه",
+      "owner_authorised_replay": "أُعيدت بإذنك",
+      "still_running": "ما زالت تُنفّذ لدى المزوّد",
+      "provider_unreachable": "المزوّد لا يستجيب",
+      "provider_does_not_know": "المزوّد لا يعرف أيضاً",
+      "provider_cannot_vouch_now": "لا يمكن سؤال المزوّد الآن",
+      "connection_unavailable": "الاتصال مفقود أو معطّل",
+      "check_failed": "فشل التحقق",
+      "checks_exhausted": "ما زالت مجهولة بعد كل المحاولات",
+      "cannot_be_checked": "لا يمكن سؤال هذا المزوّد",
+      "provider_keys_lost": "فقد المزوّد سجلّه",
+      "held_while_stopped": "معلّقة ما دامت المهمة متوقفة",
+      "mission_cancelled": "أُلغيت المهمة",
+      "mission_completed": "انتهت المهمة",
+      "mission_ended": "انتهت المهمة"
+    }
   }
 }

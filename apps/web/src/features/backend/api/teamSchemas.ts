@@ -29,7 +29,7 @@ export const TeamSchema = z.object({
 });
 export type Team = z.infer<typeof TeamSchema>;
 
-export const MISSION_STATUSES = ["planning", "awaiting_clarification", "awaiting_plan_approval", "running", "paused", "aggregating", "completed", "failed", "cancelled"] as const;
+export const MISSION_STATUSES = ["planning", "awaiting_clarification", "awaiting_plan_approval", "running", "running_with_blocked_tasks", "recovering", "needs_intervention", "paused", "aggregating", "completed", "completed_with_warnings", "failed", "cancelled"] as const;
 export const MissionSchema = z.object({
   id: z.string(),
   team_id: z.string(),
@@ -58,7 +58,7 @@ export const MissionSchema = z.object({
 export type Mission = z.infer<typeof MissionSchema>;
 export type MissionStatus = Mission["status"];
 
-export const TASK_STATUSES = ["pending", "running", "completed", "failed", "replaced", "cancelled"] as const;
+export const TASK_STATUSES = ["pending", "running", "unresolved", "completed", "failed", "replaced", "cancelled"] as const;
 export const TaskSchema = z.object({
   id: z.string(),
   key: z.string(),
@@ -101,7 +101,23 @@ export const PullRequestSchema = z.object({
 });
 export type PullRequest = z.infer<typeof PullRequestSchema>;
 
+/** One request of a mission whose outcome is unknown, and what is being done about it. */
+export const RecoverySchema = z.object({
+  id: z.string(),
+  operation_id: z.string(),
+  task_id: z.string().nullable(),
+  state: z.enum(["waiting", "checking", "released", "needs_intervention", "closed"]),
+  decision: z.string().nullable(),
+  checks: z.number(),
+  max_checks: z.number(),
+  next_check_at: z.number().nullable(),
+  last_checked_at: z.number().nullable(),
+});
+export type Recovery = z.infer<typeof RecoverySchema>;
+
 export const MissionDetailSchema = z.object({
+  /** Older servers omit it. */
+  recovery: z.array(RecoverySchema).optional(),
   mission: MissionSchema,
   team: z.object({ id: z.string(), name: z.string(), pattern: z.string() }).nullable(),
   tasks: z.array(TaskSchema),

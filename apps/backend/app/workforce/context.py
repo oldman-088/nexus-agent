@@ -52,6 +52,7 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "recovery_backoff_s": 15,  # wait before checking an unknown outcome; doubles after every check
     "recovery_backoff_max_s": 600,
     "recovery_max_checks": 8,  # after this many checks only the owner can settle it
+    "recovery_replan": 1,  # 1: the manager may free tasks that do not need an unknown result; 0: they all wait
 }
 HARD_CAPS: dict[str, int] = {
     "max_workers": MAX_PARALLEL,
@@ -68,6 +69,7 @@ HARD_CAPS: dict[str, int] = {
     "recovery_backoff_s": 600,
     "recovery_backoff_max_s": 3600,
     "recovery_max_checks": 20,
+    "recovery_replan": 1,
     "stall_s": 7200,
 }
 TERMINAL = {"completed", "completed_with_warnings", "failed", "cancelled"}

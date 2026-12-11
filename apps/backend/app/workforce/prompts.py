@@ -16,6 +16,7 @@ LEAD_BRIEF = "[NEXUS-ROLE lead-brief]"
 LEAD_SUPPORT = "[NEXUS-ROLE lead-support]"
 SQUAD_REPORT = "[NEXUS-ROLE squad-report]"
 DELEGATION = "[NEXUS-ROLE delegation]"
+RECONSIDER = "[NEXUS-ROLE planner reconsider]"
 WORKER = "[NEXUS-ROLE worker]"
 REVIEWER = "[NEXUS-ROLE reviewer]"
 AGGREGATOR = "[NEXUS-ROLE aggregator]"
@@ -134,6 +135,21 @@ def replan_prompt(
         'The failed task could not be done after retries. Reply with ONLY {"replacements": [{"id": "r1", "title": "...", "description": "...", "role": "...", "depends_on": []}]}: '
         "new tasks (new ids) that achieve the same goal another way."
     )
+    return "\n".join(lines)
+
+
+def reconsider_prompt(objective: str, unknown: str, waiting: list[tuple[str, str, str]]) -> str:
+    """One task's outcome is unknown: which of the tasks waiting for it do not really need its result?"""
+    lines = [
+        RECONSIDER,
+        f"Objective: {objective}",
+        f"Task whose outcome is not known yet: {unknown}",
+        "It may already have been done. Do NOT plan it again and do not propose new tasks.",
+        "These tasks are waiting for it:",
+        *[f"- {key} | {title} | {description[:300]}" for key, title, description in waiting],
+        "Name only the ones that can be done correctly WITHOUT that task's result. When unsure, leave the task waiting.",
+        'Reply with ONLY a JSON object: {"unblock": [{"task": "<id>", "reason": "<why it does not need the result>"}]}',
+    ]
     return "\n".join(lines)
 
 

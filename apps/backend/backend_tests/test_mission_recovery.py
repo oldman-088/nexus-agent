@@ -502,3 +502,55 @@ async def test_a_call_cut_off_by_a_restart_comes_back_under_the_same_identity(
         assert d["mission"]["status"] == "completed", d["mission"]
         assert tasks(d)[CORE]["attempts"] == 1
     assert provider.sent(CORE) == ([key] if mode == "none" else [key, key])
+
+
+# ------------------------------------------------------------------------------------------ the manager reconsiders
+class Reconsidering(Provider):
+    def __init__(self, reply: str, *lose: str, **kw: Any) -> None:
+        super().__init__(*lose, **kw)
+        self.reply = reply
+
+    def _reply(self, user: str, system: str) -> str:
+        return self.reply if user.splitlines()[0] == P.RECONSIDER else super()._reply(user, system)
+
+
+async def test_the_manager_may_free_a_task_that_does_not_need_the_unknown_result(env: Env) -> None:
+    provider = Reconsidering(
+        '{"unblock": [{"task": "t3", "reason": "the README only needs the objective"}]}', CORE, says="pending"
+    )
+    mission = await start(env, provider)
+    d = await until(
+        env, mission, lambda d: d["mission"]["status"] == "recovering" and tasks(d)[README]["status"] == "completed"
+    )
+    assert tasks(d)[CORE]["status"] == "unresolved" and d["mission"]["summary"] is None  # still required
+    assert len(d["tasks"]) == 3 and len(provider.sent(P.RECONSIDER)) == 1
+    audit = (await env.api("GET", "/audit")).json()["entries"]
+    assert any(a["action"] == "mission.dependency_removed" for a in audit)
+    provider.says[CORE] = "completed"
+    await check(env)
+    d = await drive(env, mission, until=DONE)
+    assert d["mission"]["status"] == "completed", d["mission"]
+    assert [len(provider.sent(x)) for x in (CORE, TESTS, README)] == [1, 1, 1]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "I think everything can continue.",  # not an answer
+        '{"unblock": [{"task": "t3"}]}',  # no reason
+        '{"unblock": [{"task": "t1", "reason": "run it again"}], "tasks": [{"id": "x", "title": "Again"}]}',
+    ],
+)
+async def test_nothing_changes_without_a_clear_reason_and_nothing_can_be_added(env: Env, reply: str) -> None:
+    provider = Reconsidering(reply, CORE, says="pending")
+    mission = await start(env, provider)
+    d = await until(env, mission, lambda d: d["mission"]["status"] == "recovering")
+    assert len(d["tasks"]) == 3 and tasks(d)[README]["status"] == "pending" and not provider.sent(README)
+    assert len(provider.sent(CORE)) == 1
+
+
+async def test_reconsidering_can_be_switched_off(env: Env) -> None:
+    provider = Reconsidering('{"unblock": [{"task": "t3", "reason": "independent"}]}', CORE, says="pending")
+    mission = await start(env, provider, limits={"recovery_replan": 0})
+    await until(env, mission, lambda d: d["mission"]["status"] == "recovering")
+    assert not provider.sent(P.RECONSIDER) and not provider.sent(README)

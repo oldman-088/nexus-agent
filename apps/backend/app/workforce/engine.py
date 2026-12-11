@@ -32,6 +32,7 @@ from app.db.models import (
     TeamMember,
 )
 from app.services import mission_chat, policies
+from app.services.audit import audit
 
 from . import formation as F
 from . import prompts as P
@@ -805,6 +806,8 @@ class WorkforceEngine:
                             break
                         began[t.id] = time.monotonic()
                         running[t.id] = asyncio.create_task(self._run_one(ctx, runner, t.id, load))
+                if unresolved and await self._reconsider(ctx, m, tasks, deps, unresolved):
+                    continue
                 if not running:
                     if failed:
                         first = next((t for t in failed if (t.error or {}).get("uncertain")), failed[0])
@@ -859,6 +862,93 @@ class WorkforceEngine:
                 row.status = want
 
         await mtx(self.d, ctx, extra=upd)
+
+    async def _reconsider(
+        self, ctx: MissionCtx, m: Mission, tasks: list[Task], deps: dict[str, list[str]], unresolved: list[Task]
+    ) -> bool:
+        """The manager looks once at each new unknown outcome: what is stuck behind it, and does it have to be?
+
+        The only change it can make is to say that a waiting task does not need the unknown result, which removes that
+        one dependency. It cannot add, repeat, replace or cancel anything, so no work and no external action can be
+        duplicated this way, and the unknown task stays required for the mission to succeed. True: it looked."""
+        seen: dict[str, Any] = dict((m.state or {}).get("reconsidered") or {})
+        task = next((t for t in unresolved if str((t.error or {}).get("operation_id")) not in seen), None)
+        if task is None:
+            return False
+        op_id = str((task.error or {}).get("operation_id"))
+        behind: set[str] = set()
+        grew = True
+        while grew:
+            more = {t.id for t in tasks if t.id not in behind and set(deps.get(t.id, [])) & (behind | {task.id})}
+            grew = bool(more)
+            behind |= more
+        direct = {t.key: t for t in tasks if t.status == "pending" and task.id in deps.get(t.id, [])}
+        reasons: dict[str, str] = {}
+        manager = ctx.manager
+        if direct and manager is not None and int(m.limits.get("recovery_replan", 1)) > 0:
+            try:
+                await require_permission(self.d, ctx, manager, "mission.plan")
+                reply = await call_role(
+                    self.d,
+                    ctx,
+                    manager,
+                    P.reconsider_prompt(
+                        m.objective,
+                        f"{task.key}: {task.title}",
+                        [(t.key, t.title, t.description) for t in direct.values()],
+                    ),
+                    purpose=f"reconsider:{op_id}",
+                )
+                for item in extract_json(reply).get("unblock", []):
+                    key, reason = str(item.get("task", "")), str(item.get("reason", "")).strip()
+                    if key in direct and reason:  # only a task that is really waiting, and only with a reason
+                        reasons[key] = reason[:300]
+            except (ConnectionFailure, PermissionDenied, ValueError, AttributeError, TypeError):
+                reasons = {}  # no usable answer: everything keeps waiting
+        record = {
+            "task": task.key,
+            "blocked": sorted(t.key for t in tasks if t.id in behind),
+            "unblocked": reasons,
+        }
+
+        async def apply(s: AsyncSession) -> None:
+            row = await s.get(Mission, ctx.mission_id)
+            if row is None:
+                return
+            for key in reasons:
+                edge = await s.get(TaskDependency, (direct[key].id, task.id))
+                if edge is not None:
+                    await s.delete(edge)
+                    await audit(
+                        s,
+                        ctx.organization_id,
+                        "mission.dependency_removed",
+                        agent_id=manager.agent_id if manager else None,
+                        target_type="task",
+                        target_id=direct[key].id,
+                        details={"no_longer_waits_for": task.id, "reason": reasons[key]},
+                    )
+            row.state = {**(row.state or {}), "reconsidered": {**seen, op_id: record}}
+
+        await mtx(
+            self.d,
+            ctx,
+            extra=apply,
+            events=[
+                (
+                    "mission.recovery",
+                    {
+                        "mission_id": ctx.mission_id,
+                        "operation_id": op_id,
+                        "decision": "plan_reconsidered",
+                        "state": "waiting",
+                    },
+                    manager.agent_id if manager else None,
+                    task.id,
+                )
+            ],
+        )
+        return True
 
     async def _wait_for_recovery(self, ctx: MissionCtx, seen: list[Task], active: float) -> bool:
         """Park the mission until the scheduler settles something. False when something changed in the meantime."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
@@ -112,6 +113,21 @@ class AgentCommandResult(BaseModel):
     ok: bool
     data: dict[str, Any] | None = None
     error: dict[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class OperationStatus:
+    """What a provider says became of one request, asked by its key without sending anything.
+
+    completed: it ran, ``content`` is its answer. failed: it ran and failed, or provably never reached the page.
+    pending: still in progress. unknown: the provider cannot tell either. absent: the provider has no record of the
+    key (conclusive only while its key store is the one the request was sent to, see ``epoch``).
+    unsupported: this provider cannot be asked. unreachable: it could not be asked right now."""
+
+    state: Literal["completed", "failed", "pending", "unknown", "absent", "unsupported", "unreachable"]
+    content: str = ""
+    detail: str = ""
+    epoch: str | None = None
 
 
 # Called by a connection while it waits: ("queued", position) | ("waiting_for_user", reason) | ("resumed", None)

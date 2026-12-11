@@ -19,6 +19,7 @@ from .base import (
     GenerationChunk,
     GenerationRequest,
     GenerationResult,
+    OperationStatus,
     StateHint,
     Support,
     collect,
@@ -158,6 +159,34 @@ class BrowserSessionConnection:
         even after it restarted, so the same key can safely be sent again after an uncertain delivery."""
         persistent, epoch = await self.bridge.idempotency()
         return ("provider", epoch) if persistent else ("none", None)
+
+    async def lookup(self, key: str) -> OperationStatus:
+        """What became of the request sent under ``key``. Asks the bridge's record; never sends anything."""
+        try:
+            data = await self.bridge.operation(key)
+        except BridgeUnavailable:
+            return OperationStatus("unreachable", detail="The browser bridge is not reachable.")
+        except BridgeError as exc:
+            if exc.status == 404:
+                return OperationStatus("unsupported", detail="This bridge cannot look a request up by its key.")
+            return OperationStatus("unreachable", detail=exc.message or exc.code)
+        epoch = str(data["epoch"]) if data.get("epoch") else None
+        if not data.get("found"):
+            return OperationStatus("absent", epoch=epoch)
+        status = str(data.get("status"))
+        error = data.get("error") or {}
+        detail = str(error.get("message") or error.get("code") or "")
+        if status == "completed":
+            return OperationStatus("completed", str(data.get("content") or ""), epoch=epoch)
+        if status in ("queued", "running"):
+            return OperationStatus("pending", epoch=epoch)
+        # failed: the page reported it. cancelled before dispatch: it never reached the page. A request cancelled
+        # after the page had it may well have been carried out, so that stays unknown.
+        if (status == "failed" and error.get("code") != "UNCERTAIN_SUBMISSION") or (
+            status == "cancelled" and not data.get("dispatched")
+        ):
+            return OperationStatus("failed", detail=detail, epoch=epoch)
+        return OperationStatus("unknown", detail=detail, epoch=epoch)
 
     async def health(self) -> ConnectionHealth:
         with contextlib.suppress(ConnectionFailure):

@@ -180,3 +180,23 @@ def test_health_tells_the_backend_what_it_may_rely_on_and_the_epoch_changes_only
         (settings.state_dir / f"idempotency.sqlite3{extra}").unlink(missing_ok=True)
     with running(settings) as c3:
         assert c3.get("/health").json()["idempotency"]["epoch"] != h1["epoch"]  # earlier keys are gone, and it says so
+
+
+def test_a_request_can_be_looked_up_by_its_key_without_sending_anything(settings: Settings) -> None:
+    with running(settings) as c1:
+        device_id, credential = pair(c1)
+        (ctx, ws), welcome = connect_tab(c1, device_id, credential)
+        assert c1.get("/v1/operations", params={"key": "key-never-used"}).json()["found"] is False
+        rid = post(c1, welcome["tab_id"], "question", "mis_1:task_1:1").json()["request"]["request_id"]
+        msg = recv_until(ws, "prompt")
+        running_now = c1.get("/v1/operations", params={"key": "mis_1:task_1:1"}).json()
+        assert running_now["status"] == "running" and running_now["dispatched"] is True and running_now["content"] == ""
+        ws.send_json({"type": "result", "request_id": msg["request_id"], "ok": True, "content": "the answer"})
+        wait_for(lambda: request_status(c1, rid) == "completed")
+        ctx.__exit__(None, None, None)
+    with running(settings) as c2:  # a new process: only the durable record is left
+        seen = c2.get("/v1/operations", params={"key": "mis_1:task_1:1"}).json()
+        assert seen["found"] and seen["status"] == "completed" and seen["content"] == "the answer"
+        assert seen["epoch"] == hub_of(c2).idem.epoch
+        assert hub_of(c2).requests == {}  # asking queued nothing
+        assert c2.get("/v1/operations", params={"key": "x"}, headers={"Authorization": "Bearer no"}).status_code == 401

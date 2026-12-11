@@ -250,6 +250,22 @@ def build_router(hub: Hub, browser: BrowserPool) -> APIRouter:
         items = [req for req in reversed(hub.requests.values()) if status is None or req.status == status]
         return {"requests": [req.summary() for req in items[: max(1, min(limit, 200))]]}
 
+    @r.get("/operations")
+    async def operation_by_key(key: str) -> dict[str, Any]:
+        """What became of the request sent under this idempotency key. Reads the durable record only: nothing is
+        queued, sent or changed, so it is safe to ask about a request whose delivery is in doubt."""
+        rec = hub.idem.get(key)
+        if rec is None:
+            return {"found": False, "epoch": hub.idem.epoch}
+        return {
+            "found": True,
+            "epoch": hub.idem.epoch,
+            "status": rec.status,
+            "dispatched": rec.dispatched,
+            "content": rec.content if rec.status == "completed" else "",
+            "error": rec.error,
+        }
+
     @r.get("/requests/{request_id}")
     async def get_request(request_id: str) -> dict[str, Any]:
         try:

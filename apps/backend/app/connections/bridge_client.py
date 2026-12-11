@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from typing import Any, cast
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -116,6 +116,10 @@ class BridgeClient:
 
     async def get_request(self, request_id: str) -> dict[str, Any]:
         return await self._json("GET", f"/v1/requests/{request_id}")
+
+    async def operation(self, idempotency_key: str) -> dict[str, Any]:
+        """The bridge's durable record of one request key. Read only. An older bridge answers 404 (BridgeError)."""
+        return await self._json("GET", f"/v1/operations?key={quote(idempotency_key, safe='')}")
 
     async def cancel(self, request_id: str) -> None:
         try:

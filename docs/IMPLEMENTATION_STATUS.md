@@ -249,3 +249,55 @@ fix).
 
 Evidence: session scratchpad `ollama-test/evidence-run2/` (database snapshot, Ollama and backend logs, scripts, send
 output, `SHA256SUMS`), also archived in the recovery checkpoint made after this update.
+
+## M1: workers read real files; the owner gets the merged result (2026-12-11, after commit `8e61cb7`)
+
+Tested with the scripted demo model only. No real provider was asked anything for this work.
+
+### M1-A: what a worker and a reviewer read (`app/workforce/briefing.py`)
+- **Done and tested.** A worker's prompt now has the summary and file list of every completed task it depends on (its
+  merged pull request), followed by the **contents** of the files on the mission's `main` branch. Before this, it had
+  only the file names.
+- Order is fixed: dependency files first (in plan order, then by path), then every other file by path. The same
+  repository always gives the same text (tested).
+- Limits: 12,000 characters per file and 60,000 in total for a worker; 20,000 and 80,000 for a reviewer. A cut file
+  says `truncated: first N of M characters`. Files past the total are named but not read.
+- Boundaries:
+  - Files are read only through `git ls-tree` / `git show` on one ref of the mission's own repository.
+  - A worker reads `main` only. An unmerged branch, a path a dependency names that is not on `main`, and `../` paths are
+    never read (tested).
+  - A non-text file is named, not dumped.
+  - The block begins with a notice that the contents are data, not instructions. This lowers the risk of prompt
+    injection; it does not remove it.
+- The reviewer now gets the full text of every changed file on the change's branch, as well as the diff (tested).
+- Not done: no limit on the model's own context window. The Ollama adapter sends no `num_ctx`, so a small local model
+  may silently cut a long worker prompt. This matters before a real team mission on Ollama.
+
+### M1-B: the deliverable (only the merged `main` branch)
+- **Done and tested.**
+  - `GET /api/v1/missions/{id}/files`: path and size of every file on `main`, the commit, and the number of merged
+    changes.
+  - `GET /api/v1/missions/{id}/files/{path}`: one file. Text is returned in full; a non-text file, or one over 1 MB, is
+    not shown inline. Unsafe paths give 400, unknown files 404, another organisation's mission 404.
+  - `GET /api/v1/missions/{id}/files.zip`: `git archive --format=zip main`.
+- Tests confirm the ZIP holds exactly the listed files, and that a branch left unmerged is not in the list, the file
+  route or the ZIP.
+- Frontend: a new **Deliverables** tab on the mission page, with the file list, a file viewer and ZIP download. Texts
+  are in Arabic, English and Persian.
+- Frontend checks: 7 component tests plus the existing suite. Not looked at in a real browser.
+
+### Evidence (commands and exit codes)
+- Before/after check:
+  - `backend_tests/test_mission_deliverables.py`: 19 passed.
+  - With the wiring and routes stashed away, the same file gives 7 failed and 12 passed. The 12 that still pass are the
+    unit tests of the new helper, which stayed in place.
+- Full backend regression, one pytest process per file (`../../.venv/bin/python3 -m pytest backend_tests/<file>`):
+  55 files, each exit 0, **673 passed, 10 skipped, 0 failed**.
+- `python -m mypy app`: exit 0 (116 files).
+- `python -m ruff check app backend_tests`: exit 1. Only the two old long-line warnings (`app/runtimes/textproto.py:8`,
+  `backend_tests/test_autonomy.py:172`); nothing in changed files.
+- `ruff format --check` on the changed files: exit 0.
+- `npx vitest run`: exit 0, 23 files, 90 tests.
+- `npx tsc --noEmit -p tsconfig.json`: exit 0.
+- `npx eslint .`: exit 0.
+- `node scripts/check-i18n.mjs`: exit 0 (ar, en, fa, 1708 keys).

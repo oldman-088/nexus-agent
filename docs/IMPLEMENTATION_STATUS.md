@@ -173,3 +173,49 @@ passes used the same instant); the test was fixed, not the product.
   ordinary replan applies.
 - Holding checks during a pause or an emergency stop has no dedicated test.
 - The new panel was not looked at in a real browser. One backend process is assumed.
+
+## Update: the first real local-model request, and the empty-answer fix (branch `autonomy-next`, commit `b877031`)
+
+### The first real request (Ollama, local, 2026-12-11)
+This is the only real-provider result so far, and it was **not** a success. Everything else in this file was verified with
+Mock providers.
+
+- Setup: a separate state folder (`~/.nexus/ollama-test`; the owner's own database was not opened for writing and its
+  fingerprint was unchanged afterwards), Ollama on `127.0.0.1:11434`, model `qwen3:4b` (the model list check, `GET
+  /api/tags`, sent no prompt). One agent on a `local` connection, no tools, no fallback, `max_steps` 1, `max_retries` 0,
+  `max_tokens` 600, one direct run (a conversation message, not a team mission).
+- Result: exactly one `POST /api/chat` reached Ollama (HTTP 200, 4 min 20 s). The run ended **`completed` with an empty
+  answer** (0 characters). `Run.answered_by` named the Ollama connection. No retry, no second request, no fallback.
+- The usage figures were hidden in the stored event (`[redacted]`): the redaction hid any key containing "token".
+- Cause: **not confirmed**. The likely cause is that the model spent the 600-token limit on its separate "thinking" stream,
+  which NEXUS does not read, and answered nothing (`/no_think` in the prompt did not prevent it). Confirming it needs
+  another request, which has not been made.
+- The evidence is kept (database snapshot, Ollama and backend logs, the scripts, checksums) in the session scratchpad
+  `ollama-test/evidence-run1/` and in the checkpoint archive's `evidence/` folder.
+
+### The fix
+| Change | Where | Tests |
+|---|---|---|
+| A finished request with no text and no tool calls is a failure with code `EMPTY_MODEL_RESPONSE`, not a completed run. No empty reply is stored as the agent's, and the text-mode repair request is not made | `runtimes/native.py` | `test_empty_model_response.py` |
+| The same for a mission call: the operation is settled `failed` (not in doubt, no repeat offered) and `EMPTY_MODEL_RESPONSE` is a permanent failure class, so the retry policy does not resend it | `workforce/context.py`, `workforce/task_runner.py` | `test_empty_model_response.py` |
+| Three things stay apart: the provider finished (event `provider.response.received` is kept, with its usage), a usable answer arrived (new field `usable`), the work is done (it is not) | `events.json` and generated types | 〃 |
+| `reasoning_chars`: how much the model reasoned (a size; the reasoning itself is not kept) | `connections/ollama.py`, `connections/base.py` | 〃 |
+| Token counts are visible again in events: only `input_tokens`, `output_tokens`, `total_tokens`, `prompt_tokens`, `completion_tokens`, `max_tokens`, and only as numbers. Every other secret-looking key, and any non-number under those names, is still hidden | `core/redact.py` | 〃 |
+
+An unfinished stream is unchanged: it is still an unknown outcome and is never treated as empty.
+
+### Tests (all Mock or a fake HTTP transport)
+- 14 new tests in `test_empty_model_response.py`: empty answer with `done`, a good answer, an unfinished stream, a
+  thinking-only stream, the empty answer not counted as work, and no second request (direct run, text-mode run, mission
+  call with 0 and 2 retries, a team mission with default retries, resuming with resend refused), and the redaction rules.
+  13 of the 14 fail without the fix.
+- One older test (`test_provider_attribution`, empty answer through a mission call) now expects the explicit failure
+  instead of an empty string; its "not credited as a success to anyone" check is kept.
+- Final backend regression after the fix: 54 files, each with its own pytest exit code 0: **654 passed, 10 skipped, 0
+  failed**. mypy clean (115 files), tsc and eslint clean, ruff clean apart from two old long-line warnings.
+
+### Still open
+- The cause of the first empty answer, and a successful real answer, are not shown yet. Nothing real has produced a usable
+  result.
+- Not tried: a real mission through a team, the browser bridge, an API provider.
+- The empty-answer rule is in the direct-run runtime and in mission calls. Other callers of a model were not checked one by one.

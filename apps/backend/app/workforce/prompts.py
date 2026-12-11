@@ -154,7 +154,14 @@ def reconsider_prompt(objective: str, unknown: str, waiting: list[tuple[str, str
 
 
 def worker_prompt(
-    objective: str, key: str, title: str, description: str, attempt: int, files: list[str], feedback: str | None
+    objective: str,
+    key: str,
+    title: str,
+    description: str,
+    attempt: int,
+    files: list[str],
+    feedback: str | None,
+    context: str = "",
 ) -> str:
     lines = [
         WORKER,
@@ -165,6 +172,12 @@ def worker_prompt(
         f"Attempt: {attempt}",
     ]
     lines.append(f"Files already in the repository: {', '.join(files) or '-'}")
+    if context:
+        lines.append(context)
+        lines.append(
+            "A file you return replaces the whole file: when you change an existing file, start from its contents above "
+            "and keep everything that should stay."
+        )
     if feedback:
         lines.append(f"Review feedback: {feedback}")
     lines.append(WORKER_GUIDE)
@@ -175,7 +188,14 @@ def worker_prompt(
 
 
 def reviewer_prompt(
-    number: int, title: str, body: str, diff: str, strict: bool = False, task: str = "", objective: str = ""
+    number: int,
+    title: str,
+    body: str,
+    diff: str,
+    strict: bool = False,
+    task: str = "",
+    objective: str = "",
+    files: str = "",
 ) -> str:
     lines = [REVIEWER, f"Pull request #{number}: {title}", f"Description: {body}"]
     if task:
@@ -183,6 +203,8 @@ def reviewer_prompt(
     if objective:
         lines.append(f"Owner's overall goal: {objective}")
     lines += [REVIEWER_GUIDE, "Diff:", diff]
+    if files:
+        lines.append(files)
     lines.append(
         'Reply with ONLY a JSON object: {"verdict": "approve" | "request_changes", "summary": "...", "comments": ["..."]}.'
     )

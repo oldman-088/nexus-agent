@@ -27,7 +27,7 @@ from app.db.models import (
     TeamMember,
 )
 from app.events.store import append_event
-from app.software_team.gitrepo import GitError, Repo
+from app.software_team.gitrepo import GitError, Repo, UnsafePath, safe_path
 from app.workforce import recovery
 from app.workforce.context import DEFAULT_LIMITS, TERMINAL
 from app.workforce.engine import WorkforceEngine
@@ -627,3 +627,71 @@ async def pr_detail(session: AsyncSession, ctx: AuthContext, pr_id: str, repos_d
             for r in reviews
         ],
     }
+
+
+# ---------------------------------------------------------------- the mission's deliverable
+DELIVERABLE_REF = "main"  # only merged work: a worker's branch is never part of the deliverable
+MAX_VIEW_BYTES = 1_000_000  # larger files are downloaded with the archive, not shown inline
+
+
+async def mission_files(session: AsyncSession, ctx: AuthContext, mission_id: str, repos_dir: Any) -> dict[str, Any]:
+    """The files on the mission repository's main branch (what was merged), with sizes."""
+    require(ctx, "missions:read")
+    m = await _mission(session, ctx, mission_id)
+    repo = Repo(repos_dir / m.id)
+    try:
+        tree = await repo.tree(DELIVERABLE_REF)
+        head = await repo.head(DELIVERABLE_REF) if tree else None
+    except GitError:
+        tree, head = [], None
+    merged = (
+        await session.execute(
+            select(func.count())
+            .select_from(PullRequest)
+            .where(PullRequest.mission_id == m.id, PullRequest.status == "merged")
+        )
+    ).scalar_one()
+    return {
+        "mission_id": m.id,
+        "ref": DELIVERABLE_REF,
+        "commit": head,
+        "merged_changes": int(merged),
+        "files": [{"path": p, "size": size} for p, size in tree],
+    }
+
+
+async def mission_file(
+    session: AsyncSession, ctx: AuthContext, mission_id: str, path: str, repos_dir: Any
+) -> dict[str, Any]:
+    """One merged file. Only a path that is on the main branch can be read (no path outside the repository)."""
+    require(ctx, "missions:read")
+    m = await _mission(session, ctx, mission_id)
+    try:
+        clean = safe_path(path)
+    except UnsafePath as exc:
+        raise AppError("unsafe_path", "That is not a file of this mission.", 400) from exc
+    repo = Repo(repos_dir / m.id)
+    try:
+        sizes = dict(await repo.tree(DELIVERABLE_REF))
+    except GitError:
+        sizes = {}
+    if clean not in sizes:
+        raise NotFound("File")
+    size = sizes[clean]
+    if size > MAX_VIEW_BYTES:
+        return {"path": clean, "size": size, "text": False, "too_large": True, "content": None}
+    text = await repo.read_text(clean, DELIVERABLE_REF)
+    return {"path": clean, "size": size, "text": text is not None, "too_large": False, "content": text}
+
+
+async def mission_archive(session: AsyncSession, ctx: AuthContext, mission_id: str, repos_dir: Any) -> bytes:
+    """The merged files as one ZIP archive (git archive of the main branch)."""
+    require(ctx, "missions:read")
+    m = await _mission(session, ctx, mission_id)
+    repo = Repo(repos_dir / m.id)
+    try:
+        if not await repo.tree(DELIVERABLE_REF):
+            raise NotFound("Deliverable")
+        return await repo.archive_zip(DELIVERABLE_REF)
+    except GitError as exc:
+        raise NotFound("Deliverable") from exc

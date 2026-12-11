@@ -46,6 +46,12 @@ class DiffStat:
     files: list[str]
 
 
+def _ref_ok(ref: str) -> str:
+    if ref != "main" and not _BRANCH_OK.match(ref):
+        raise GitError("bad ref")
+    return ref
+
+
 def safe_path(path: str) -> str:
     """A relative path inside the repository: no absolute paths, no `..`, nothing under `.git`."""
     p = path.strip().replace("\\", "/")
@@ -122,6 +128,24 @@ class Repo:
     async def git(self, args: list[str], cwd: Path | None = None, ok: tuple[int, ...] = (0,)) -> str:
         return await asyncio.to_thread(self._git_sync, args, cwd, ok)
 
+    def _git_bytes_sync(self, args: list[str]) -> bytes:
+        base = ["git", "-c", "core.hooksPath=/dev/null"]
+        proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            [*base, *args],
+            cwd=self.path,
+            env=self._env(),
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise GitError(f"git {args[0]} failed: {proc.stderr.decode(errors='replace').strip()[:300]}")
+        return proc.stdout
+
+    async def git_bytes(self, args: list[str]) -> bytes:
+        """Raw output (file contents, archives): nothing is decoded, so any byte is kept as it is."""
+        return await asyncio.to_thread(self._git_bytes_sync, args)
+
     # ------------------------------------------------------------------ lifecycle
     async def init(self, readme: str) -> None:
         self.path.mkdir(parents=True, exist_ok=True)
@@ -136,6 +160,42 @@ class Repo:
 
     async def read(self, path: str, ref: str = "main") -> str:
         return await self.git(["show", f"{ref}:{safe_path(path)}"])
+
+    async def tree(self, ref: str = "main") -> list[tuple[str, int]]:
+        """Every file committed on ``ref`` with its size in bytes, sorted by path. Only what git holds for that ref:
+        nothing on disk outside the repository, nothing from another branch."""
+        if not self.path.is_dir():
+            return []
+        out = await self.git(["ls-tree", "-r", "-l", "-z", ref])
+        files: list[tuple[str, int]] = []
+        for entry in out.split("\0"):
+            if not entry:
+                continue
+            meta, _, name = entry.partition("\t")
+            parts = meta.split()
+            if len(parts) == 4 and parts[1] == "blob":
+                files.append((name, int(parts[3]) if parts[3].isdigit() else 0))
+        return sorted(files)
+
+    async def read_bytes(self, path: str, ref: str = "main") -> bytes:
+        return await self.git_bytes(["show", f"{_ref_ok(ref)}:{safe_path(path)}"])
+
+    async def read_text(self, path: str, ref: str = "main") -> str | None:
+        """The file as text, or None when it is not UTF-8 text (or does not exist on ``ref``)."""
+        try:
+            raw = await self.read_bytes(path, ref)
+        except GitError:
+            return None
+        if b"\x00" in raw:
+            return None
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+
+    async def archive_zip(self, ref: str = "main") -> bytes:
+        """The whole tree of ``ref`` as a ZIP archive, straight from git."""
+        return await self.git_bytes(["archive", "--format=zip", _ref_ok(ref)])
 
     async def head(self, ref: str = "main") -> str:
         return (await self.git(["rev-parse", ref])).strip()

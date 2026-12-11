@@ -15,14 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.connections.base import ConnectionFailure
 from app.core import retry_policy
 from app.core.ids import new_id
-from app.db.models import Agent, Approval, Mission, PullRequest, Review, Task
+from app.db.models import Agent, Approval, Mission, PullRequest, Review, Task, TaskDependency
 from app.services import external_ops as ext
 from app.services import policies
 from app.services.audit import audit
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
+from . import briefing, recovery
 from . import prompts as P
-from . import recovery
 from .context import (
     Member,
     MissionCtx,
@@ -651,8 +651,9 @@ class TaskRunner:
         lead = self.c.directives.get(task.id)
         if lead:
             feedback = f"{feedback or ''}\nYour team leader's directive: {lead}".strip()
+        context = await briefing.worker_context(repo, await self._dependency_outputs(task))
         prompt = P.worker_prompt(
-            await self._objective(), task.key, task.title, task.description, attempt, files_now, feedback
+            await self._objective(), task.key, task.title, task.description, attempt, files_now, feedback, context
         )
         text = await call_role(
             self.d, self.c, worker, prompt, task_id=task.id, purpose=f"{task.id}:{self._n(task, attempt)}"
@@ -699,6 +700,29 @@ class TaskRunner:
                 content=f"Please review PR #{pr.number}: {pr.title}",
             )
         return await self._review_and_merge(pr, task, worker, limits)
+
+    async def _dependency_outputs(self, task: Task) -> list[briefing.DependencyOutput]:
+        """What the completed tasks this one depends on delivered: their merged change's summary and files, in plan
+        order. Only merged work counts (it is what the main branch holds)."""
+        async with self.d.db.session() as s:
+            rows = (
+                await s.execute(
+                    select(Task, PullRequest)
+                    .join(TaskDependency, TaskDependency.depends_on_task_id == Task.id)
+                    .join(PullRequest, PullRequest.id == Task.pr_id)
+                    .where(
+                        TaskDependency.task_id == task.id,
+                        Task.mission_id == self.c.mission_id,
+                        Task.status == "completed",
+                        PullRequest.status == "merged",
+                    )
+                    .order_by(Task.position, Task.key)
+                )
+            ).all()
+        return [
+            briefing.DependencyOutput(key=t.key, title=t.title, summary=pr.body or "", files=list(pr.files or []))
+            for t, pr in rows
+        ]
 
     async def _pr_waiting_for_review(self, task_id: str, branch: str) -> PullRequest | None:
         async with self.d.db.session() as s:
@@ -825,13 +849,14 @@ class TaskRunner:
             raise AttemptFailed("NO_REVIEWER", "The team has no reviewer.", retry=False)
         await self._need(reviewer, "pr.review", task)
         diff = await self.c.repo.diff(pr.branch)
+        files = await briefing.review_context(self.c.repo, pr.branch, list(pr.files or []))
         verdict: Verdict | None = None
         for strict in (False, True):  # a reply that is not valid JSON is retried once with a strict-JSON prompt
             text = await call_role(
                 self.d,
                 self.c,
                 reviewer,
-                P.reviewer_prompt(pr.number, pr.title, pr.body, diff, strict, task.description),
+                P.reviewer_prompt(pr.number, pr.title, pr.body, diff, strict, task.description, files=files),
                 task_id=task.id,
                 purpose=f"review:{pr.id}:{'strict' if strict else 'first'}",
             )

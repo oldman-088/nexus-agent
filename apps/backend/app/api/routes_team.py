@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -89,6 +89,26 @@ async def mission_detail(mission_id: str, ctx: Ctx, session: Session, request: R
     detail = await svc.mission_detail(session, ctx, mission_id)
     detail["live"] = request.app.state.c.workforce.is_live(mission_id)
     return detail
+
+
+@router.get("/missions/{mission_id}/files")
+async def mission_files(mission_id: str, ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
+    return await svc.mission_files(session, ctx, mission_id, request.app.state.c.repos_dir)
+
+
+@router.get("/missions/{mission_id}/files.zip")
+async def mission_archive(mission_id: str, ctx: Ctx, session: Session, request: Request) -> Response:
+    data = await svc.mission_archive(session, ctx, mission_id, request.app.state.c.repos_dir)
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="mission-{mission_id}.zip"'},
+    )
+
+
+@router.get("/missions/{mission_id}/files/{path:path}")
+async def mission_file(mission_id: str, path: str, ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
+    return await svc.mission_file(session, ctx, mission_id, path, request.app.state.c.repos_dir)
 
 
 @router.get("/missions/{mission_id}/squads")

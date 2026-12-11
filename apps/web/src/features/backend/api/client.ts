@@ -82,6 +82,16 @@ export async function api<S extends z.ZodTypeAny>(
   return schema.parse(data) as z.infer<S>;
 }
 
+/** A binary download (a ZIP, for example) with the same sign-in handling as ``api``. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const opts = { auth: true };
+  let resp = await send(path, opts);
+  if (resp.status === 401 && (await refreshSession())) resp = await send(path, opts);
+  if (resp.status === 401) useSession.getState().setPhase("signed_out");
+  if (!resp.ok) throw new ApiError(resp.status, "http_error", `HTTP ${resp.status}`);
+  return resp.blob();
+}
+
 export function wsBase(): string {
   return backendUrl().replace(/^http/, "ws");
 }

@@ -2071,5 +2071,17 @@
       "mission_completed": "Mission finished",
       "mission_ended": "Mission ended"
     }
+  },
+  "deliverables": {
+    "tab": "Deliverables",
+    "title": "Final result",
+    "help_one": "The files on the main branch after {{count}} merged change. Unmerged work is not shown.",
+    "help_other": "The files on the main branch after {{count}} merged changes. Unmerged work is not shown.",
+    "download": "Download ZIP",
+    "files": "Files",
+    "nothingMerged": "Nothing has been merged yet: only the starting files are here.",
+    "downloadFailed": "The download failed. Try again.",
+    "tooLarge": "This file is too large to show here. Download the ZIP to get it.",
+    "notText": "This file is not text, so it is not shown here. Download the ZIP to get it."
   }
 }

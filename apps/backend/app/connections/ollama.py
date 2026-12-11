@@ -134,6 +134,7 @@ class OllamaConnection:
         started = time.monotonic()
         calls: list[ToolCall] = []
         usage: dict[str, int] | None = None
+        reasoning = 0
         done = False
         # Where the request stands decides what a failure means. Before it is sent, or when Ollama itself answers
         # with an error, nothing is in doubt. Once it is sent, only a final ``done: true`` event says it finished:
@@ -155,6 +156,7 @@ class OllamaConnection:
                             "ollama_error", f"Ollama reported an error: {str(data['error'])[:300]}", retryable=True
                         )
                     msg = data.get("message") or {}
+                    reasoning += len(str(msg.get("thinking") or ""))  # counted, never shown or kept
                     if msg.get("content"):
                         yield GenerationChunk(text=str(msg["content"]))
                     for call in msg.get("tool_calls") or []:
@@ -194,6 +196,10 @@ class OllamaConnection:
             )
         yield GenerationChunk(
             result=GenerationResult(
-                tool_calls=calls, usage=usage, duration_ms=int((time.monotonic() - started) * 1000), model=body["model"]
+                tool_calls=calls,
+                usage=usage,
+                duration_ms=int((time.monotonic() - started) * 1000),
+                model=body["model"],
+                reasoning_chars=reasoning,
             )
         )

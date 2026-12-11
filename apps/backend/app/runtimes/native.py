@@ -500,6 +500,7 @@ class NativeReActRuntime:
         ctx.add_active(elapsed - (ctx.excluded_s - wait_before))
         result = result or GenerationResult(content=full)
         text = result.content or full
+        usable = bool(text.strip() or result.tool_calls)
         ctx.state["pending"] = None
         fallback = getattr(conn, "fallback_used", None)
         ctx.state["answered_by"] = fallback  # None: the run's own (primary) connection
@@ -515,10 +516,17 @@ class NativeReActRuntime:
                         "chars": len(text),
                         "duration_ms": int(elapsed * 1000),
                         "usage": result.usage,
+                        "usable": usable,
+                        "reasoning_chars": result.reasoning_chars,
                     },
                 )
             ],
         )
+        if not usable:
+            # The provider finished the request; it produced nothing a task can use. Recorded above, but it is not an
+            # answer, so the run does not complete. Nothing is sent again (a repair prompt would be a second request).
+            only = " The model produced only reasoning." if result.reasoning_chars else ""
+            await self._fail(ctx, "EMPTY_MODEL_RESPONSE", f"The model finished but gave no answer.{only}")
         return result, text, message_id
 
     async def _connection_failed(self, ctx: RunCtx, exc: ConnectionFailure) -> None:

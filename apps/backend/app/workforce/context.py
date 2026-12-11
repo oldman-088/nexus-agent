@@ -570,6 +570,19 @@ async def call_role(
                 ctx.activity[task_id] = time.monotonic()
             wait = ctx.call_retry_wait_s * (attempt + 1)
             await asyncio.sleep(min(wait, float(own_cap)) if own_cap is not None else wait)
+    if not "".join(parts).strip():
+        # The provider finished and said nothing usable. Its request is settled (not in doubt, and a repeat is not
+        # offered): there is no result for the task, and the failure says so.
+        if op_key:
+            await ext.finish(
+                deps.db,
+                organization_id=ctx.organization_id,
+                key=op_key,
+                status="failed",
+                error={"code": "EMPTY_MODEL_RESPONSE", "message": "The model finished but gave no answer."},
+                agent_id=member.agent_id,
+            )
+        raise ConnectionFailure("EMPTY_MODEL_RESPONSE", "The model finished but gave no answer.", answered=True)
     used = getattr(conn, "fallback_used", None) or sent_to  # who really answered
     if op_key:
         await ext.finish(

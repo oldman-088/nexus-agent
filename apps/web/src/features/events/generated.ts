@@ -28,7 +28,7 @@ export const EVENT_PAYLOADS = {
   "browser.session.expired": z.object({ connection_id: z.string().nullable().optional(), tab_id: z.string() }),
   "browser.waiting_for_user": z.object({ connection_id: z.string().nullable().optional(), tab_id: z.string(), reason: z.string().nullable().optional() }),
   "browser.resumed": z.object({ connection_id: z.string().nullable().optional(), tab_id: z.string() }),
-  "provider.response.received": z.object({ connection_id: z.string(), kind: z.string(), chars: z.number().int(), duration_ms: z.number().int(), usage: z.record(z.string(), z.unknown()).nullable().optional() }),
+  "provider.response.received": z.object({ connection_id: z.string(), kind: z.string(), chars: z.number().int(), duration_ms: z.number().int(), usage: z.record(z.string(), z.unknown()).nullable().optional(), usable: z.boolean().optional(), reasoning_chars: z.number().int().optional() }),
   "system.health": z.object({ component: z.string(), status: z.string() }),
   "plan.proposed": z.object({ mission_id: z.string(), task_count: z.number().int(), warnings: z.array(z.unknown()), revision: z.number().int() }),
   "plan.approved": z.object({ mission_id: z.string(), auto: z.boolean(), revision: z.number().int() }),

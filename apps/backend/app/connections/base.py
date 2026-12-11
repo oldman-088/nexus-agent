@@ -58,6 +58,9 @@ class GenerationResult(BaseModel):
     usage: dict[str, int] | None = None  # None when the provider reports nothing (never invented)
     duration_ms: int = 0
     model: str | None = None
+    # How much the model "thought" (a separate stream some models send before the answer). Only a size: the thinking is
+    # not kept, and it is never an answer.
+    reasoning_chars: int = 0
 
 
 class GenerationChunk(BaseModel):

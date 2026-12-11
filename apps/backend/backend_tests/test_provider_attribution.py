@@ -155,7 +155,12 @@ async def test_when_the_fallback_fails_too_nobody_is_credited(env: Env) -> None:
 @pytest.mark.parametrize("path", PATHS)
 async def test_an_empty_answer_is_not_a_success(env: Env, path: str) -> None:
     await connections(env, Ollama="empty", Spare="simulator")
-    await ask(env, path, "Ollama", "Spare")
+    if path == "mission":  # the call itself now fails, with its own code, instead of returning an empty string
+        with pytest.raises(ConnectionFailure) as exc:
+            await ask(env, path, "Ollama", "Spare")
+        assert exc.value.code == "EMPTY_MODEL_RESPONSE"
+    else:
+        await ask(env, path, "Ollama", "Spare")
     assert await counts(env, "Ollama") == (0, 0) and await counts(env, "Spare") == (0, 0)
 
 

@@ -181,6 +181,8 @@ class ProviderResponseReceivedPayload(BaseModel):
     chars: int
     duration_ms: int
     usage: dict[str, Any] | None = None
+    usable: bool | None = None
+    reasoning_chars: int | None = None
 
 
 class SystemHealthPayload(BaseModel):

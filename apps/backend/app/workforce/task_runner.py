@@ -48,15 +48,17 @@ log = logging.getLogger("nexus.workforce")
 #   quality:   the worker answered but the result was not good enough: try again at once, with the feedback
 #   provider:  the connection or the model could not answer: try again after a growing wait (back-off)
 #   unknown:   anything else: treated like provider (wait, then try again)
-PERMANENT_CODES = frozenset(
-    {"NO_WORKER", "NO_REVIEWER", "MERGE_DISABLED", "MERGE_REJECTED", "PERMISSION_DENIED"}
-) | frozenset(
-    {
-        "OUTCOME_UNKNOWN",
-        "RESULT_UNAVAILABLE",
-        "OPERATION_CONFLICT",
-    }  # a person has to look: another attempt cannot settle it
-)
+PERMANENT_CODES = (
+    frozenset({"NO_WORKER", "NO_REVIEWER", "MERGE_DISABLED", "MERGE_REJECTED", "PERMISSION_DENIED"})
+    | frozenset(
+        {
+            "OUTCOME_UNKNOWN",
+            "RESULT_UNAVAILABLE",
+            "OPERATION_CONFLICT",
+        }  # a person has to look: another attempt cannot settle it
+    )
+    | frozenset({"EMPTY_MODEL_RESPONSE"})
+)  # the model finished with nothing: asking again is not done on its own
 QUALITY_CODES = frozenset({"BAD_WORKER_OUTPUT", "EMPTY_CHANGE", "CHANGES_REQUESTED"})
 
 

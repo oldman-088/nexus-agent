@@ -9,6 +9,17 @@ _SECRET_KEY = re.compile(r"(pass(word)?|secret|token|api[_-]?key|authorization|c
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 _SK = re.compile(r"\b(sk|key|tok)-[A-Za-z0-9_-]{12,}\b")
 REDACTED = "[redacted]"
+# Counts of tokens (how much a model read and wrote) are not secrets. Only these exact names, and only as numbers:
+# any other key that merely contains "token" is still hidden, and so is a number under it.
+_COUNTERS = frozenset(
+    {"input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens", "max_tokens"}
+)
+
+
+def _hide(key: str, value: Any) -> bool:
+    if key in _COUNTERS and isinstance(value, int) and not isinstance(value, bool):
+        return False
+    return bool(_SECRET_KEY.search(key)) and value not in (None, "")
 
 
 def redact_text(text: str) -> str:
@@ -17,9 +28,7 @@ def redact_text(text: str) -> str:
 
 def redact(value: Any) -> Any:
     if isinstance(value, dict):
-        return {
-            k: (REDACTED if _SECRET_KEY.search(str(k)) and v not in (None, "") else redact(v)) for k, v in value.items()
-        }
+        return {k: (REDACTED if _hide(str(k), v) else redact(v)) for k, v in value.items()}
     if isinstance(value, list):
         return [redact(v) for v in value]
     if isinstance(value, str):

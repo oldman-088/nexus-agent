@@ -115,3 +115,61 @@ Backend 474+ passed, 10 skipped (sandbox/platform need Docker or external tools)
 - **Real providers untested.** Idempotency across a real Browser Bridge + Tampermonkey + a logged-in chat page, real Ollama streaming, real API rate limits and error codes, and real-world "uncertain" timing are all unverified. Procedures: `docs/REAL_INTEGRATION_READINESS.md`; acceptance test: `docs/NEXUS_AUTONOMOUS_MISSION_TEST.md` (not run).
 - A provider fake that "recognises keys" proves the backend's behaviour, not that a real chat site does.
 - Browser check (`tests/e2e/pre-integration-pages.spec.ts`, headless Chromium, demo model only, test bridge/backend with fresh state): dashboard, provider status, external operations, teams, mission detail (all tabs), Command Bridge, agent policy panel and approvals opened in Arabic (RTL) and English (LTR): 2 of 2 passed, with zero console errors, zero page errors, zero failed API requests, correct `dir`, no sideways scrolling. Screenshots were inspected for provider status (simulator answers shown as simulated, not real) and operations/agent policy in Arabic. Minor UX gap: the operations list shows the connection id, not its name. This does not replace a manual check with a real browser profile.
+
+## Update: a mission works around an unknown outcome (branch `autonomy-next`)
+
+Verified with Mock providers, real SQLite and the real engine only. **No real provider, bridge session or browser account
+was contacted, and Ollama was not run.**
+
+### What happens now
+One task's model call ends in doubt → only that task becomes `unresolved` → every task that does not depend on it, and
+every other team, goes on → a durable recovery record is checked with exponential back-off → when the outcome is known
+the task continues as the same attempt, and what depended on it starts. The mission is never `completed` while a
+required outcome is unknown.
+
+| What the check can use | What it does |
+|---|---|
+| The ledger already says (owner decided) | Continues from it |
+| Provider can be asked by key (`GET /v1/operations?key=` on the bridge, read only) | Success: uses the recorded answer, sends nothing. Confirmed failure: ordinary retry policy. Never received (same key store, under 7 days): resends the SAME key. Still running / does not know / unreachable: waits |
+| Stateless model (Ollama, API) | Asks the SAME connection again, same request text; never a fallback |
+| Provider recognises keys but cannot be asked | Resends the same key, only while its key store is unchanged |
+| Nothing can tell | `needs_intervention`: the owner resolves it on the External operations page, and the mission continues |
+
+Mission states added: `running_with_blocked_tasks`, `recovering`, `needs_intervention`, `completed_with_warnings` (all
+tasks done, but an optional request that may have had an outside effect is still unknown).
+
+Limits (per team or mission): `recovery_backoff_s` 15, `recovery_backoff_max_s` 600, `recovery_max_checks` 8,
+`recovery_replan` 1 (the manager may remove a dependency on the unknown task, with a reason, audited; it cannot add,
+repeat or cancel work; 0 turns this off).
+
+### Components
+| Component | Where | Tests |
+|---|---|---|
+| A resend that never arrives keeps the outcome unknown, under the same key | `workforce/context.py` | `test_doubt_is_kept.py` (4) |
+| Read-only lookup by key | bridge `api.py`, `connections/browser.py` | `test_operation_lookup.py` (13), bridge `test_idempotency.py` |
+| Quarantine, recovery records, scheduler (lease, back-off, one check per connection per pass) | `workforce/recovery.py`, `engine.py`, `task_runner.py`, migration 0016 | `test_mission_recovery.py` (25, including the end-to-end case with no human action, restarts and two concurrent schedulers) |
+| A call cut off by a restart or stall returns under the same identity | `recovery.resume_in_place` | `test_mission_recovery.py` |
+| Recovery panel and new states, ar / en / fa | `features/missions/RecoveryPanel.tsx` | vitest `recoveryPanel.test.tsx` (3) |
+
+### Changed behaviour
+An uncertain task used to fail the whole mission with `OUTCOME_UNKNOWN`. It now leads to `recovering` or
+`needs_intervention`. Two older tests were updated to say so; their "never sent again / never sent elsewhere" checks
+remain.
+
+### Tests
+Backend: all 53 test files, run one file at a time on the final code, each with its own exit code 0: **640 passed,
+10 skipped (sandbox / platform tools), 0 failed**. Browser bridge: 65 passed. Web: tsc, eslint and i18n check clean,
+vitest 83 passed. mypy clean (115 files). ruff clean except the old line-length warning in `runtimes/textproto.py`.
+Earlier in this work one `test_mission_recovery` case failed once because of its own timing (two simulated scheduler
+passes used the same instant); the test was fixed, not the product.
+
+### Not covered
+- Not tried against a real bridge, chat page, Ollama or API. The bridge must be restarted to get the lookup endpoint; an
+  older bridge is treated as "cannot be asked".
+- Applies to mission model calls. Chat runs and workflow runs still pause and wait for the owner, as before.
+- Rate limiting is only the back-off and one check per connection per pass; a provider's own retry-after is not read.
+- Asking a stateless API model again can be billed twice.
+- If the owner confirms an operation as done but cannot give its answer, the task fails with `RESULT_UNAVAILABLE` and the
+  ordinary replan applies.
+- Holding checks during a pause or an emergency stop has no dedicated test.
+- The new panel was not looked at in a real browser. One backend process is assumed.

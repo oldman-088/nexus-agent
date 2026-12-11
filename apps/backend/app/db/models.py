@@ -255,7 +255,9 @@ class Run(Base):
     )
     agent_version_id: Mapped[str | None] = mapped_column(String(40), ForeignKey("agent_versions.id"), nullable=True)
     conversation_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
-    connection_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    connection_id: Mapped[str | None] = mapped_column(String(40), nullable=True)  # the primary connection
+    # the connection that produced the final answer (a fallback may differ from the primary); NULL on old rows
+    answered_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="queued")
     input: Mapped[str] = mapped_column(Text, default="")
     output: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -718,7 +720,9 @@ class ExternalOperation(Base):
     organization_id: Mapped[str] = _org()
     op_key: Mapped[str] = mapped_column(String(300))
     kind: Mapped[str] = mapped_column(String(20))  # tool_call | model_call
-    target: Mapped[str] = mapped_column(String(200), default="")  # the tool name or the connection id
+    target: Mapped[str] = mapped_column(String(200), default="")  # the tool name or the PRIMARY connection id
+    # model calls: the connection that really produced a recorded success; NULL on old rows and on non-successes
+    answered_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
     agent_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     run_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     mission_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)

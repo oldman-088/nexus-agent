@@ -503,6 +503,7 @@ async def call_role(
                 ctx.activity[task_id] = time.monotonic()
             wait = ctx.call_retry_wait_s * (attempt + 1)
             await asyncio.sleep(min(wait, float(own_cap)) if own_cap is not None else wait)
+    used = getattr(conn, "fallback_used", None) or primary_id  # who really answered
     if op_key:
         await ext.finish(
             deps.db,
@@ -511,8 +512,8 @@ async def call_role(
             status="succeeded",
             output="".join(parts).strip(),
             agent_id=member.agent_id,
+            answered_by=used,
         )
-    used = getattr(conn, "used", primary_id)
     if used != primary_id:  # the answer came from a configured fallback: say so
         await mtx(
             deps,

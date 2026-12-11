@@ -53,7 +53,9 @@ class FailoverConnection:
         self.id = primary.id
         self.kind: ConnectionKind = primary.kind
         self.delivery: str = getattr(primary, "delivery", "unsafe")
-        self.used: str = primary.id
+        self.used: str = primary.id  # who produced the last answer
+        # The same, but only when it was a fallback: None when the primary itself answered.
+        self.fallback_used: str | None = None
 
     async def capabilities(self) -> ConnectionCapabilities:
         return await self.primary.capabilities()
@@ -67,6 +69,7 @@ class FailoverConnection:
     async def stream(self, request: GenerationRequest) -> AsyncIterator[GenerationChunk]:
         wanted = (await self.primary.capabilities()).native_tool_calling
         candidates: list[tuple[str, Builder | None]] = [(self.primary.id, None), *self.fallbacks]
+        self.fallback_used = None
         last: ConnectionFailure | None = None
         for index, (cid, build) in enumerate(candidates):
             try:
@@ -83,6 +86,7 @@ class FailoverConnection:
                     spoke = spoke or bool(chunk.text)
                     yield chunk
                 self.used = cid
+                self.fallback_used = None if build is None else cid
                 return
             except ConnectionFailure as exc:
                 last = exc

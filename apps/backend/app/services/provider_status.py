@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.connections.base import ConnectionFailure
 from app.connections.factory import ConnectionFactory
 from app.core.rbac import AuthContext, require
-from app.db.models import Agent, AgentVersion, ExternalOperation, ProviderConnection, Run
+from app.db.models import Agent, AgentVersion, ExternalOperation, Mission, ProviderConnection, Run
 
 from .connections import get_connection
 
@@ -138,21 +138,32 @@ async def overview(session: AsyncSession, ctx: AuthContext) -> list[dict[str, An
             backup.setdefault(str(fid), []).append(item)
             if cid:
                 fallbacks_of.setdefault(str(cid), set()).add(str(fid))
+    # Success belongs to whoever really answered (``answered_by``), not to the primary the agent is configured with.
+    # Rows written before that was recorded have no ``answered_by`` and stay under the primary.
+    answered_run = func.coalesce(Run.answered_by, Run.connection_id)
     runs = {
         cid: (n, last)
         for cid, n, last in (
             await session.execute(
-                select(Run.connection_id, func.count(), func.max(Run.finished_at))
-                .where(Run.organization_id == org, Run.status == "completed", Run.connection_id.is_not(None))
-                .group_by(Run.connection_id)
+                select(answered_run, func.count(), func.max(Run.finished_at))
+                .where(
+                    Run.organization_id == org,
+                    Run.status == "completed",
+                    answered_run.is_not(None),
+                    func.length(func.trim(Run.output)) > 0,  # an empty answer is not a task done
+                    # a mission's own run is not a model answer: its calls are counted one by one from the ledger
+                    Run.id.not_in(select(Mission.run_id).where(Mission.run_id.is_not(None))),
+                )
+                .group_by(answered_run)
             )
         ).all()
     }
+    answered_call = func.coalesce(ExternalOperation.answered_by, ExternalOperation.target)
     calls = {
         target: (n, last)
         for target, n, last in (
             await session.execute(
-                select(ExternalOperation.target, func.count(), func.max(ExternalOperation.updated_at))
+                select(answered_call, func.count(), func.max(ExternalOperation.updated_at))
                 .where(
                     ExternalOperation.organization_id == org,
                     ExternalOperation.kind == "model_call",
@@ -160,7 +171,7 @@ async def overview(session: AsyncSession, ctx: AuthContext) -> list[dict[str, An
                     ExternalOperation.resolved_by.is_(None),  # not a success the owner declared by hand
                     ExternalOperation.output_chars > 0,  # an empty answer is not a task done
                 )
-                .group_by(ExternalOperation.target)
+                .group_by(answered_call)
             )
         ).all()
     }

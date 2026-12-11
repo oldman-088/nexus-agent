@@ -499,6 +499,8 @@ class NativeReActRuntime:
         result = result or GenerationResult(content=full)
         text = result.content or full
         ctx.state["pending"] = None
+        fallback = getattr(conn, "fallback_used", None)
+        ctx.state["answered_by"] = fallback  # None: the run's own (primary) connection
         await tx(
             d,
             ctx,
@@ -506,7 +508,7 @@ class NativeReActRuntime:
                 (
                     "provider.response.received",
                     {
-                        "connection_id": ctx.spec.get("connection_id") or "-",
+                        "connection_id": fallback or ctx.spec.get("connection_id") or "-",
                         "kind": conn.kind,
                         "chars": len(text),
                         "duration_ms": int(elapsed * 1000),
@@ -566,6 +568,11 @@ class NativeReActRuntime:
         await self._guardrail(ctx, text, "answer")
 
         async def save(s: Any) -> None:
+            run = await s.get(Run, ctx.run_id)
+            if run is not None:
+                run.answered_by = ctx.state.get("answered_by") or run.connection_id
+            if not ctx.conversation_id:
+                return
             s.add(
                 Message(
                     id=message_id,
@@ -583,7 +590,6 @@ class NativeReActRuntime:
                     conv.updated_at = time.time()
 
         ctx.state["pending"] = None
-        extra = save if ctx.conversation_id else None
         await tx(
             self.deps,
             ctx,
@@ -595,7 +601,7 @@ class NativeReActRuntime:
                 ("agent.completed", {}),
                 ("run.completed", {"output_chars": len(text), "steps": int(ctx.state["step"])}),
             ],
-            extra=extra,
+            extra=save,
         )
 
 

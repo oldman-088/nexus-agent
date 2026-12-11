@@ -266,6 +266,7 @@ async def finish(
     error: dict[str, Any] | None = None,
     note: str = "",
     agent_id: str | None = None,
+    answered_by: str | None = None,
 ) -> None:
     """Record what is known now: succeeded, failed (confirmed not done) or unknown (may have happened)."""
     assert status in ("succeeded", "failed", "unknown")
@@ -282,6 +283,7 @@ async def finish(
         if status == "succeeded":
             row.output = _clip(output)
             row.output_chars = len(output.strip()) if isinstance(output, str) else (0 if output is None else 1)
+        row.answered_by = answered_by if status == "succeeded" else None
         row.error = error
         _note(row, status, note or (error or {}).get("message", ""))
         if status == "unknown":
@@ -326,6 +328,7 @@ def view(r: ExternalOperation) -> dict[str, Any]:
         "key": r.op_key,
         "kind": r.kind,
         "target": r.target,
+        "answered_by": r.answered_by,
         "agent_id": r.agent_id,
         "run_id": r.run_id,
         "mission_id": r.mission_id,

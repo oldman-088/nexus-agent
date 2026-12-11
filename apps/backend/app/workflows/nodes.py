@@ -424,7 +424,7 @@ class NodeContext:
             if exc.uncertain:
                 await self.save(attempt=attempt + 1)  # only an explicit resume by the owner sends again
             raise NodeError(exc.code, exc.message, uncertain=exc.uncertain) from exc
-        await settle("succeeded", output=result.content)
+        await settle("succeeded", output=result.content, answered_by=row.id)
         return result.content
 
     # ------------------------------------------------------------------ team

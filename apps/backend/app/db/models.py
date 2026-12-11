@@ -741,5 +741,37 @@ class ExternalOperation(Base):
     error: Mapped[Any] = mapped_column(JSON, nullable=True)
     history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     resolved_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # mission model calls: the exact text sent, kept until the answer is used, so a repeat is the same request
+    request: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[float] = _created()
+    updated_at: Mapped[float] = mapped_column(Float, default=now_ts)
+
+
+class OperationRecovery(Base):
+    """What NEXUS is doing about one operation whose outcome a mission does not know (see workforce/recovery.py)."""
+
+    __tablename__ = "operation_recoveries"
+    __table_args__ = (
+        UniqueConstraint("operation_id", name="uq_operation_recoveries_operation"),
+        Index("ix_operation_recoveries_state_next", "state", "next_check_at"),
+    )
+    id: Mapped[str] = _id()
+    organization_id: Mapped[str] = _org()
+    operation_id: Mapped[str] = mapped_column(String(40))
+    op_key: Mapped[str] = mapped_column(String(300))
+    mission_id: Mapped[str] = mapped_column(String(40), ForeignKey("missions.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[str | None] = mapped_column(String(40), nullable=True)  # NULL: the mission's own planning call
+    connection_id: Mapped[str | None] = mapped_column(String(40), nullable=True)  # the only one a repeat may go to
+    # waiting | checking | released (the work goes on) | needs_intervention | closed (the mission ended)
+    state: Mapped[str] = mapped_column(String(20), default="waiting")
+    decision: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    checks: Mapped[int] = mapped_column(Integer, default=0)
+    max_checks: Mapped[int] = mapped_column(Integer, default=8)
+    next_check_at: Mapped[float] = mapped_column(Float, default=now_ts)
+    last_checked_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lease_owner: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    lease_until: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_error: Mapped[Any] = mapped_column(JSON, nullable=True)
+    history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     created_at: Mapped[float] = _created()
     updated_at: Mapped[float] = mapped_column(Float, default=now_ts)

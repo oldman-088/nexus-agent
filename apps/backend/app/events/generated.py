@@ -412,6 +412,23 @@ class SquadReportPayload(BaseModel):
     report: str | None = None
 
 
+class TaskUnresolvedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mission_id: str
+    operation_id: str
+    code: str
+    message: str | None = None
+
+
+class MissionRecoveryPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mission_id: str
+    operation_id: str
+    decision: str
+    state: str
+    checks: int | None = None
+
+
 class TeamSupportRequestedPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mission_id: str
@@ -479,6 +496,8 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "team.worker_recruited": TeamWorkerRecruitedPayload,
     "connection.fallback_used": ConnectionFallbackUsedPayload,
     "squad.report": SquadReportPayload,
+    "task.unresolved": TaskUnresolvedPayload,
+    "mission.recovery": MissionRecoveryPayload,
     "team.support_requested": TeamSupportRequestedPayload,
 }
 

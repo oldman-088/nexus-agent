@@ -1025,6 +1025,8 @@
         "leader_agent_id"
       ]
     },
+    "task.unresolved": {"properties": {"mission_id": {"type": "string"}, "operation_id": {"type": "string"}, "code": {"type": "string"}, "message": {"type": "string"}}, "required": ["mission_id", "operation_id", "code"]},
+    "mission.recovery": {"properties": {"mission_id": {"type": "string"}, "operation_id": {"type": "string"}, "decision": {"type": "string"}, "state": {"type": "string"}, "checks": {"type": "integer"}}, "required": ["mission_id", "operation_id", "decision", "state"]},
     "team.support_requested": {
       "properties": {
         "mission_id": {

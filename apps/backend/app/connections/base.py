@@ -86,6 +86,8 @@ class ConnectionFailure(Exception):
         self.retryable = retryable
         self.uncertain = uncertain
         self.answered = answered
+        # (ledger key, connection the request went to) when a mission call ends in doubt, so it can be reconciled
+        self.operation: tuple[str, str] | None = None
 
 
 AgentCommandName = Literal[

@@ -209,12 +209,14 @@ async def test_a_mission_call_records_unknown_and_stays_on_the_same_provider(env
         assert spare.requests == 0 and primary.requests == 2
 
 
-async def test_a_task_in_doubt_is_not_retried_and_the_mission_does_not_replan_around_it(env: Env) -> None:
+async def test_a_task_in_doubt_is_set_aside_not_handed_to_others_and_not_replanned(env: Env) -> None:
     maybe_sent = ConnectionFailure("ollama_incomplete", "The answer ended early.", uncertain=True)
     team, _ids, _conns = await mixed_team(env, a_fail=maybe_sent)
-    m = await new_mission(env, team["id"], auto_approve_plan=True, limits={"call_retries": 0})
-    d = await drive(env, m["id"])
-    assert d["mission"]["status"] == "failed" and d["mission"]["error"]["code"] == "OUTCOME_UNKNOWN", d["mission"]
+    limits = {"call_retries": 0, "recovery_backoff_s": 600}  # no check comes due while the test looks
+    m = await new_mission(env, team["id"], auto_approve_plan=True, limits=limits)
+    d = await drive(env, m["id"], until=("completed", "failed", "cancelled", "recovering"))
+    assert d["mission"]["status"] == "recovering" and d["mission"]["summary"] is None, d["mission"]
     after = await detail(env, m["id"])
-    [doubt] = [t for t in after["tasks"] if t["status"] == "failed"]
+    [doubt] = [t for t in after["tasks"] if t["status"] == "unresolved"]
     assert doubt["attempts"] == 1 and after["mission"]["replans"] == 0
+    assert any(t["status"] == "completed" for t in after["tasks"])  # the independent work went on

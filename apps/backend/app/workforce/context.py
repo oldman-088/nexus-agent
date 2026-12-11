@@ -18,7 +18,17 @@ from app.core import agent_permissions, retry_policy
 from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
 from app.db.base import Database
-from app.db.models import Agent, AgentMessage, AgentVersion, Mission, Organization, ProviderConnection, Run
+from app.db.models import (
+    Agent,
+    AgentMessage,
+    AgentVersion,
+    ExternalOperation,
+    Mission,
+    OperationRecovery,
+    Organization,
+    ProviderConnection,
+    Run,
+)
 from app.events.store import EventBus, append_event, publish_ephemeral
 from app.services import external_ops as ext
 from app.services.approvals import ApprovalHub
@@ -39,6 +49,9 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "retry_backoff_s": 1.0,  # wait before the next attempt after a provider/unknown failure; doubles each time
     "retry_backoff_max_s": 30,
     "stall_s": 600,  # a running task with no sign of life for this long is taken away and given out again
+    "recovery_backoff_s": 15,  # wait before checking an unknown outcome; doubles after every check
+    "recovery_backoff_max_s": 600,
+    "recovery_max_checks": 8,  # after this many checks only the owner can settle it
 }
 HARD_CAPS: dict[str, int] = {
     "max_workers": MAX_PARALLEL,
@@ -52,9 +65,12 @@ HARD_CAPS: dict[str, int] = {
     "call_retry_wait_s": 300,
     "retry_backoff_s": 60,
     "retry_backoff_max_s": 600,
+    "recovery_backoff_s": 600,
+    "recovery_backoff_max_s": 3600,
+    "recovery_max_checks": 20,
     "stall_s": 7200,
 }
-TERMINAL = {"completed", "failed", "cancelled"}
+TERMINAL = {"completed", "completed_with_warnings", "failed", "cancelled"}
 WAITING_FOR_OWNER = {"awaiting_clarification", "awaiting_plan_approval", "paused"}
 
 ConnectionBuilder = Callable[[AsyncSession, ProviderConnection], Awaitable[ModelConnection]]
@@ -103,6 +119,8 @@ class MissionCtx:
     squads: dict[str, list[str]] = field(default_factory=dict)  # leader agent id -> the workers it leads
     directives: dict[str, str] = field(default_factory=dict)  # task id -> the leader's directive for the worker
     leader_notes: dict[str, str] = field(default_factory=dict)  # task id -> the leader's assessment of a final failure
+    # connections with an unsettled outcome in this mission: other work prefers somebody else
+    doubtful_connections: set[str] = field(default_factory=set)
     human_waiting: int = 0  # approvals the owner has not answered yet (the watchdog does not blame workers for that)
     merge_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     started: float = field(default_factory=time.monotonic)
@@ -335,6 +353,19 @@ def _lazy_build(deps: WorkforceDeps, row: ProviderConnection) -> Any:
     return build
 
 
+async def _pinned(deps: WorkforceDeps, organization_id: str, op_key: str) -> tuple[str | None, str | None] | None:
+    """(request text, connection) of an operation that is being reconciled; None for every other call."""
+    async with deps.db.session() as s:
+        found = (
+            await s.execute(
+                select(ExternalOperation.request, OperationRecovery.connection_id)
+                .join(OperationRecovery, OperationRecovery.operation_id == ExternalOperation.id)
+                .where(ExternalOperation.organization_id == organization_id, ExternalOperation.op_key == op_key)
+            )
+        ).first()
+    return (found[0], found[1]) if found else None
+
+
 async def call_role(
     deps: WorkforceDeps,
     ctx: MissionCtx,
@@ -354,18 +385,35 @@ async def call_role(
     from app.connections.base import ConnectionFailure
     from app.core.ids import new_id as nid
 
+    key = f"{ctx.mission_id}:{purpose}" if purpose else None
+    op_key = f"model:{key}" if key else None
+    pinned = await _pinned(deps, ctx.organization_id, op_key) if op_key else None
+    if pinned is not None:
+        # This operation was once in doubt. A repeat is the SAME request: the same text, to the same connection.
+        prompt = pinned[0] or prompt
+
     async with deps.db.session() as s:
         agent = await s.get(Agent, member.agent_id)
         conn_id = member.spec.get("connection_id")
+        primary_id = str(conn_id or "")
+        if pinned is not None and pinned[1]:
+            conn_id = pinned[1]
         row = await s.get(ProviderConnection, conn_id) if conn_id else None
         if agent is None or row is None or row.organization_id != ctx.organization_id or not row.enabled:
-            raise ConnectionFailure("no_connection", f"{member.name} has no usable connection.")
+            failure = ConnectionFailure(
+                "no_connection", f"{member.name} has no usable connection.", uncertain=pinned is not None
+            )
+            if pinned is not None and op_key:
+                failure.operation = (op_key, str(conn_id))
+            raise failure
         conn = await deps.build_connection(s, row)
         guarantees: list[tuple[str, str | None]] = [await _guarantee(conn)]
         # The owner's fallback policy for this agent (the same list a chat run uses). Never a silent switch: the
         # failover wrapper refuses uncertain deliveries and pages that need a person, and a switch is recorded below.
         fallbacks: list[tuple[str, Any]] = []
-        allow_fallback = bool(retry_policy.clean(member.spec.get("retry_policy")).get("use_fallback", True))
+        allow_fallback = pinned is None and bool(
+            retry_policy.clean(member.spec.get("retry_policy")).get("use_fallback", True)
+        )
         for fid in [
             str(x) for x in (member.spec.get("fallback_connection_ids") or []) if str(x) != row.id and allow_fallback
         ]:
@@ -377,7 +425,7 @@ async def call_role(
                 guarantees.append(await _guarantee(await deps.build_connection(s, frow)))
             except ConnectionFailure:
                 guarantees.append(("none", None))
-        primary_id = row.id
+        sent_to = row.id
         if fallbacks:
             conn = FailoverConnection(conn, fallbacks)
     system = "\n".join(
@@ -399,8 +447,6 @@ async def call_role(
         ctx.activity[task_id] = time.monotonic()
     # What this provider really guarantees about a repeated request. Nothing is assumed: an unknown kind is "unsafe".
     ledger, epoch = _weakest(guarantees)
-    key = f"{ctx.mission_id}:{purpose}" if purpose else None
-    op_key = f"model:{key}" if key else None
     op: ext.Begin | None = None
     if op_key:
         op = await ext.begin(
@@ -408,7 +454,7 @@ async def call_role(
             organization_id=ctx.organization_id,
             key=op_key,
             kind="model_call",
-            target=primary_id,
+            target=sent_to,
             idempotency=ledger,
             epoch=epoch,
             agent_id=member.agent_id,
@@ -416,6 +462,7 @@ async def call_role(
             mission_id=ctx.mission_id,
             task_id=task_id,
             input_value=prompt,
+            request_text=prompt,
         )
         if op.action == "replay" and isinstance(op.output, str):
             return op.output  # this very request was already answered and nobody used the answer yet
@@ -431,12 +478,14 @@ async def call_role(
                 "again and no answer is invented. Supply the answer when resolving, or authorise a replay.",
             )
         if op.action == "blocked":
-            raise ConnectionFailure(
+            blocked = ConnectionFailure(
                 "outcome_unknown",
                 "The earlier request may already have reached the provider and this provider cannot recognise a "
                 "repeat, so it was not sent again. Check the result, then resume.",
                 uncertain=True,
             )
+            blocked.operation = (op_key, sent_to)
+            raise blocked
     # A resumed attempt that was interrupted or left in doubt is not offered to a fallback: only the primary.
     if op is not None and op.resume_key and isinstance(conn, FailoverConnection):
         conn = conn.primary
@@ -511,13 +560,15 @@ async def call_role(
                         error={"code": str(exc.code), "message": exc.message},
                         agent_id=member.agent_id,
                     )
+                    if unsure:
+                        exc.operation = (op_key, getattr(conn, "in_doubt_id", None) or sent_to)
                 raise
             resend_same_key = bool(exc.uncertain and ledger == "provider")
             if task_id:
                 ctx.activity[task_id] = time.monotonic()
             wait = ctx.call_retry_wait_s * (attempt + 1)
             await asyncio.sleep(min(wait, float(own_cap)) if own_cap is not None else wait)
-    used = getattr(conn, "fallback_used", None) or primary_id  # who really answered
+    used = getattr(conn, "fallback_used", None) or sent_to  # who really answered
     if op_key:
         await ext.finish(
             deps.db,

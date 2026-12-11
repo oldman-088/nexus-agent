@@ -59,6 +59,11 @@ class FailoverConnection:
         self.fallback_used: str | None = None
         self._in_doubt: tuple[str, ModelConnection] | None = None
 
+    @property
+    def in_doubt_id(self) -> str | None:
+        """The connection a request may have reached, if any."""
+        return self._in_doubt[0] if self._in_doubt else None
+
     async def capabilities(self) -> ConnectionCapabilities:
         return await self.primary.capabilities()
 

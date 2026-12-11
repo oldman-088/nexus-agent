@@ -272,9 +272,7 @@ async def org_map(ctx: Ctx, session: Session) -> dict[str, Any]:
         await session.execute(
             select(Mission.id, Mission.title, Mission.status, Mission.team_id).where(
                 Mission.organization_id == ctx.organization_id,
-                Mission.status.in_(
-                    ("planning", "awaiting_clarification", "awaiting_plan_approval", "running", "paused", "aggregating")
-                ),
+                Mission.status.in_(svc.ACTIVE_STATES),
             )
         )
     ).all()

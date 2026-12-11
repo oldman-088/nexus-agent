@@ -59,6 +59,8 @@ export const EVENT_PAYLOADS = {
   "team.worker_recruited": z.object({ mission_id: z.string(), team_id: z.string().optional(), agent_id: z.string(), role: z.string(), reason: z.string().optional() }),
   "connection.fallback_used": z.object({ agent_id: z.string(), from_connection_id: z.string(), to_connection_id: z.string() }),
   "squad.report": z.object({ mission_id: z.string(), leader_agent_id: z.string(), team_id: z.string().optional(), completed: z.number().int().optional(), failed: z.number().int().optional(), report: z.string().optional() }),
+  "task.unresolved": z.object({ mission_id: z.string(), operation_id: z.string(), code: z.string(), message: z.string().optional() }),
+  "mission.recovery": z.object({ mission_id: z.string(), operation_id: z.string(), decision: z.string(), state: z.string(), checks: z.number().int().optional() }),
   "team.support_requested": z.object({ mission_id: z.string(), task_id: z.string(), from_agent_id: z.string(), to_agent_id: z.string().optional(), reason: z.string().optional() }),
 } as const;
 

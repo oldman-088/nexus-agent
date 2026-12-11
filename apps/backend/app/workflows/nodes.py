@@ -30,7 +30,8 @@ from app.tools.registry import ToolDef, ToolError
 from .definition import render, render_deep
 
 APPROVAL_TOOL = "workflow_approval"
-MISSION_DONE = ("completed", "failed", "cancelled")
+MISSION_OK = ("completed", "completed_with_warnings")
+MISSION_DONE = (*MISSION_OK, "failed", "cancelled")
 
 BuildConnection = Callable[[Any, ProviderConnection], Awaitable[ModelConnection]]
 # (auth, team_id, title, objective, auto_approve_plan) -> mission id
@@ -464,7 +465,7 @@ class NodeContext:
             if mission.status in MISSION_DONE:
                 break
             await asyncio.sleep(self.s.poll_s)
-        if mission.status != "completed":
+        if mission.status not in MISSION_OK:
             raise NodeError("mission_" + mission.status, f"The mission ended as {mission.status}.")
         return {"mission_id": mission.id, "status": mission.status, "summary": mission.summary or ""}
 

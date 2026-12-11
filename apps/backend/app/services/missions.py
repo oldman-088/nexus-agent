@@ -16,6 +16,7 @@ from app.db.models import (
     AgentVersion,
     ExternalOperation,
     Mission,
+    OperationRecovery,
     Organization,
     PullRequest,
     Review,
@@ -27,7 +28,8 @@ from app.db.models import (
 )
 from app.events.store import append_event
 from app.software_team.gitrepo import GitError, Repo
-from app.workforce.context import DEFAULT_LIMITS
+from app.workforce import recovery
+from app.workforce.context import DEFAULT_LIMITS, TERMINAL
 from app.workforce.engine import WorkforceEngine
 
 from . import mission_chat, policies
@@ -36,7 +38,17 @@ from .errors import AppError, NotFound
 from .teams import check_ready, clean_limits, get_team
 
 SOURCE = "software_team"
-ACTIVE_STATES = ("planning", "awaiting_clarification", "awaiting_plan_approval", "running", "paused", "aggregating")
+ACTIVE_STATES = (
+    "planning",
+    "awaiting_clarification",
+    "awaiting_plan_approval",
+    "running",
+    "running_with_blocked_tasks",
+    "recovering",
+    "needs_intervention",
+    "paused",
+    "aggregating",
+)
 
 
 class MissionBody(BaseModel):
@@ -102,7 +114,7 @@ def task_state(t: Task, dep_status: list[str]) -> str:
         return t.status
     if t.attempts > 0 and t.error:
         return "retrying"
-    if any(s in ("failed", "cancelled") for s in dep_status):
+    if any(s in ("failed", "cancelled", "unresolved") for s in dep_status):
         return "blocked"
     return "ready" if all(s == "completed" for s in dep_status) else "waiting_dependency"
 
@@ -353,7 +365,7 @@ async def answer_clarification(
 async def pause_mission(session: AsyncSession, ctx: AuthContext, mission_id: str) -> Mission:
     require(ctx, "missions:write")
     m = await _mission(session, ctx, mission_id)
-    if m.status not in ("running", "planning"):
+    if m.status not in ("running", "running_with_blocked_tasks", "recovering", "planning"):
         raise AppError("cannot_pause", "Only a running mission can be paused.", 409)
     m.status, m.pause_reason = "paused", "owner"
     await _run_events(session, m, ctx.organization_id, "paused", [("run.paused", {"reason": "owner"})])
@@ -381,7 +393,7 @@ async def resume_mission(session: AsyncSession, ctx: AuthContext, mission_id: st
 async def cancel_mission(session: AsyncSession, ctx: AuthContext, mission_id: str, engine: WorkforceEngine) -> Mission:
     require(ctx, "missions:write")
     m = await _mission(session, ctx, mission_id)
-    if m.status in ("completed", "failed", "cancelled"):
+    if m.status in TERMINAL:
         raise AppError("mission_finished", "This mission already finished.", 409)
     await audit(
         session, ctx.organization_id, "mission.cancel", user_id=ctx.user_id, target_type="mission", target_id=m.id
@@ -557,7 +569,13 @@ async def mission_detail(session: AsyncSession, ctx: AuthContext, mission_id: st
         ).scalars()
     )
     team = await session.get(Team, m.team_id)
+    recoveries = (
+        await session.execute(
+            select(OperationRecovery).where(OperationRecovery.mission_id == m.id).order_by(OperationRecovery.created_at)
+        )
+    ).scalars()
     return {
+        "recovery": [recovery.view(r) for r in recoveries],
         "mission": mission_view(m),
         "team": {"id": team.id, "name": team.name, "pattern": team.pattern} if team else None,
         "tasks": [

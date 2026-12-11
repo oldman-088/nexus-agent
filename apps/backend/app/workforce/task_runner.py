@@ -22,6 +22,7 @@ from app.services.audit import audit
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
 from . import prompts as P
+from . import recovery
 from .context import (
     Member,
     MissionCtx,
@@ -246,7 +247,15 @@ class TaskRunner:
                     return pick
             except (ConnectionFailure, ValueError, AttributeError):
                 pass  # fall back to the rule below
-        return min(eligible, key=lambda m: (load.get(m.agent_id, 0), self.c.workers.index(m)))
+        doubt = self.c.doubtful_connections
+        return min(
+            eligible,
+            key=lambda m: (
+                str(m.spec.get("connection_id")) in doubt,
+                load.get(m.agent_id, 0),
+                self.c.workers.index(m),
+            ),
+        )
 
     async def _recruit(self, task: Task) -> Member | None:
         """No worker is left for this task's role (they failed or were excluded): add one more registered, available
@@ -375,6 +384,7 @@ class TaskRunner:
                     delivered=True,
                 )
             await self._brief(worker, task, attempt)
+            set_aside = False
             try:
                 pr_number = await self._attempt(task, worker, attempt, limits)
             except AttemptFailed as f:
@@ -390,6 +400,20 @@ class TaskRunner:
                 await asyncio.sleep(wait)
                 continue
             except ConnectionFailure as exc:
+                if exc.uncertain and exc.operation is not None:
+                    # Only this task waits for the outcome; the rest of the mission goes on (workforce/recovery.py).
+                    set_aside = await recovery.quarantine(
+                        self.d,
+                        organization_id=self.c.organization_id,
+                        mission_id=self.c.mission_id,
+                        op_key=exc.operation[0],
+                        connection_id=exc.operation[1],
+                        task_id=task_id,
+                        code=str(exc.code).upper(),
+                        message=exc.message,
+                    )
+                    if set_aside:
+                        return
                 tried.add(worker.agent_id)
                 failure = AttemptFailed(
                     str(exc.code).upper(), exc.message, from_connection=True, uncertain=exc.uncertain
@@ -405,12 +429,14 @@ class TaskRunner:
             finally:
                 load[worker.agent_id] = max(0, load.get(worker.agent_id, 1) - 1)
                 self.c.live.pop(task_id, None)
-                # the attempt has used (or given up on) its answer: a later attempt with this key is a new request
-                await ext.settle(
-                    self.d.db,
-                    organization_id=self.c.organization_id,
-                    key=f"model:{self.c.mission_id}:{task_id}:{attempt}",
-                )
+                # the attempt has used (or given up on) its answer: a later attempt with this key is a new request.
+                # Not when the task was set aside: the same attempt comes back and needs the same answer.
+                if not set_aside:
+                    await ext.settle(
+                        self.d.db,
+                        organization_id=self.c.organization_id,
+                        key=f"model:{self.c.mission_id}:{task_id}:{self._n(task, attempt)}",
+                    )
 
             async def done(s: AsyncSession) -> None:
                 t = await s.get(Task, task_id)
@@ -611,6 +637,10 @@ class TaskRunner:
     async def _attempt(self, task: Task, worker: Member, attempt: int, limits: dict[str, Any]) -> int:
         await self._need(worker, "task.execute", task)
         repo = self.c.repo
+        branch = f"task/{self.c.mission_id[-8:]}-{task.key}-g{task.generation}-a{attempt}"
+        waiting = await self._pr_waiting_for_review(task.id, branch)
+        if waiting is not None:  # the work is done and was in review when the outcome got lost
+            return await self._review_and_merge(waiting, task, worker, limits)
         files_now = await repo.files("main")
         directives = await self._directives()
         feedback = task.feedback or None
@@ -647,8 +677,6 @@ class TaskRunner:
             ) from exc
         summary = str(data.get("summary") or task.title)[:500]
 
-        mission8 = self.c.mission_id[-8:]
-        branch = f"task/{mission8}-{task.key}-g{task.generation}-a{attempt}"
         await repo.commit_branch(branch, files, f"{task.key}: {task.title}")
         stat = await repo.stat(branch)
         if not stat.files:
@@ -668,6 +696,22 @@ class TaskRunner:
                 recipient=self.c.reviewer.agent_id,
                 content=f"Please review PR #{pr.number}: {pr.title}",
             )
+        return await self._review_and_merge(pr, task, worker, limits)
+
+    async def _pr_waiting_for_review(self, task_id: str, branch: str) -> PullRequest | None:
+        async with self.d.db.session() as s:
+            pr = (
+                await s.execute(
+                    select(PullRequest).where(
+                        PullRequest.task_id == task_id, PullRequest.branch == branch, PullRequest.status == "open"
+                    )
+                )
+            ).scalar_one_or_none()
+            if pr is None or not await recovery.pending_review(s, self.c.mission_id, pr.id):
+                return None
+            return pr
+
+    async def _review_and_merge(self, pr: PullRequest, task: Task, worker: Member, limits: dict[str, Any]) -> int:
         verdict = await self._review(pr, task, limits)
         if verdict.verdict == "request_changes":
             await self._close_pr(pr, "changes_requested")

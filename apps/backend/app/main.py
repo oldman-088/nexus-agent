@@ -59,8 +59,10 @@ from app.tools.gateway import ToolGateway
 from app.tools.registry import ToolDef
 from app.workflows.engine import WorkflowEngine, open_checkpointer
 from app.workflows.nodes import NodeServices
+from app.workforce.context import TERMINAL as MISSION_TERMINAL
 from app.workforce.context import WorkforceDeps
 from app.workforce.engine import WorkforceEngine
+from app.workforce.recovery import RecoveryScheduler
 
 log = logging.getLogger("nexus.backend")
 
@@ -84,6 +86,7 @@ class Container:
     repos_dir: Path
     cancel_org_runs: Any
     cancel_agent_runs: Any
+    recovery: RecoveryScheduler
     login_failures: dict[str, deque[float]] = field(default_factory=lambda: defaultdict(lambda: deque(maxlen=10)))
 
 
@@ -159,7 +162,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
     async def cancel_mission(mission_id: str) -> None:
         async with db.session() as s:
             mission = await s.get(models.Mission, mission_id)
-            if mission is None or mission.status in ("completed", "failed", "cancelled"):
+            if mission is None or mission.status in MISSION_TERMINAL:
                 return
             ctx = AuthContext(mission.created_by or "", mission.organization_id, "owner", "")
             with contextlib.suppress(AppError):  # it finished in the meantime
@@ -258,6 +261,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         repos_dir,
         cancel_org,
         cancel_agent,
+        RecoveryScheduler(engine),
     )
 
 
@@ -289,12 +293,14 @@ def create_app(
                 await container.pool.start()
                 await container.workforce.recover(auto_resume=settings.auto_resume)
                 await container.workflows.recover()
+                container.recovery.start()  # unknown outcomes left by the last run are picked up from the database
                 container.scheduler.start()
             log.info("backend ready")
             try:
                 yield
             finally:
                 await container.scheduler.stop()
+                await container.recovery.stop()
                 await container.workflows.shutdown()
                 await container.workforce.shutdown()
                 tasks = shutdown_tasks(container.runtime)

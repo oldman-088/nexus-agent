@@ -13,17 +13,29 @@ import logging
 import time
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ConnectionFailure
 from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
-from app.db.models import Agent, Approval, Mission, PullRequest, Run, Task, TaskDependency, Team, TeamMember
+from app.db.models import (
+    Agent,
+    Approval,
+    ExternalOperation,
+    Mission,
+    PullRequest,
+    Run,
+    Task,
+    TaskDependency,
+    Team,
+    TeamMember,
+)
 from app.services import mission_chat, policies
 
 from . import formation as F
 from . import prompts as P
+from . import recovery
 from .context import (
     NON_WORKERS,
     TERMINAL,
@@ -45,12 +57,17 @@ log = logging.getLogger("nexus.workforce")
 TICK_S = 0.2
 
 
+def _same(title: str) -> str:
+    return " ".join(title.lower().split())
+
+
 class WorkforceEngine:
     def __init__(self, deps: WorkforceDeps) -> None:
         self.d = deps
         self.live: dict[str, MissionCtx] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._cancel_requested: set[str] = set()
+        self._shutting_down = False
 
     # ------------------------------------------------------------------ public control
     def kick(self, mission_id: str) -> None:
@@ -98,6 +115,7 @@ class WorkforceEngine:
                     at.cancel()
 
     async def shutdown(self) -> None:
+        self._shutting_down = True
         tasks = list(self._tasks.values())
         for t in tasks:
             t.cancel()
@@ -193,7 +211,11 @@ class WorkforceEngine:
                     )
                 )
             ).all()
-            stale = [(pr.id, pr.number, pr.branch, pr.task_id, pr.author_agent_id, pr.status) for pr, _t in rows]
+            stale = [
+                (pr.id, pr.number, pr.branch, pr.task_id, pr.author_agent_id, pr.status)
+                for pr, _t in rows
+                if pr.status == "merged" or not await recovery.pending_review(s, ctx.mission_id, pr.id)
+            ]
         for pr_id, number, branch, task_id, author, pr_status in stale:
             try:
                 merged = pr_status == "merged" or await ctx.repo.is_merged(branch)
@@ -249,7 +271,7 @@ class WorkforceEngine:
                 return
             if m.status == "planning":
                 await self._plan(ctx, m)
-            elif m.status == "running":
+            elif m.status in recovery.RUNNING:
                 await self._execute(ctx)
             elif m.status == "aggregating":
                 await self._aggregate(ctx, m)
@@ -292,11 +314,13 @@ class WorkforceEngine:
             for t in (
                 await s.execute(
                     select(Task).where(
-                        Task.mission_id == ctx.mission_id, Task.status.in_(("pending", "running", "assigned"))
+                        Task.mission_id == ctx.mission_id,
+                        Task.status.in_(("pending", "running", "assigned", "unresolved")),
                     )
                 )
             ).scalars():
                 t.status = "cancelled"
+            await recovery.close_all(s, ctx.mission_id, "mission_cancelled")
             for pr in (
                 await s.execute(
                     select(PullRequest).where(
@@ -374,6 +398,13 @@ class WorkforceEngine:
                 question, tasks, warnings = parse_planner_reply(
                     text, ctx.roles(), existing={t.key for t in existing_tasks}
                 )
+                # work whose outcome is still unknown must not be planned a second time under a new name
+                open_titles = {_same(t.title): t.key for t in existing_tasks if t.status == "unresolved"}
+                copies = [t.key for t in tasks if _same(t.title) in open_titles]
+                if copies:
+                    raise PlanError(
+                        [f"{', '.join(copies)} repeat(s) a task whose outcome is not known yet; do not plan it again"]
+                    )
                 break
             except PlanError as e:
                 problems = e.problems
@@ -560,6 +591,22 @@ class WorkforceEngine:
         try:
             return await call_role(self.d, ctx, member, prompt, purpose=purpose)
         except ConnectionFailure as exc:
+            # nothing else can run before there is a plan: the mission waits for the reconciliation
+            if (
+                exc.uncertain
+                and exc.operation is not None
+                and await recovery.quarantine(
+                    self.d,
+                    organization_id=ctx.organization_id,
+                    mission_id=mission_id,
+                    op_key=exc.operation[0],
+                    connection_id=exc.operation[1],
+                    task_id=None,
+                    code=str(exc.code).upper(),
+                    message=exc.message,
+                )
+            ):
+                return None
             await self._fail(ctx, "PLANNER_FAILED", f"{member.name}: {exc.message}")
             return None
 
@@ -727,7 +774,7 @@ class WorkforceEngine:
                 active = (
                     float((m.state or {}).get("active_s", 0.0)) + (time.monotonic() - started_mark) - ctx.excluded_s
                 )
-                if m.status != "running" or ctx.mission_id in self._cancel_requested:
+                if m.status not in recovery.RUNNING or ctx.mission_id in self._cancel_requested:
                     break
                 if await emergency_engaged(self.d, ctx.organization_id):
                     await self._drain_for_stop(ctx, running, "emergency_stop")
@@ -742,6 +789,8 @@ class WorkforceEngine:
                 deps = await self._deps_of(ctx)
                 by_id = {t.id: t for t in tasks}
                 failed = [t for t in tasks if t.status == "failed"]
+                unresolved = [t for t in tasks if t.status == "unresolved"]
+                await self._show_blocked(ctx, m, bool(unresolved))
                 ready = [
                     t
                     for t in tasks
@@ -770,6 +819,10 @@ class WorkforceEngine:
                                 mission={"status": "aggregating", "state": {**(m.state or {}), "active_s": active}},
                             )
                             return
+                        if unresolved:  # everything that can be done is done; only unknown outcomes are left
+                            if await self._wait_for_recovery(ctx, tasks, active):
+                                return
+                            continue
                         await self._fail(
                             ctx, "DEADLOCK", "No task can run: some tasks wait for work that cannot finish."
                         )
@@ -792,6 +845,43 @@ class WorkforceEngine:
             for pending_task in running.values():
                 pending_task.cancel()
             raise
+
+    async def _show_blocked(self, ctx: MissionCtx, m: Mission, blocked: bool) -> None:
+        want = "running_with_blocked_tasks" if blocked else "running"
+        async with self.d.db.session() as s:
+            ctx.doubtful_connections = await recovery.doubtful_connections(s, ctx.mission_id)
+        if m.status == want:
+            return
+
+        async def upd(s: AsyncSession) -> None:
+            row = await s.get(Mission, ctx.mission_id)
+            if row is not None and row.status in recovery.RUNNING:  # never over a pause or a cancel
+                row.status = want
+
+        await mtx(self.d, ctx, extra=upd)
+
+    async def _wait_for_recovery(self, ctx: MissionCtx, seen: list[Task], active: float) -> bool:
+        """Park the mission until the scheduler settles something. False when something changed in the meantime."""
+        before = {t.id: t.status for t in seen}
+        parked: list[bool] = []
+
+        async def upd(s: AsyncSession) -> None:
+            row = await s.get(Mission, ctx.mission_id)
+            now = {
+                t.id: t.status
+                for t in (await s.execute(select(Task).where(Task.mission_id == ctx.mission_id))).scalars()
+            }
+            if row is None or row.status not in recovery.RUNNING or now != before:
+                return
+            row.status, row.state = "recovering", {**(row.state or {}), "active_s": active}
+            await recovery.sync_status(s, row)
+            run = await s.get(Run, ctx.run_id)
+            if run is not None:
+                run.status = "paused"
+            parked.append(True)
+
+        await mtx(self.d, ctx, extra=upd)
+        return bool(parked)
 
     def _watchdog(
         self, ctx: MissionCtx, running: dict[str, asyncio.Task[None]], began: dict[str, float], stall_s: float
@@ -829,7 +919,8 @@ class WorkforceEngine:
             await runner.run(task_id, load)
         except asyncio.CancelledError:
             reason = ctx.stop_reason.pop(task_id, None)
-            if reason is None and ctx.mission_id in self._cancel_requested:
+            # At shutdown the task is left exactly as it is, as after a crash: recover() deals with it at startup.
+            if reason is None and (ctx.mission_id in self._cancel_requested or self._shutting_down):
                 raise
             await asyncio.shield(self._requeue(ctx, task_id, reason or "stopped"))
 
@@ -840,6 +931,9 @@ class WorkforceEngine:
             t = await s.get(Task, task_id)
             if t is None or t.status in ("completed", "cancelled"):
                 return
+            m = await s.get(Mission, ctx.mission_id)
+            if m is not None:  # a call that was out comes back as the same request, never as a new one
+                await recovery.resume_in_place(s, m, t, count_attempt=reason == "stalled")
             if reason == "agent_stop" and t.assigned_agent_id:
                 t.excluded_agents = [*(t.excluded_agents or []), t.assigned_agent_id]
             t.status, t.assigned_agent_id = "pending", None
@@ -984,6 +1078,24 @@ class WorkforceEngine:
         return results
 
     # ------------------------------------------------------------------ summary
+    async def _unconfirmed(self, ctx: MissionCtx) -> int:
+        """Requests of this mission nobody knows the outcome of and that may have changed something outside (asking a
+        stateless model changes nothing). No task depends on them, or it would not be done."""
+        async with self.d.db.session() as s:
+            return int(
+                (
+                    await s.execute(
+                        select(func.count())
+                        .select_from(ExternalOperation)
+                        .where(
+                            ExternalOperation.mission_id == ctx.mission_id,
+                            ExternalOperation.status.in_(("started", "unknown")),
+                            ExternalOperation.idempotency != "stateless",
+                        )
+                    )
+                ).scalar_one()
+            )
+
     async def _aggregate(self, ctx: MissionCtx, m: Mission) -> None:
         tasks = await self._tasks_of(ctx)
         results = [f"{t.key}: {t.title}" for t in tasks if t.status == "completed"]
@@ -1001,6 +1113,13 @@ class WorkforceEngine:
                     self.d, ctx, ctx.manager, P.aggregator_prompt(m.objective, results), purpose="aggregate"
                 )
                 summary = reply or summary
+        unconfirmed = await self._unconfirmed(ctx)
+        status = "completed_with_warnings" if unconfirmed else "completed"
+        if unconfirmed:  # optional requests only (a briefing, a summary): said plainly, never hidden
+            summary += (
+                f"\n\nWarning: the outcome of {unconfirmed} optional request(s) is unknown. No task depends on them; "
+                "see External operations."
+            )
         if ctx.manager:  # announce before the run is closed, so nothing follows run.completed
             await post_message(
                 self.d,
@@ -1013,7 +1132,8 @@ class WorkforceEngine:
         await mtx(
             self.d,
             ctx,
-            mission={"status": "completed", "summary": summary, "finished_at": time.time()},
+            mission={"status": status, "summary": summary, "finished_at": time.time()},
+            extra=lambda s: recovery.close_all(s, ctx.mission_id, "mission_completed"),
             run_status="completed",
             output=summary,
             finished=True,
@@ -1038,7 +1158,10 @@ class WorkforceEngine:
                 (
                     await s.execute(
                         select(Mission).where(
-                            (Mission.status.in_(("planning", "running", "aggregating")))
+                            (Mission.status.in_(("planning", "aggregating", *recovery.RUNNING)))
+                            # waiting for an outcome: the scheduler takes it from the database, unless the owner
+                            # wants nothing to continue on its own
+                            | (Mission.status.in_(() if auto_resume else ("recovering",)))
                             | ((Mission.status == "paused") & (Mission.pause_reason == "worker_restart"))
                         )
                     )
@@ -1082,7 +1205,9 @@ class WorkforceEngine:
                         select(Task).where(Task.mission_id == m.id, Task.status.in_(("running", "assigned")))
                     )
                 ).scalars():
-                    t.status, t.assigned_agent_id = "pending", None
+                    if not await recovery.resume_in_place(s, m, t, count_attempt=True):
+                        t.assigned_agent_id = None
+                    t.status = "pending"
                 if m.run_id:
                     for a in (
                         await s.execute(

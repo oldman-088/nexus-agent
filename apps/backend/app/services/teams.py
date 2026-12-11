@@ -62,7 +62,7 @@ def clean_limits(limits: dict[str, float]) -> dict[str, float]:
                 f"{k} must be between {lowest} and {HARD_CAPS[k]}.",
                 422,
             )
-        out[k] = float(v) if k == "retry_backoff_s" else int(v)
+        out[k] = float(v) if k in ("retry_backoff_s", "recovery_backoff_s", "recovery_backoff_max_s") else int(v)
     return out
 
 

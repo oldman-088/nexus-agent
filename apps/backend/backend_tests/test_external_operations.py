@@ -4,12 +4,14 @@ covered by the bridge's tests, and no real provider is involved here)."""
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 from app.connections.base import ConnectionFailure
 from app.db.models import ExternalOperation
 from app.services import external_ops as ext
 from app.tools.registry import ToolDef
+from app.workforce import prompts as P
 from sqlalchemy import select
 
 from .conftest import Env, owner_org_id
@@ -198,7 +200,7 @@ async def test_a_provider_that_cannot_recognise_a_repeat_is_never_resent_after_a
 
         def _reply(self, user: str, system: str) -> str:
             if "Coder" in (system.splitlines()[0] if system else ""):
-                sent.append(user[:20])
+                sent.append(P.field(user, "Task title"))
                 raise ConnectionFailure("bridge_timeout", "No answer; the prompt may have arrived.", uncertain=True)
             return super()._reply(user, system)
 
@@ -213,12 +215,17 @@ async def test_a_provider_that_cannot_recognise_a_repeat_is_never_resent_after_a
         env,
         t["team"]["id"],
         auto_approve_plan=True,
-        limits={"max_replans": 0, "max_retries": 0, "call_retry_wait_s": 0},
+        limits={"max_replans": 0, "max_retries": 0, "call_retry_wait_s": 0, "recovery_backoff_s": 0},
     )
-    await drive(env, m["id"], wait_s=60, until=("completed", "failed", "cancelled"))
-    assert len(sent) == 1  # sent once, never again
+    d = await drive(env, m["id"], wait_s=60, until=("completed", "failed", "cancelled", "needs_intervention"))
+    # the independent tasks are still tried; nothing can check them, so the owner is asked
+    assert d["mission"]["status"] == "needs_intervention", d["mission"]
+    assert len(sent) == 2 and len(set(sent)) == 2  # each task sent once, never again
+    await env.c.recovery.tick(now=time.time() + 3600)
+    assert len(sent) == 2
     unknown = await ops(env, mission_id=m["id"], status="unknown")
-    assert len(unknown) == 1 and unknown[0]["idempotency"] == "none" and unknown[0]["error"]["code"] == "bridge_timeout"
+    assert len(unknown) == 2
+    assert {(o["idempotency"], o["error"]["code"]) for o in unknown} == {("none", "bridge_timeout")}
 
 
 async def test_after_an_uncertain_delivery_a_provider_with_keys_is_asked_again_with_the_same_key(env: Env) -> None:

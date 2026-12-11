@@ -23,8 +23,17 @@ from app.db.models import Agent, Conversation, Message, Mission, PullRequest, Ta
 
 from .errors import AppError, NotFound
 
-TERMINAL = ("completed", "failed", "cancelled")
-ICON = {"completed": "✅", "failed": "❌", "cancelled": "⏹", "running": "⏳", "pending": "⏳", "replaced": "↻"}
+TERMINAL = ("completed", "completed_with_warnings", "failed", "cancelled")
+ICON = {
+    "completed_with_warnings": "⚠️",
+    "unresolved": "❔",
+    "completed": "✅",
+    "failed": "❌",
+    "cancelled": "⏹",
+    "running": "⏳",
+    "pending": "⏳",
+    "replaced": "↻",
+}
 
 
 async def check_conversation(session: AsyncSession, ctx: AuthContext, conversation_id: str) -> Conversation:
@@ -70,7 +79,7 @@ async def build_report(session: AsyncSession, m: Mission) -> str:
         session, {x.agent_id for x in members} | {t.assigned_agent_id for t in tasks if t.assigned_agent_id}
     )
     lines = [f"## {m.title} · {ICON.get(m.status, '')} {m.status}"]
-    if m.status == "completed":
+    if m.status in ("completed", "completed_with_warnings"):
         lines.append(m.summary or "")
     elif m.error:
         lines.append(f"{m.error.get('code', '')}: {m.error.get('message', '')}")
@@ -154,7 +163,10 @@ async def active_note(session: AsyncSession, conversation_id: str) -> str:
             line += f"; working on: {', '.join(running[:4])}"
         if failed:
             line += f"; failed: {', '.join(failed[:4])}"
-        if m.status in ("awaiting_clarification", "awaiting_plan_approval", "paused"):
+        unknown = [t.title for t in live if t.status == "unresolved"]
+        if unknown:
+            line += f"; outcome being checked: {', '.join(unknown[:4])}"
+        if m.status in ("awaiting_clarification", "awaiting_plan_approval", "paused", "needs_intervention"):
             line += "; waiting for the owner"
         out.append(line)
     return "\n".join(out)

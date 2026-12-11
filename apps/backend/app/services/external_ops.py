@@ -101,6 +101,7 @@ async def begin(
     mission_id: str | None = None,
     task_id: str | None = None,
     input_value: Any = None,
+    request_text: str | None = None,
 ) -> Begin:
     """Record that an attempt is about to happen, or say that it must not happen (again).
 
@@ -136,6 +137,7 @@ async def begin(
                     input_digest=wanted,
                     epoch=epoch,
                     transport_keys=[],
+                    request=request_text,
                     history=[{"at": time.time(), "attempt": 1, "status": "started", "note": "", "epoch": epoch}],
                 )
                 s.add(new)
@@ -212,6 +214,7 @@ async def begin(
                     attempts=seen_attempts + 1,
                     settled=False,
                     resolved_by=None,  # the owner's decision is used up by this dispatch (history and audit keep it)
+                    request=request_text,
                     status="started",
                     updated_at=time.time(),
                     history=_history(
@@ -283,6 +286,9 @@ async def finish(
         if status == "succeeded":
             row.output = _clip(output)
             row.output_chars = len(output.strip()) if isinstance(output, str) else (0 if output is None else 1)
+            row.settled = False  # nobody has used this answer yet
+        if status == "failed":
+            row.request = None  # confirmed not done: there is nothing to repeat
         row.answered_by = answered_by if status == "succeeded" else None
         row.error = error
         _note(row, status, note or (error or {}).get("message", ""))
@@ -312,7 +318,57 @@ async def settle(db: Database, *, organization_id: str, key: str) -> None:
         ).scalar_one_or_none()
         if row is not None and not row.settled and not row.resolved_by:  # an owner's resolution is never "used up"
             row.settled = True
+            if row.status == "succeeded":
+                row.request = None
             await s.commit()
+
+
+@_uninterruptible
+async def confirm(
+    db: Database,
+    op_id: str,
+    status: str,
+    *,
+    output: str = "",
+    answered_by: str | None = None,
+    note: str = "",
+) -> bool:
+    """Record what a reconciliation found out about an operation that is still in doubt. Never overwrites a result
+    or an owner's decision that arrived in the meantime."""
+    assert status in ("succeeded", "failed")
+    async with db.session() as s:
+        row = await s.get(ExternalOperation, op_id)
+        if row is None or row.status not in ("started", "unknown"):
+            return False
+        values: dict[str, Any] = {
+            "status": status,
+            "updated_at": time.time(),
+            "history": _history(row, status, f"reconciled: {note}"[:300]),
+            "settled": False,
+        }
+        if status == "succeeded":
+            values |= {"output": _clip(output), "output_chars": len(output.strip()), "answered_by": answered_by}
+            values |= {"error": None}
+        else:
+            values |= {"request": None, "error": {"code": "CONFIRMED_FAILED", "message": note[:300]}}
+        moved = await _cas(
+            s,
+            update(ExternalOperation)
+            .where(ExternalOperation.id == row.id, ExternalOperation.status == row.status)
+            .values(**values),
+        )
+        if moved:
+            await audit(
+                s,
+                row.organization_id,
+                "external_op.reconciled",
+                agent_id=row.agent_id,
+                target_type=row.kind,
+                target_id=row.target,
+                details={"op": row.id, "outcome": status, "note": note[:300]},
+            )
+        await s.commit()
+        return bool(moved)
 
 
 def _clip(value: Any) -> Any:

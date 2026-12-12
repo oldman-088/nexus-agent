@@ -12,6 +12,7 @@ import pwd
 import shutil
 import subprocess
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -290,7 +291,9 @@ async def test_a_page_is_read_and_cannot_reach_an_unlisted_site_in_a_real_browse
         fetch("/post", {{method: "POST", body: "x"}}).catch(()=>{{}});
         document.getElementById("f").submit();</script>""",
     )
+    started = time.monotonic()
     page = await read(f"http://good.test:{good.port}/", f"good.test:{good.port}")
+    assert time.monotonic() - started < 25  # a refused form post does not make the reader wait out its time limit
     assert page["title"] == "Docs" and "Hello reader" in page["text"]
     assert [link["text"] for link in page["links"]] == ["next"]
     assert evil.seen == []  # no image, frame, fetch or socket left the allowed site

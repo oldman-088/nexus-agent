@@ -181,8 +181,11 @@ async function read(input) {
       const code = /Timeout/i.test(error.message) ? "timeout" : "request_failed";
       return { ok: false, code, message: "The page could not be opened.", refused: why };
     }
-    // a page that interrupts its own loading is read as far as it got
-    await page.waitForLoadState("load", { timeout: input.timeoutMs }).catch(() => {});
+    // Asked of the page itself: after a refused form post the "load" event never comes, though the page is complete.
+    // A page still loading after 10 seconds is read as far as it got.
+    await page
+      .waitForFunction(() => document.readyState === "complete", null, { timeout: Math.min(input.timeoutMs, 10_000) })
+      .catch(() => {});
     await page.waitForTimeout(300); // what the page does on load is part of what it is
     const final = new URL(page.url());
     if (!allowedUrl(final) || response.headers()["x-nexus-refused"])

@@ -8,6 +8,12 @@ from typing import Any
 _SECRET_KEY = re.compile(r"(pass(word)?|secret|token|api[_-]?key|authorization|cookie|credential)", re.I)
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 _SK = re.compile(r"\b(sk|key|tok)-[A-Za-z0-9_-]{12,}\b")
+# GitHub, AWS access key ids, Slack, and PEM private keys
+_KNOWN = re.compile(
+    r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,})\b"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|\Z)",
+    re.DOTALL,
+)
 REDACTED = "[redacted]"
 # Counts of tokens (how much a model read and wrote) are not secrets. Only these exact names, and only as numbers:
 # any other key that merely contains "token" is still hidden, and so is a number under it.
@@ -23,7 +29,7 @@ def _hide(key: str, value: Any) -> bool:
 
 
 def redact_text(text: str) -> str:
-    return _SK.sub(REDACTED, _BEARER.sub(REDACTED, text))
+    return _KNOWN.sub(REDACTED, _SK.sub(REDACTED, _BEARER.sub(REDACTED, text)))
 
 
 def redact(value: Any) -> Any:

@@ -228,6 +228,7 @@ class Session:
         call = {"tool": tool, "input": brief}
 
         async def fail(code: str, message: str) -> None:
+            message = redact_text(message)  # it may quote what the model wrote
             self.steps.append(Step(n, tool, shown, False, message))
             await self.hooks.record(n, tool, call, None, f"{code}: {message}", int((time.monotonic() - started) * 1000))
 

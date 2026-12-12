@@ -75,6 +75,9 @@ class FakeManager:
         self.outputs = outputs or []
         self.fail_put = fail_put
 
+    async def reset(self, _run_id: str) -> None:
+        pass
+
     async def put_files(self, _ref: RunRef, directory: str, archive: bytes) -> None:
         if self.fail_put:
             raise SandboxError("sandbox_unavailable", "Docker is not installed.")

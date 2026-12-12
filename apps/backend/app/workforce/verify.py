@@ -12,6 +12,7 @@ result is INCOMPLETE.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import re
 import shlex
@@ -151,6 +152,11 @@ def not_checked(commands: list[Command], files: Files, missing: list[str]) -> li
     return [CommandResult(c.text, False, reason=why, incomplete=True) for c in commands] if why else []
 
 
+def unforged(claim: str) -> str:
+    """A worker's own words, which go next to the check report: they must not be able to look like it."""
+    return re.sub(r"(?i)overall\s+check\s+result", "the worker's claim about checks", claim)
+
+
 def verdict(results: list[CommandResult], refused: list[Refused] | None = None) -> str:
     """One of pass | fail | incomplete | not_run. Only "pass" means the change was checked and is fine."""
     if any(r.ran and not r.passed for r in results):
@@ -181,10 +187,21 @@ def pack_files(files: Files) -> bytes:
 class SandboxVerifier:
     def __init__(self, manager: SandboxManager) -> None:
         self.manager = manager
+        self._turns: dict[str, asyncio.Lock] = {}  # per mission run
 
     async def run(self, ref: RunRef, workdir: str, files: Files, commands: list[Command]) -> list[CommandResult]:
         if stopped := not_checked(commands, files, []):
             return stopped
+        # Every worker of a mission shares the run's sandbox. One check at a time, each in a container that starts
+        # empty and is thrown away: no worker's code can see, change or leave something for another's check.
+        async with self._turns.setdefault(ref.run_id, asyncio.Lock()):
+            try:
+                await self.manager.reset(ref.run_id)
+                return await self._run_alone(ref, workdir, files, commands)
+            finally:
+                await asyncio.shield(self.manager.reset(ref.run_id))
+
+    async def _run_alone(self, ref: RunRef, workdir: str, files: Files, commands: list[Command]) -> list[CommandResult]:
         results: list[CommandResult] = []
         try:
             await self.manager.put_files(ref, workdir, pack_files(files))
@@ -216,7 +233,8 @@ def render(results: list[CommandResult], refused: list[Refused] | None = None) -
         status = "timed out" if r.timed_out else f"exit {r.exit_code}"
         tail = r.output[-OUTPUT_CHARS:]
         cut = " (output cut)" if r.truncated or len(r.output) > OUTPUT_CHARS else ""
-        lines.append(f"- `{r.command}`: {status}{cut}\n{tail.rstrip()}")
+        body = "\n".join(f"  | {line}" for line in tail.rstrip().splitlines())
+        lines.append(f"- `{r.command}`: {status}{cut}\n{body}")
     for x in refused or []:
         lines.append(f"- `{x.text}`: NOT RUN ({x.reason})")
     return "\n".join(lines)

@@ -61,6 +61,17 @@ def safe_path(path: str) -> str:
     return p
 
 
+def _inside(root: Path, rel: str) -> Path:
+    """Where ``rel`` is in a worktree. ``safe_path`` rules out absolute paths and ".."; a symbolic link committed in
+    the repository must not lead a write outside either."""
+    target = root
+    for part in safe_path(rel).split("/"):
+        target = target / part
+        if target.is_symlink():
+            raise UnsafePath(f"unsafe file path: {rel!r} goes through a symbolic link")
+    return target
+
+
 def validate_files(files: list[dict[str, str]]) -> list[tuple[str, str]]:
     if not files or len(files) > MAX_FILES:
         raise GitError(f"a change needs 1 to {MAX_FILES} files")
@@ -212,11 +223,11 @@ class Repo:
         try:
             await self.git(["worktree", "add", "-q", "-B", branch, str(wt), "main"])
             for rel, content in files:
-                target = wt / safe_path(rel)  # safe_path already rules out absolute paths and ".."
+                target = _inside(wt, rel)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(content, encoding="utf-8")
             for rel in delete or []:
-                (wt / safe_path(rel)).unlink(missing_ok=True)
+                _inside(wt, rel).unlink(missing_ok=True)
             await self.git(["add", "--all"], cwd=wt)
             subject = message.strip().replace("\n", " ")[:120].lstrip("-") or "change"
             await self.git(["commit", "-q", "-m", subject], cwd=wt, ok=(0, 1))

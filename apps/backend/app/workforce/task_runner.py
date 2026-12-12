@@ -700,6 +700,7 @@ class TaskRunner:
                 "The worker's change did not modify any file.",
                 feedback="Your files were identical to the repository. Make a real change.",
             )
+        summary = verify.unforged(summary)
         checked = await self._check(task, worker, attempt, branch, data.get("run"))
         if checked:
             summary = f"{summary}\n\n{checked}"[:6000]

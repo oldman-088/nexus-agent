@@ -54,6 +54,8 @@ def _cut(text: str, limit: int) -> tuple[str, bool]:
 
 def _block(path: str, text: str, limit: int) -> str:
     shown, cut = _cut(text, limit)
+    # file text cannot close its own block or open a new one
+    shown = re.sub(r"(?m)^=== (END )?FILE:", lambda m: "= " + m.group(0)[1:], shown)
     note = f" (truncated: first {limit} of {len(text)} characters)" if cut else f" ({len(text)} characters)"
     return f"=== FILE: {path}{note} ===\n{shown}\n=== END FILE: {path} ==="
 

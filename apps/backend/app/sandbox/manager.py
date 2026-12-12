@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import logging
 import mimetypes
+import shutil
 import tempfile
 import time
 from collections.abc import AsyncIterator
@@ -118,6 +119,12 @@ class SandboxManager:
         self._containers.pop(run_id, None)
         with contextlib.suppress(Exception):
             await docker.run(["rm", "-f", self._name(run_id)], timeout_s=30)
+
+    async def reset(self, run_id: str) -> None:
+        """Forget the run's container AND its host copy, so that the next action starts from nothing."""
+        async with self._lock(run_id):
+            await self._remove(run_id)
+            await asyncio.to_thread(shutil.rmtree, self.files_dir(run_id), True)
 
     async def release(self, run_id: str) -> None:
         async with self._lock(run_id):

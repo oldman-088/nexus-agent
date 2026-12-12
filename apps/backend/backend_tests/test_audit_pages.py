@@ -33,5 +33,5 @@ async def test_the_cursor_of_another_organization_is_refused(env: Env) -> None:
         s.add(AuditLog(id="aud_mine", organization_id=await owner_org_id(env), action="test.mine"))
         await s.commit()
     other = await add_user(env, email="other@example.com", role="owner")
-    r = await env.client.get(f"/api/v1/audit?before=aud_mine", headers=other)
+    r = await env.client.get("/api/v1/audit?before=aud_mine", headers=other)
     assert r.status_code == 404

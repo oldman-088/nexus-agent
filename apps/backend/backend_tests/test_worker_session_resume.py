@@ -9,8 +9,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import pytest
 from app.db.models import McpServer, Organization
 from app.tools.registry import ToolContext, ToolDef
+from app.workforce import engine
 from app.workforce import prompts as P
 from app.workforce.checkpoints import Checkpoints
 from sqlalchemy import select
@@ -280,7 +282,11 @@ def test_a_checkpoint_is_private_and_only_the_same_attempt_gets_it(tmp_path: Any
     assert not (tmp_path / "sessions" / "m").exists()
 
 
-async def test_pause_stops_between_steps_and_resume_continues_the_same_session(env: Env) -> None:
+async def test_pause_stops_between_steps_and_resume_continues_the_same_session(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The engine looks at the mission only now and then: the pause must reach the session without waiting for that.
+    monkeypatch.setattr(engine, "TICK_S", 5.0)
     asked, release = asyncio.Event(), asyncio.Event()
 
     class Held(FuncConnection):

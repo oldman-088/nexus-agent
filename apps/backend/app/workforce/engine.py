@@ -84,6 +84,12 @@ class WorkforceEngine:
             lambda _t: self._tasks.pop(mission_id, None) if self._tasks.get(mission_id) is task else None
         )
 
+    def hold(self, mission_id: str, on: bool = True) -> None:
+        """The owner paused (or resumed): working sessions must know before their next step, not at the next tick."""
+        ctx = self.live.get(mission_id)
+        if ctx is not None:
+            ctx.pausing = on
+
     def is_live(self, mission_id: str) -> bool:
         t = self._tasks.get(mission_id)
         return t is not None and not t.done()

@@ -136,8 +136,8 @@ async def answer(mission_id: str, body: AnswerBody, ctx: Ctx, session: Session, 
 
 
 @router.post("/missions/{mission_id}/pause")
-async def pause(mission_id: str, ctx: Ctx, session: Session) -> dict[str, Any]:
-    return svc.mission_view(await svc.pause_mission(session, ctx, mission_id))
+async def pause(mission_id: str, ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
+    return svc.mission_view(await svc.pause_mission(session, ctx, mission_id, request.app.state.c.workforce))
 
 
 @router.post("/missions/{mission_id}/resume")

@@ -362,7 +362,7 @@ async def answer_clarification(
     return m
 
 
-async def pause_mission(session: AsyncSession, ctx: AuthContext, mission_id: str) -> Mission:
+async def pause_mission(session: AsyncSession, ctx: AuthContext, mission_id: str, engine: WorkforceEngine) -> Mission:
     require(ctx, "missions:write")
     m = await _mission(session, ctx, mission_id)
     if m.status not in ("running", "running_with_blocked_tasks", "recovering", "planning"):
@@ -370,6 +370,7 @@ async def pause_mission(session: AsyncSession, ctx: AuthContext, mission_id: str
     m.status, m.pause_reason = "paused", "owner"
     await _run_events(session, m, ctx.organization_id, "paused", [("run.paused", {"reason": "owner"})])
     await session.commit()
+    engine.hold(mission_id)
     return m
 
 
@@ -386,6 +387,7 @@ async def resume_mission(session: AsyncSession, ctx: AuthContext, mission_id: st
     m.status, m.pause_reason = ("running" if has_tasks and m.plan_revision else "planning"), None
     await _run_events(session, m, ctx.organization_id, "running", [("run.resumed", {"resend": False})])
     await session.commit()
+    engine.hold(m.id, False)  # paused and resumed before the engine looked: the session goes on
     engine.kick(m.id)
     return m
 

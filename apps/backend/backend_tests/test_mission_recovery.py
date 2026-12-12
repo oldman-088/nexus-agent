@@ -6,6 +6,7 @@ Real SQLite, the real engine, ledger and recovery scheduler. No real provider is
 from __future__ import annotations
 
 import asyncio
+import io
 import itertools
 import json
 import time
@@ -120,7 +121,26 @@ def tasks(d: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {t["title"]: t for t in d["tasks"]}
 
 
-async def until(env: Env, mission_id: str, predicate: Any, wait_s: float = 90) -> dict[str, Any]:
+async def _stuck(env: Env, mission_id: str, d: dict[str, Any]) -> str:
+    """Everything needed to tell a slow machine from a mission that stopped moving: what each task is, what the ledger
+    holds, the last events, and where every coroutine of the engine is waiting."""
+    where = io.StringIO()
+    for task in asyncio.all_tasks():
+        if "app/workforce/" in repr(task.get_coro()):
+            task.print_stack(limit=12, file=where)
+    events = await env.api("GET", f"/runs/{d['mission']['run_id']}/events")
+    return "\n".join(
+        [
+            f"mission {d['mission']['status']} {d['mission'].get('error')}",
+            f"tasks {[(t['key'], t['title'], t['status'], t['attempts']) for t in d['tasks']]}",
+            f"ledger {[(o.kind, o.status, o.task_id) for o in await ledger(env, mission_id)]}",
+            f"last events {[e['event_type'] for e in events.json().get('events', [])][-15:]}",
+            where.getvalue()[-8000:],
+        ]
+    )
+
+
+async def until(env: Env, mission_id: str, predicate: Any, wait_s: float = 30) -> dict[str, Any]:
     """Play the owner (approve merges) until the mission looks like ``predicate``."""
     deadline = time.monotonic() + wait_s
     while True:
@@ -129,7 +149,7 @@ async def until(env: Env, mission_id: str, predicate: Any, wait_s: float = 90) -
             return d
         for a in (await env.api("GET", "/approvals")).json()["approvals"]:
             await env.api("POST", f"/approvals/{a['id']}/approve", json={"reason": "ok"})
-        assert time.monotonic() < deadline, (d["mission"], [(t["key"], t["status"]) for t in d["tasks"]])
+        assert time.monotonic() < deadline, await _stuck(env, mission_id, d)
         await asyncio.sleep(0.05)
 
 

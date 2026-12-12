@@ -22,6 +22,7 @@ from .base import (
     ToolCall,
     collect,
 )
+from .limits import DEFAULT_NUM_CTX, PROMPT_SHARE, chars_for
 from .loopback import NotLocal, loopback_url
 
 DEFAULT_URL = "http://127.0.0.1:11434"
@@ -58,9 +59,17 @@ class OllamaConnection:
         base_url: str = DEFAULT_URL,
         native_tools: bool = False,
         client: httpx.AsyncClient | None = None,
+        num_ctx: int = DEFAULT_NUM_CTX,
+        think: bool | None = None,
     ) -> None:
         self.id = id
         self.model = model
+        # The context window is always asked for explicitly. Left to Ollama's own default it is small and can change
+        # between versions, and a prompt longer than the window is cut at the START, silently.
+        self.num_ctx = num_ctx
+        # ``None``: the field is not sent at all (the model's own behaviour). ``False`` turns reasoning off, which
+        # not every model supports, so it is only sent when the owner chose it for this connection.
+        self.think = think
         try:  # checked here, so no request of any kind can be made to an address that is not local
             self.base_url = loopback_url(base_url)
         except NotLocal as exc:
@@ -79,7 +88,7 @@ class OllamaConnection:
             usage_reporting="supported",
             agent_mode="unsupported",
             max_concurrency=1,
-            max_prompt_chars=200_000,
+            max_prompt_chars=chars_for(int(self.num_ctx * PROMPT_SHARE)),
         )
 
     async def health(self) -> ConnectionHealth:
@@ -129,8 +138,11 @@ class OllamaConnection:
                 }
                 for t in request.tools
             ]
+        body["options"] = {"num_ctx": self.num_ctx}
         if request.max_tokens:
-            body["options"] = {"num_predict": request.max_tokens}
+            body["options"]["num_predict"] = request.max_tokens
+        if self.think is not None:
+            body["think"] = self.think
         started = time.monotonic()
         calls: list[ToolCall] = []
         usage: dict[str, int] | None = None
@@ -143,6 +155,13 @@ class OllamaConnection:
             async with self._client.stream(
                 "POST", f"{self.base_url}/api/chat", json=body, timeout=httpx.Timeout(10.0, read=request.timeout_s)
             ) as resp:
+                if resp.status_code == 400 and self.think is not None:
+                    detail = (await resp.aread()).decode("utf-8", "replace").lower()
+                    if "think" in detail:  # this model/version does not take the field: say so, do not retry
+                        raise ConnectionFailure(
+                            "think_unsupported",
+                            "This Ollama model does not accept the think setting. Remove it from the connection.",
+                        )
                 if resp.status_code != 200:
                     raise ConnectionFailure(
                         "ollama_error", f"Ollama answered {resp.status_code}.", retryable=resp.status_code >= 500

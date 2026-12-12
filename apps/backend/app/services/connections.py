@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ConnectionFailure
 from app.connections.bridge_client import BridgeClient, BridgeError, BridgeUnavailable
+from app.connections.limits import clean_local_options
 from app.connections.loopback import NotLocal, loopback_url
 from app.core.crypto import SecretBox
 from app.core.ids import new_id
@@ -185,6 +186,7 @@ async def create_connection(
             "base_url": _local_url(body.config.get("base_url") or "http://127.0.0.1:11434"),
             "model": model,
             "native_tools": bool(body.config.get("native_tools")),
+            **_options(body.config),
         }
         provider_name = "Ollama"
     elif body.kind == "custom":
@@ -279,6 +281,14 @@ async def list_connections(session: AsyncSession, ctx: AuthContext) -> list[Prov
     return list(rows.scalars())
 
 
+def _options(raw: dict[str, Any]) -> dict[str, Any]:
+    """num_ctx / think / max_concurrency of a connection, checked; a bad value is a 422, never stored."""
+    try:
+        return {k: v for k, v in clean_local_options(raw).items() if v is not None}
+    except ConnectionFailure as exc:
+        raise AppError(exc.code, exc.message, 422) from exc
+
+
 async def update_connection(
     session: AsyncSession, ctx: AuthContext, connection_id: str, patch: ConnectionPatch, secrets: SecretBox
 ) -> ProviderConnection:
@@ -289,7 +299,14 @@ async def update_connection(
     if patch.enabled is not None:
         row.enabled = patch.enabled
     if patch.config is not None and row.kind in ("local", "api"):
-        merged = {**row.config, **{k: v for k, v in patch.config.items() if k in ("base_url", "model", "native_tools")}}
+        allowed = ("base_url", "model", "native_tools", "num_ctx", "think", "max_concurrency")
+        merged = {**row.config, **{k: v for k, v in patch.config.items() if k in allowed}}
+        tuned = {k: v for k, v in patch.config.items() if k in ("num_ctx", "think", "max_concurrency")}
+        merged.update(_options(tuned))
+        for unset in [
+            k for k in ("num_ctx", "think", "max_concurrency") if k in patch.config and patch.config[k] is None
+        ]:
+            merged.pop(unset, None)
         if "base_url" in patch.config:
             url = merged["base_url"]
             merged["base_url"] = _local_url(url) if row.kind == "local" else _http_url(url, "The address")

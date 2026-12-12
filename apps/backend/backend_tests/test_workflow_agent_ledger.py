@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from app.connections.base import ConnectionFailure, GenerationRequest, GenerationResult
 from app.db.models import OrganizationMember
@@ -156,3 +157,40 @@ async def test_after_a_crash_a_provider_that_recognises_keys_gets_the_same_key_a
 ) -> None:
     keys = await crash_and_recover(tmp_path, template_db, "idempotent_key")
     assert len(keys) == 2 and keys[0] == keys[1]  # the same identity, so the provider can answer the original
+
+
+async def test_a_queue_for_the_model_is_not_counted_as_the_model_being_slow(env: Env) -> None:
+    """Two runs share a connection that serves one request at a time. Each call takes 2.0 s and a step may take 2.6 s:
+    the second run waits for its turn first, and that wait must not use up its 2.6 s."""
+    from app.connections.gate import ConnectionGate, GatedConnection
+
+    class Counting(Model):
+        inside: ClassVar[int] = 0
+        most: ClassVar[int] = 0
+        entered: ClassVar[list[float]] = []
+
+        async def generate(self, request: GenerationRequest) -> GenerationResult:
+            Counting.inside += 1
+            Counting.entered.append(time.monotonic())
+            Counting.most = max(Counting.most, Counting.inside)
+            try:
+                await asyncio.sleep(2.0)
+            finally:
+                Counting.inside -= 1
+            return await super().generate(request)
+
+    model = Counting()
+    wf = await agent_flow(env, model)
+
+    async def build(_s: Any, _row: Any) -> Any:
+        return GatedConnection(model, shared, configured_limit=1)  # type: ignore[arg-type]
+
+    shared = ConnectionGate()
+    env.c.workflows.services.build_connection = build
+    env.c.workflows.services.step_timeout_s = 2.6
+    first, second = await start(env, wf, "one"), await start(env, wf, "two")
+    await pending(env, first)
+    await pending(env, second)
+    assert Counting.most == 1 and len(model.requests) == 2
+    assert Counting.entered[1] - Counting.entered[0] >= 1.9  # the second call really waited for the first
+    assert all(r["status"] == "succeeded" for r in await model_rows(env))

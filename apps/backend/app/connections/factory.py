@@ -12,16 +12,27 @@ from .bridge_client import BridgeClient
 from .browser import BrowserSessionConnection
 from .claude import DEFAULT_MODEL, AnthropicConnection
 from .demo import DemoConnection
+from .gate import ConnectionGate, GatedConnection
+from .limits import DEFAULT_NUM_CTX
 from .ollama import DEFAULT_URL, OllamaConnection
 from .openai_compat import OpenAICompatibleConnection
 
 
 class ConnectionFactory:
-    def __init__(self, bridge: BridgeClient, secrets: SecretBox) -> None:
+    def __init__(self, bridge: BridgeClient, secrets: SecretBox, gate: ConnectionGate | None = None) -> None:
         self.bridge = bridge
         self.secrets = secrets
+        self.gate = gate or ConnectionGate()
 
     async def build(
+        self, session: AsyncSession, row: ProviderConnection, on_state: StateHint | None = None
+    ) -> ModelConnection:
+        """The live connection, behind the gate that keeps simultaneous requests within the connection's limit."""
+        conn = await self._build(session, row, on_state)
+        limit = (row.config or {}).get("max_concurrency")
+        return GatedConnection(conn, self.gate, int(limit) if limit else None)
+
+    async def _build(
         self, session: AsyncSession, row: ProviderConnection, on_state: StateHint | None = None
     ) -> ModelConnection:
         cfg = row.config or {}
@@ -40,6 +51,8 @@ class ConnectionFactory:
                 str(cfg.get("model", "")),
                 str(cfg.get("base_url") or DEFAULT_URL),
                 bool(cfg.get("native_tools")),
+                num_ctx=int(cfg.get("num_ctx") or DEFAULT_NUM_CTX),
+                think=cfg["think"] if isinstance(cfg.get("think"), bool) else None,
             )
         if row.kind == "api":
             org = await session.get(Organization, row.organization_id)

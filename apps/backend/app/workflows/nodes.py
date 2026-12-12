@@ -13,6 +13,7 @@ from langgraph.types import interrupt
 from sqlalchemy import select
 
 from app.connections.base import ChatMessage, ConnectionFailure, GenerationRequest, ModelConnection
+from app.connections.gate import connection_slot
 from app.core.ids import new_id
 from app.core.rbac import AuthContext, Forbidden, require
 from app.db.base import Database
@@ -409,7 +410,9 @@ class NodeContext:
             await ext.finish(self.s.db, organization_id=self.org, key=op_key, status=status, agent_id=agent_id, **kw)
 
         try:
-            async with asyncio.timeout(self.s.step_timeout_s):
+            # Wait for the connection's turn first: the step's time limit starts when the provider is asked, so a
+            # queue behind other requests is never counted as the model being slow.
+            async with connection_slot(conn), asyncio.timeout(self.s.step_timeout_s):
                 result = await conn.generate(request)
         except TimeoutError as exc:
             # Giving up waiting says nothing about whether the provider got the prompt.

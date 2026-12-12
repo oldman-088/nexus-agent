@@ -7,6 +7,7 @@ import asyncio
 from typing import Any
 
 from app.core.redact import REDACTED, adds_secret, fingerprint, hide_secrets
+from app.db.models import Mission
 from app.software_team.gitrepo import Repo
 from app.workforce.verify import CommandResult
 
@@ -71,7 +72,24 @@ async def test_required_checks_are_never_cut_by_the_command_limit(env: Env) -> N
     d = await go(env, Model(answer(GOOD, ["python -c 9"])), chk)
     env.api = real  # type: ignore[method-assign]
     assert d["mission"]["status"] == "completed"
-    assert ran(chk) == [*project, "python -c 4", "python -c 5"]  # all five, and no room left for the worker's own
+    assert ran(chk) == [*project, "python -c 4", "python -c 5", "python -c 9"]  # nothing asked for is left out
+
+
+async def test_too_many_of_the_workers_own_checks_stop_the_change_and_are_not_dropped(env: Env) -> None:
+    await settings(env, required_checks=[UNITTEST])
+    many = [f"python -c {n}" for n in range(5)]
+    d = await go(env, Model(answer(GOOD, many)), Checker())
+    assert d["mission"]["status"] != "completed" and d["pull_requests"] == []
+    assert d["tasks"][0]["error"]["code"] == "CHECK_REFUSED"
+
+
+async def test_the_missions_checks_are_stored_and_survive_a_reload(env: Env) -> None:
+    team = await make_team(env, coders=1)
+    m = await new_mission(env, team["team"]["id"], required_checks=["  python -c 1  "])
+    async with env.c.db.session() as s:
+        row = await s.get(Mission, m["id"])
+        assert row is not None and row.state["required_checks"] == ["python -c 1"]
+    await env.api("POST", f"/missions/{m['id']}/cancel")
 
 
 async def test_a_mission_started_from_the_manager_chat_has_the_project_checks(env: Env) -> None:

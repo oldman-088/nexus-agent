@@ -1042,18 +1042,22 @@ class TaskRunner:
         be left out."""
         required = await self._required_checks()
         if required:
-            asked = [str(c) for c in wanted] if isinstance(wanted, list) else []
-            # the worker's own only fill what room is left; a required one is never cut
-            wanted = list(dict.fromkeys([*required, *asked]))[: max(len(required), verify.MAX_COMMANDS)]
-        report = await self._run_checks(task, worker, verify.workdir_for(task.key, attempt), branch, wanted)
+            asked = [str(c).strip() for c in wanted] if isinstance(wanted, list) else []
+            # Nothing is cut silently: the worker's own come after the required ones, and more of them than may be
+            # asked for is refused like any other command that may not run, which stops the change.
+            wanted = list(dict.fromkeys([*required, *asked]))
+        limit = len(required) + verify.MAX_COMMANDS
+        report = await self._run_checks(task, worker, verify.workdir_for(task.key, attempt), branch, wanted, limit)
         passed = [str(c).strip() for c in wanted] if isinstance(wanted, list) else []
         self.c.checked[await self.c.repo.head(branch)] = passed
         return report
 
-    async def _run_checks(self, task: Task, worker: Member, workdir: str, ref_name: str, wanted: Any) -> str:
+    async def _run_checks(
+        self, task: Task, worker: Member, workdir: str, ref_name: str, wanted: Any, limit: int
+    ) -> str:
         if not wanted:
             return ""
-        commands, refused = verify.parse_commands(wanted, max(len(await self._required_checks()), verify.MAX_COMMANDS))
+        commands, refused = verify.parse_commands(wanted, limit)
         if not commands:
             raise AttemptFailed(
                 "CHECK_REFUSED", "None of the requested checks may run.", feedback=verify.render([], refused)
@@ -1190,7 +1194,7 @@ class TaskRunner:
         if not wanted or ref is None:
             return
         try:
-            await self._run_checks(task, worker, verify.workdir_for(task.key, 0), ref, wanted)
+            await self._run_checks(task, worker, verify.workdir_for(task.key, 0), ref, wanted, len(wanted))
         except AttemptFailed:
             await self._close_pr(pr, "checks_failed")
             raise

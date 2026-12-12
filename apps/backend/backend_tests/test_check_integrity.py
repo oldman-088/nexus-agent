@@ -154,3 +154,24 @@ async def test_other_commands_cannot_push_a_failing_check_out_of_the_final_run(e
     d = await go(env, script, chk, limits={"limits": {"worker_steps": 12, "max_retries": 0}})
     assert chk.calls[2][2][0] == UNITTEST and len(chk.calls[2][2]) == verify.MAX_COMMANDS
     assert d["pull_requests"] == [] and d["mission"]["status"] != "completed"
+
+
+async def test_more_failing_checks_than_may_run_are_all_kept_and_the_change_is_stopped(env: Env) -> None:
+    failing = [f"python3 -c 'raise SystemExit({i})'" for i in range(1, verify.MAX_COMMANDS + 2)]
+
+    class AllFail(Checker):
+        async def run(self, _ref: Any, workdir: str, files: Any, commands: list[Command]) -> list[CommandResult]:
+            self.calls.append((workdir, files, [c.text for c in commands]))
+            return [CommandResult(c.text, True, 1, "out") for c in commands]
+
+    script = Script(
+        [
+            act("write", path="calc.py", content=GOOD),
+            act("run", commands=failing[:3]),
+            act("run", commands=failing[3:]),
+            "FINAL: ok",
+        ]
+    )
+    d = await go(env, script, AllFail(), limits={"limits": {"worker_steps": 12, "max_retries": 0}})
+    assert d["pull_requests"] == [] and d["mission"]["status"] != "completed"
+    assert d["tasks"][0]["error"]["code"] in ("CHECKS_FAILED", "CHECK_REFUSED")

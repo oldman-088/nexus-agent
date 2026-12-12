@@ -222,9 +222,12 @@ class Session:
 
     def _done(self, summary: str, n: int, stop: str = "") -> SessionResult:
         files = [(p, c) for p, c in self.written.items()]
-        # at most MAX_COMMANDS can be run again: what last failed goes first, so other commands cannot push it out
+        # What last failed is never left out: it goes first, and if there is more of it than may be run the gate
+        # refuses the change. What passed only fills the room that is left.
         newest = list(reversed(self.checks))
-        commands = sorted(newest, key=lambda c: not self.checks[c])[: verify.MAX_COMMANDS]
+        failing = [c for c in newest if self.checks[c]]  # True: the last time it ran it failed
+        passing = [c for c in newest if not self.checks[c]]
+        commands = failing + passing[: max(0, verify.MAX_COMMANDS - len(failing))]
         return SessionResult(files, summary, n, bool(stop), stop, deleted=sorted(self.deleted), commands=commands)
 
     async def _prompt(self) -> str:

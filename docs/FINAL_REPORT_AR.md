@@ -88,3 +88,13 @@
 ## Commits
 منذ بدء تكليف الإكمال: `9ca4116` `e5805ef` `fa2ac48` `c4ba8d3` `d83ab6d` `76e0019` `4d5ead8`، ثم commits التوثيق.
 السجل كاملًا: `git log --oneline 980de70..HEAD`.
+
+## Checkpoint
+- `.nexus-recovery/checkpoint-20261213-005727.zip`
+  SHA-256 `d5940d0df6171c409a1f26fa732029cba2b03515a8a268a6f2178af66eb440e2`
+- `.nexus-recovery/autonomy-next-20261213-005727.bundle` (the branch up to `6d275d4`)
+  SHA-256 `99f5128ac178e6e14efb6c710cd69dc93c99b37b3c4782ba88096d99f9cc872b`
+
+Zip integrity and a clone of the bundle verified; no database and nothing matching a credential pattern inside.
+The zip keeps copies of the two untracked files; its older recovery notes are from earlier sessions (HEAD.txt and
+IMPLEMENTATION_STATUS.md in it are current).

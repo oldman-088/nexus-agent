@@ -688,3 +688,13 @@ prints tasks, ledger, events and engine stacks if it recurs.
 Backend 892 passed, 14 skipped, 0 failed; Playwright 47 passed, 2 skipped; web 105, desktop 5, userscript 65,
 bridge 66 passed; ruff, format, mypy, ESLint, tsc and the web build clean. Full report: `FINAL_REPORT_AR.md`.
 **Development complete — operational validation pending.**
+
+## Checkpoint
+- `.nexus-recovery/checkpoint-20261213-005727.zip`
+  SHA-256 `d5940d0df6171c409a1f26fa732029cba2b03515a8a268a6f2178af66eb440e2`
+- `.nexus-recovery/autonomy-next-20261213-005727.bundle` (the branch up to `6d275d4`)
+  SHA-256 `99f5128ac178e6e14efb6c710cd69dc93c99b37b3c4782ba88096d99f9cc872b`
+
+Zip integrity and a clone of the bundle verified; no database and nothing matching a credential pattern inside.
+The zip keeps copies of the two untracked files; its older recovery notes are from earlier sessions (HEAD.txt and
+IMPLEMENTATION_STATUS.md in it are current).

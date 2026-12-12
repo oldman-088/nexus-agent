@@ -34,7 +34,7 @@ from sqlalchemy.sql import Executable
 from app.core.ids import new_id
 from app.core.rbac import AuthContext, require
 from app.db.base import Database
-from app.db.models import ExternalOperation
+from app.db.models import ExternalOperation, Task
 
 from .audit import audit
 from .errors import AppError, NotFound
@@ -236,6 +236,38 @@ async def _cas(s: AsyncSession, stmt: Executable) -> int:
 
 
 @_uninterruptible
+async def of_replaced_tasks(
+    db: Database, *, organization_id: str, run_id: str, task_id: str, target: str, input_value: Any
+) -> list[tuple[str, Any]]:
+    """What the tasks that a replan replaced already did with this very tool and input, oldest first, as
+    (status, output). A replacement task has a new identity, so without this it would do the action a second time."""
+    async with db.session() as s:
+        task = await s.get(Task, task_id)
+        if task is None:
+            return []
+        replaced = (
+            await s.execute(select(Task.id).where(Task.mission_id == task.mission_id, Task.status == "replaced"))
+        ).scalars()
+        prefixes = [f"tool:{run_id}:{t}:" for t in replaced]
+        if not prefixes:
+            return []
+        rows = (
+            await s.execute(
+                select(ExternalOperation)
+                .where(
+                    ExternalOperation.organization_id == organization_id,
+                    ExternalOperation.run_id == run_id,
+                    ExternalOperation.kind == "tool_call",
+                    ExternalOperation.target == target,
+                    ExternalOperation.input_digest == digest(input_value),
+                    ExternalOperation.status.in_(("succeeded", "started", "unknown")),
+                )
+                .order_by(ExternalOperation.created_at)
+            )
+        ).scalars()
+        return [(r.status, r.output) for r in rows if r.op_key.startswith(tuple(prefixes))]
+
+
 async def note_sent(db: Database, *, organization_id: str, key: str, transport_key: str | None) -> None:
     """Write down the key an attempt is REALLY being sent under, before it is sent."""
     if transport_key is None:

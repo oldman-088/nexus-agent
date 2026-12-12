@@ -187,6 +187,43 @@ async def run_tool_call(
     def observed() -> None:  # the result reached the agent: asking for the same thing again is a new action
         done[what] = int(done.get(what, 0)) + 1
 
+    if not prepared.tool.read_only and not ctx.owns_run and ctx.task_id:
+        earlier = await ext.of_replaced_tasks(
+            deps.db,
+            organization_id=ctx.organization_id,
+            run_id=ctx.run_id,
+            task_id=ctx.task_id,
+            target=name,
+            input_value={"tool": name, "input": prepared.input},
+        )
+        if int(done.get(what, 0)) < len(earlier):
+            status, output = earlier[int(done.get(what, 0))]
+            observed()
+            await tx(
+                deps,
+                ctx,
+                events=[
+                    (
+                        "tool.execution.failed",
+                        {
+                            "call_id": call_id,
+                            "tool": name,
+                            "code": "already_done" if status == "succeeded" else "operation_blocked",
+                            "message": "The task this one replaces already did this; it was not run again.",
+                            "duration_ms": 0,
+                        },
+                    )
+                ],
+                extra=lambda s: _audit(s, ctx, "tool.not_repeated", name, {"earlier_status": status}),
+            )
+            if status == "succeeded":
+                return {"ok": True, "output": output}
+            return failed(
+                "operation_blocked",
+                "This action may already have run for the task this one replaces. It was not run again; the owner "
+                "can check whether it took effect.",
+            )
+
     if not prepared.tool.read_only:
         op = await ext.begin(
             deps.db,

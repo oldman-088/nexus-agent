@@ -102,7 +102,7 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 |---|---|
 | المستقلة تعمل معًا، والمعتمدة تنتظر | ✅ `test_m2_mission.py` ⬜ `test_independent_tasks_overlap_and_dependents_wait` |
 | اكتشاف المهمة المحجوبة | ⬜ `test_a_task_behind_a_failed_dependency_is_reported_blocked` |
-| إعادة التخطيط لا تكرر عملية خارجية مكتملة | ⬜ `test_a_replan_does_not_repeat_a_completed_external_operation` |
+| إعادة التخطيط لا تكرر عملية خارجية مكتملة | ✅ `test_a_replan_does_not_repeat_a_completed_external_operation` |
 | الهدف الأصلي محفوظ | ⬜ `test_the_original_objective_survives_every_replan` |
 
 ## P13 — استئناف جلسة العامل

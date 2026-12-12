@@ -1066,6 +1066,8 @@
     "objectiveHint": "كن محددًا. إن كان الهدف غير واضح سيسألك المدير سؤالًا.",
     "autoApprove": "اعتمد الخطة تلقائيًا",
     "autoApproveHelp": "الدمج في الفرع المحمي يحتاج موافقتك دائمًا مع ذلك.",
+    "requiredChecks": "الفحوص الإلزامية",
+    "requiredChecksHint": "اختياري. حتى 3 أوامر Python، أمر في كل سطر، مثل python -m unittest. لا يُدمج أي تغيير قبل أن يجتازها، وتحتاج إلى Docker.",
     "start": "ابدأ المهمة",
     "status": {
       "planning": "قيد التخطيط",
@@ -1147,7 +1149,7 @@
     "retry": "أعد محاولة المهمة",
     "reassign": "إعادة إسناد",
     "reassignTo": "أعد الإسناد إلى",
-    "errors": {
+    "errors": { "invalid_check": "لا يمكن استخدام أحد الفحوص. {{reason}}",
       "not_awaiting_plan": "هذه المهمة لا تنتظر موافقة على خطة.",
       "not_awaiting_clarification": "هذه المهمة لا تسأل سؤالًا.",
       "cannot_pause": "لا يمكن إيقاف إلا مهمة قيد التنفيذ.",

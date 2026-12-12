@@ -657,3 +657,9 @@ Web unit tests 100 passed. The browser end-to-end tests were last run before the
 SHA-256 `2f460639ff06d8e37ddbcfd1a29ca3deb178f93e0092e9c139d05e6354e9b77b`
 
 Next: the owner builds the browser image (`BROWSER_TOOL.md`) at the final validation; web field for `required_checks`.
+
+## Required checks in the web (2026-12-12)
+The new-mission dialog has a "required checks" field (one command per line, ar/en/fa); the server still validates it
+(Python only, at most 3). Test: `newMission.test.tsx`. Web unit tests 102 passed, mission browser tests 6 passed.
+Missions started from the manager chat have no such field.
+

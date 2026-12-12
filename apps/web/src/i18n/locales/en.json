@@ -1050,6 +1050,8 @@
     "objectiveHint": "Be specific. If the goal is unclear the manager will ask you a question.",
     "autoApprove": "Approve the plan automatically",
     "autoApproveHelp": "Merges into the protected branch always still need your approval.",
+    "requiredChecks": "Required checks",
+    "requiredChecksHint": "Optional. Up to 3 Python commands, one per line, for example python -m unittest. Every change must pass them before it can be merged; they need Docker.",
     "start": "Start the mission",
     "status": {
       "planning": "Planning",
@@ -1131,7 +1133,7 @@
     "retry": "Retry the task",
     "reassign": "Reassign",
     "reassignTo": "Reassign to",
-    "errors": {
+    "errors": { "invalid_check": "A check cannot be used. {{reason}}",
       "not_awaiting_plan": "This mission is not waiting for a plan approval.",
       "not_awaiting_clarification": "This mission is not asking a question.",
       "cannot_pause": "Only a running mission can be paused.",

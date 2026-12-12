@@ -234,3 +234,28 @@ async def test_after_a_restart_the_checks_that_had_passed_are_run_again_before_t
     d = await go(env, Model(answer(GOOD, [UNITTEST])), chk)
     assert d["mission"]["status"] == "completed", d["mission"]["error"]
     assert ran(chk) == [UNITTEST, UNITTEST]  # once for the review, and again before merging
+
+
+async def test_waiting_for_the_merge_lock_is_not_taken_for_a_stalled_worker(env: Env, monkeypatch: Any) -> None:
+    """One merge's checks take longer than the stall limit while another task waits for the lock."""
+    await auto_merge(env)
+    await settings(env, required_checks=[UNITTEST], check_merge_result=True)
+
+    async def behind(self: Repo, branch: str, base: str = "main") -> bool:
+        return True
+
+    monkeypatch.setattr(Repo, "behind", behind)
+
+    class Slow(Checker):
+        async def run(self, ref: Any, workdir: str, files: Any, commands: Any) -> Any:
+            if workdir.endswith("0"):  # the check made under the merge lock
+                await asyncio.sleep(9)
+            return await super().run(ref, workdir, files, commands)
+
+    team = await make_team(env, coders=2, delay=5)
+    env.c.workforce.d.verifier = Slow()
+    m = await new_mission(env, team["team"]["id"], auto_approve_plan=True, limits={"stall_s": 3})
+    d = await drive(env, m["id"])
+    assert d["mission"]["status"] == "completed", d["mission"]["error"]
+    # a task taken away as stalled would be given out again and count another attempt
+    assert [t["attempts"] for t in d["tasks"]] == [1, 1, 1], d["tasks"]

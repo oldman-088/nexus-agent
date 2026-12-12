@@ -1575,7 +1575,9 @@ class TaskRunner:
         if decided.status != "approved":
             await self._close_pr(pr, "merge_rejected")
             raise AttemptFailed("MERGE_REJECTED", "The owner did not approve the merge.", retry=False)
-        async with self.c.merge_lock:  # one merge at a time into the protected branch
+        # One merge at a time into the protected branch. The checks run under this lock can take minutes, so a task
+        # waiting for its turn shows signs of life: a queue is not a stalled worker.
+        async with self._alive(task.id), self.c.merge_lock:
             if await self.c.repo.head(pr.branch) != reviewed:
                 await self._close_pr(pr, "changed_after_review")
                 raise AttemptFailed("CHANGED_AFTER_REVIEW", "The branch changed after it was reviewed.")

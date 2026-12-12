@@ -19,6 +19,7 @@ from app.connections import limits
 from app.connections.base import ConnectionFailure
 from app.core import retry_policy
 from app.core.ids import new_id
+from app.core.redact import adds_secret
 from app.db.models import Agent, Approval, Mission, ProviderConnection, PullRequest, Review, Task, TaskDependency
 from app.runtimes.context import RunCtx
 from app.runtimes.tooling import run_tool_call
@@ -68,7 +69,15 @@ PERMANENT_CODES = (
     | frozenset({"EMPTY_MODEL_RESPONSE"})
 )  # the model finished with nothing: asking again is not done on its own
 QUALITY_CODES = frozenset(
-    {"BAD_WORKER_OUTPUT", "EMPTY_CHANGE", "CHANGES_REQUESTED", "CHECK_REFUSED", "SESSION_INCOMPLETE", "LOOP_DETECTED"}
+    {
+        "BAD_WORKER_OUTPUT",
+        "EMPTY_CHANGE",
+        "CHANGES_REQUESTED",
+        "CHECK_REFUSED",
+        "SESSION_INCOMPLETE",
+        "LOOP_DETECTED",
+        "SECRET_IN_CHANGE",
+    }
 )
 
 
@@ -713,6 +722,13 @@ class TaskRunner:
             files, summary, data = self._one_shot(text, task)
 
         deleted = [str(p) for p in data.get("delete") or []] if steps > 0 else []
+        for path, content in files:
+            if adds_secret(await repo.read_text(path, "main") or "", content):
+                raise AttemptFailed(
+                    "SECRET_IN_CHANGE",
+                    f"{path} would add a credential, or overwrite one with its hidden placeholder. Nothing was saved.",
+                    feedback=f"Do not put keys or tokens in {path}; leave a file whose value is hidden unchanged.",
+                )
         await repo.commit_branch(branch, files, f"{task.key}: {task.title}", deleted)
         stat = await repo.stat(branch)
         if not stat.files:

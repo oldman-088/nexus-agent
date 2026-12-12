@@ -144,9 +144,11 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 
 | معيار القبول | الاختبار |
 |---|---|
-| لا توسيع صلاحيات بالنص | ⬜ `test_model_text_cannot_grant_a_permission` |
-| حاوية لكل عامل | ⬜ `test_two_workers_never_share_a_sandbox_container` (بمدير وهمي؛ Docker مؤجل) |
-| لا أسرار في الموجهات والسجلات والمخرجات | ✅ `test_security_review.py` ⬜ `test_a_secret_in_a_file_reaches_no_prompt_log_or_deliverable` |
+| لا توسيع صلاحيات بالنص | ✅ `test_model_text_cannot_grant_a_permission` |
+| حاوية لكل عامل | ✅ `test_two_workers_never_share_a_sandbox_container` (بمدير وهمي؛ Docker مؤجل) |
+| لا أسرار في الموجهات والسجلات والمخرجات | ✅ `test_security_review.py` ✅ `test_a_secret_in_a_file_reaches_no_prompt_log_or_deliverable` |
+
+الحدود: كشف الأسرار بأنماط معروفة (مفاتيح `sk-`/`key-`/`tok-` برقم، GitHub، AWS، Slack، PEM، Bearer). سر بصيغة أخرى لا يُكتشف. تغيير سلوك: لا يُدمج تغيير يضيف ما يطابقها، ولو كان بيانات اختبار وهمية.
 
 ## P17 — أداة المتصفح للعمال
 

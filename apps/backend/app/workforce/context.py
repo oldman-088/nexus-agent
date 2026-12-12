@@ -19,6 +19,7 @@ from app.connections.gate import waiting_hook
 from app.core import agent_permissions, retry_policy
 from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
+from app.core.redact import hide_secrets
 from app.db.base import Database
 from app.db.models import (
     Agent,
@@ -480,6 +481,7 @@ async def _call_role(
     from app.connections.base import ConnectionFailure
     from app.core.ids import new_id as nid
 
+    prompt = hide_secrets(prompt)  # no prompt of a mission carries a credential, wherever it was picked up
     key = f"{ctx.mission_id}:{purpose}" if purpose else None
     op_key = f"model:{key}" if key else None
     pinned = await _pinned(deps, ctx.organization_id, op_key) if op_key else None

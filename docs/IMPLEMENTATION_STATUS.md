@@ -462,6 +462,69 @@ no real team mission was run, the real database was not touched.** Real-provider
 - Not done: review-cycle view beyond the existing PR dialog; no browser/visual verification of the new components (unit
   tests only); `worker_steps` is not offered in quick-team creation.
 
-### Remaining before production
-Real-provider run of M2; start Docker and run the sandbox suite; Phase D tool loop for workers; UI for the new
-settings; end-to-end acceptance with one natural-language goal on a real model; Ollama `think:false` probe.
+The list of what remained after this stage is superseded by the section below.
+
+## Completion pass for D, E, F and G (2026-12-12, commits `db5558d`..`3459b07`)
+
+Everything here was verified with scripted or demo models only. No real provider, no Docker daemon, no real database.
+
+### Checks: PASS only on the whole project
+- The snapshot sent to the sandbox was cut silently above 300 files / 4 MB, and unreadable files were left out. Now
+  nothing runs and the verdict is `INCOMPLETE`. Verdicts: `pass | fail | incomplete | not_run` (`verify.verdict`).
+- In a working session a failing check did **not** stop the change from becoming a pull request (the one-shot gate was
+  skipped). The checks a worker ran are now run again on the committed files. Tests: `test_check_integrity.py`.
+
+### Worker sessions
+- Platform tools (`knowledge_search`, `memory_search`, `memory_save`, `calculator`, `current_time`, `http_get`, MCP) go
+  through `runtimes.tooling.run_tool_call`, the layer chat runs use. `NativeReActRuntime`'s own loop is bound to a chat
+  run and its messages, so it is not used by missions. New file tool: `delete`.
+- A tool that needs a person waits for the owner's decision; rejection is reported to the worker. Medium and high risk
+  tools cannot be `auto` by policy, so every such call asks.
+- Session state is saved after the model answers and after every step (`<state>/sessions/<mission>/<task>.json`, 0600).
+  After a restart, pause or stop the same attempt and worker continue; a platform action cut off midway is not run again
+  (`outcome_unknown`). At most 3 restarts in a row without a finished step. Pause stops a session between steps.
+- `worker_steps` is still **0 by default**. Tests: `test_worker_session_resume.py`.
+
+### Security review (targeted, not a penetration test)
+| Item | Result |
+|---|---|
+| RBAC, tenant isolation | unchanged; `test_isolation_rbac.py`; deciding approvals needs `approvals:decide` |
+| Least privilege, tool authorization | checked at execution (role, permissions, tool list); `test_worker_session_resume.py`, `test_d_worker_session.py` |
+| Sandbox isolation | **fixed**: all workers' checks shared one container; now one at a time in an empty one. Tested with a stand-in manager only |
+| Prompt injection, untrusted boundaries | **fixed**: forged check verdicts and file end markers; reviewer told the material is untrusted. Not measured against a real model |
+| Filesystem | **fixed**: a committed symlink could lead a write or delete outside the worktree |
+| Browser Bridge | **fixed**: a revoked browser was told only after the 25 s long poll (`test_http_transport.py`); workers have no browser tool |
+| External operations | ledger per task and action; a repeat after a crash is refused |
+| Secrets | **fixed**: GitHub, AWS, Slack, PEM shapes and tool failure messages are redacted; a `[redacted]` placeholder cannot be written over the real value |
+| Audit logs, approval policies | unchanged; refused and executed tool calls are audited and recorded as events |
+
+### Reliability
+- Crash recovery, resumption, heartbeats, stale tasks, retries, request preservation, idempotency, uncertain
+  operations, provider concurrency, timeouts, cancellation: existing suites (`test_crash_recovery.py`,
+  `test_mission_recovery.py`, `test_restart.py`, `test_retry_policy.py`, `test_context_budget.py`,
+  `test_connection_limits.py`, `test_cancellation_safety.py`) plus the session tests above.
+- Flaky `test_conflicting_changes...`: a conflict needs both workers to start from the same `main`; the 15 ms model
+  delay did not guarantee it. Raised to 250 ms.
+- **Intermittent hang found and fixed** (`app/db/base.py`, `test_db_close.py`): when a task was cancelled during a
+  query, SQLAlchemy 2.1.9 stopped the aiosqlite 0.22.1 connection twice and the close waited for a thread that had
+  exited, so the event loop never finished. It affected the app, not only tests. Reproduced in 1 of 3 runs of
+  `test_missions.py`; 5 of 5 passed with the fix. The earlier single-process AutoGen stall was not re-tested.
+
+### Web
+- Task drawer: review and correction cycles, `INCOMPLETE` badge, platform tool results; ar/en/fa.
+- Run events were read one page (1000) only; all pages are read now.
+- Browser test `tests/e2e/worker-activity.spec.ts` (real backend, scripted model, ar/en/fa).
+- Older browser tests had gone stale and failed (home is the chat now, the tour is on `/dashboard`, a reloaded page
+  resumes its request) and `mission.spec.ts` raced with approvals; updated. Screenshots can be redirected with
+  `NEXUS_E2E_SHOTS`.
+
+### Final checks on `3459b07`
+Backend (per file) and bridge: 875 passed, 0 failed, 12 skipped (no Docker daemon). Browser (Playwright): 46 passed,
+0 failed, 2 skipped. Web 97, userscript 65, desktop 5. ruff, ruff format, mypy, ESLint, tsc, i18n: clean.
+
+### Open
+- The sandbox suite and the empty-container-per-check behaviour on a real Docker daemon.
+- Any real-model mission; the Ollama `think:false` probe.
+- A browser tool for workers; `worker_steps` in quick team creation.
+- Owner decisions: turn the tool loop on by default? should an `INCOMPLETE` check block the merge (today it is shown to
+  the reviewer and does not block)?

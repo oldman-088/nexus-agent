@@ -37,6 +37,8 @@ test("reloading the provider page mid-request gives UNCERTAIN_SUBMISSION and nev
   await expect(page.locator("[data-role='user']")).toHaveCount(1);
   await expect.poll(async () => (await bridge.api<Sent>(`/v1/requests/${id}`)).data.request.status).toBe("running");
 
+  // A page that kept what it needs carries on reading the answer after a reload. This one lost it.
+  await page.evaluate(() => sessionStorage.removeItem("nexus.resume"));
   await page.reload();
 
   await expect.poll(async () => (await bridge.api<{ request: { status: string; error: { code: string } | null } }>(`/v1/requests/${id}`)).data.request.status, { timeout: 20_000 }).toBe("uncertain");

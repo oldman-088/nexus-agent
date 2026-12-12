@@ -6,7 +6,7 @@ import { ROOT } from "./bridge";
 import { backendOf, expect, openApp, test } from "./fixtures";
 import { finish, seedTeam, startMission } from "./team";
 
-const SHOTS = join(ROOT, "docs", "screenshots");
+const SHOTS = (process.env.NEXUS_E2E_SHOTS ?? join(ROOT, "docs", "screenshots"));
 mkdirSync(SHOTS, { recursive: true });
 const APPURL = "http://127.0.0.1:4173/#";
 

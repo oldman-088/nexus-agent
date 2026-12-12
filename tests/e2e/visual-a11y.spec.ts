@@ -6,7 +6,7 @@ import { chromium } from "@playwright/test";
 import { ROOT, TestBridge, freePort } from "./bridge";
 import { expect, installUserscript, MOCK, openApp, startPair, test, waitForTab } from "./fixtures";
 
-const SHOTS = join(ROOT, "docs", "screenshots");
+const SHOTS = (process.env.NEXUS_E2E_SHOTS ?? join(ROOT, "docs", "screenshots"));
 mkdirSync(SHOTS, { recursive: true });
 
 type Lang = "ar" | "en" | "fa";

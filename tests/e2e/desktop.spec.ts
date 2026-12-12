@@ -52,6 +52,9 @@ test("Electron shell: starts the bridge, serves the UI, hides Node from the page
     await win.getByLabel("البريد الإلكتروني").fill(OWNER.email);
     await win.getByLabel("كلمة المرور", { exact: true }).fill(OWNER.password);
     await win.getByTestId("auth-submit").click();
+    // Home is the chat; the command centre is one click away.
+    await expect(win.getByTestId("setup-form")).toBeHidden({ timeout: 30_000 });
+    await win.goto("app://nexus/index.html#/dashboard");
     await expect(win.getByRole("heading", { name: "مركز القيادة", level: 1 })).toBeVisible({ timeout: 30_000 });
 
     // No token typing needed: the app is connected to the bridge it supervises.
@@ -71,7 +74,7 @@ test("Electron shell: starts the bridge, serves the UI, hides Node from the page
     await win.waitForTimeout(500);
     expect(win.url()).toMatch(/^app:\/\/nexus\//);
 
-    await win.screenshot({ path: join(ROOT, "docs", "screenshots", "desktop-ar.png") });
+    await win.screenshot({ path: join(process.env.NEXUS_E2E_SHOTS ?? join(ROOT, "docs", "screenshots"), "desktop-ar.png") });
   } finally {
     await app.close();
   }

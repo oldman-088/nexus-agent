@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { ROOT } from "./bridge";
 import { backendOf, expect, installUserscript, openApp, openPairedProvider, test } from "./fixtures";
 
-const SHOTS = join(ROOT, "docs", "screenshots");
+const SHOTS = (process.env.NEXUS_E2E_SHOTS ?? join(ROOT, "docs", "screenshots"));
 mkdirSync(SHOTS, { recursive: true });
 
 // Every main Phase 2 page, in Arabic (RTL) and English (LTR): direction, accessibility (axe) and a screenshot.

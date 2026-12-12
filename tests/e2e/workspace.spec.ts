@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
 import { ROOT } from "./bridge";
 import { backendOf, expect, openApp, test } from "./fixtures";
 
-const SHOTS = join(ROOT, "docs", "screenshots");
+const SHOTS = (process.env.NEXUS_E2E_SHOTS ?? join(ROOT, "docs", "screenshots"));
 mkdirSync(SHOTS, { recursive: true });
 const HAS_DOCKER = spawnSync("docker", ["info"]).status === 0;
 

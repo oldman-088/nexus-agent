@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
 from app.core import agent_permissions
 from app.runtimes import policy
+from app.workforce import task_runner
 from app.workforce.context import DEFAULT_LIMITS
 
 from .conftest import Env
-from .team_helpers import events
+from .team_helpers import drive, events, make_team, new_mission
 from .test_d_worker_session import STEPS, Script, act, go
 from .test_m3_verification import GOOD, UNITTEST, Checker
 
@@ -109,3 +111,22 @@ def test_the_narrowest_setting_wins() -> None:
         {"deny": ["pr.open"], "max_tool_risk": "high"}, {"allow": ["task.execute"], "max_tool_risk": "low"}
     )
     assert both == {"deny": ["pr.open"], "allow": ["task.execute"], "max_tool_risk": "low"}
+
+
+async def test_a_slow_permission_check_does_not_give_one_worker_all_the_tasks(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Choosing a worker and counting the task against it must not be separated by a wait."""
+    real = task_runner.require_permission
+
+    async def slow(deps: Any, ctx: Any, member: Any, permission: str, **kw: Any) -> None:
+        if permission == "task.delegate":
+            await asyncio.sleep(0.3)
+        await real(deps, ctx, member, permission, **kw)
+
+    monkeypatch.setattr(task_runner, "require_permission", slow)
+    team = await make_team(env, coders=2)
+    d = await drive(env, (await new_mission(env, team["team"]["id"], auto_approve_plan=True))["id"])
+    assert d["mission"]["status"] == "completed"
+    first = [t for t in d["tasks"] if not t["depends_on"]]
+    assert len(first) >= 2 and len({t["assigned_agent_id"] for t in first}) == 2, first

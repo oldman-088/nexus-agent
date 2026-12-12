@@ -337,6 +337,15 @@ class TaskRunner:
             if task.attempts >= max_attempts:
                 break
             attempt = task.attempts + 1
+            manager = self.c.manager
+            if manager is not None:
+                try:
+                    await self._need(manager, "task.delegate", task)
+                except AttemptFailed as f:
+                    await self._fail(task, f, attempt, final=True)
+                    return
+            # No await may come between choosing a worker and counting the task against it: tasks that start together
+            # would all see the same worker as free.
             try:
                 exhausted = frozenset(
                     a for a, n in used.items() if n >= 1 + retry_policy.effective(self._spec_of(a), limits).max_retries
@@ -345,13 +354,6 @@ class TaskRunner:
             except AttemptFailed as f:
                 await self._fail(task, f, attempt, final=True)
                 return
-            manager = self.c.manager
-            if manager is not None:
-                try:
-                    await self._need(manager, "task.delegate", task)
-                except AttemptFailed as f:
-                    await self._fail(task, f, attempt, final=True)
-                    return
             used[worker.agent_id] = used.get(worker.agent_id, 0) + 1
             load[worker.agent_id] = load.get(worker.agent_id, 0) + 1
             self.c.live[task_id] = (worker.agent_id, asyncio.current_task())  # type: ignore[assignment]

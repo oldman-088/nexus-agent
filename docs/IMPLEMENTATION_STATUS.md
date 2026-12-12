@@ -669,3 +669,17 @@ Missions started from the manager chat have no such field.
 SHA-256 `e425e683fe02196422f9e5e6697f3441f6b9dc9a80942f79740925bc118bdbe6`
 
 Next: the final validation (real Docker, providers, Browser Bridge), run with the owner.
+
+## Owner's round and completion mission (2026-12-12)
+Added: project-wide required checks (`QUALITY_SETTINGS.md`), optional check of the merge result, listed test values for
+the secret gate, paged audit log, the browser tool's two-container design with address pinning, `ACCEPTANCE.md`.
+
+Defects found and fixed in this round: a check could be dropped silently (session and gate); after a restart the
+worker's passed checks were not run again; the browser tool waited out its time limit after a refused form post;
+IPv6 forms carrying a private address were not refused; lint errors in the browser script; `git add docs` had
+committed the owner's file (untracked again in `597ab2e`; it remains in the history of `838d969`).
+
+Open: `test_a_provider_that_cannot_be_asked_is_never_sent_the_request_again` gave up after 30 s in one full run
+(t1 still "running"). Not reproduced in 56 runs under load nor in a later full run. Cause unknown; the wait now
+prints tasks, ledger, events and engine stacks if it recurs.
+

@@ -19,7 +19,7 @@ from app.connections import limits
 from app.connections.base import ConnectionFailure
 from app.core import retry_policy
 from app.core.ids import new_id
-from app.core.redact import adds_secret
+from app.core.redact import adds_secret, new_secrets
 from app.db.models import Agent, Approval, Mission, ProviderConnection, PullRequest, Review, Task, TaskDependency
 from app.runtimes.context import RunCtx
 from app.runtimes.tooling import run_tool_call
@@ -27,6 +27,7 @@ from app.sandbox.manager import RunRef
 from app.services import external_ops as ext
 from app.services import policies
 from app.services.audit import audit
+from app.services.quality import Quality, get_quality
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
 from . import briefing, recall, recovery, session, verify
@@ -736,11 +737,16 @@ class TaskRunner:
             files, summary, data = self._one_shot(text, task)
 
         deleted = [str(p) for p in data.get("delete") or []] if steps > 0 else []
+        fake = (await self._quality()).fake_secrets
         for path, content in files:
-            if adds_secret(await repo.read_text(path, "main") or "", content):
+            before = await repo.read_text(path, "main") or ""
+            if adds_secret(before, content, fake):
+                # the fingerprint names the value without showing it: the owner can list it as test data
+                named = ", ".join(new_secrets(before, content, fake))
                 raise AttemptFailed(
                     "SECRET_IN_CHANGE",
-                    f"{path} would add a credential, or overwrite one with its hidden placeholder. Nothing was saved.",
+                    f"{path} would add a credential, or overwrite one with its hidden placeholder. Nothing was saved."
+                    + (f" SHA-256: {named}" if named else ""),
                     feedback=f"Do not put keys or tokens in {path}; leave a file whose value is hidden unchanged.",
                 )
         await repo.commit_branch(branch, files, f"{task.key}: {task.title}", deleted)
@@ -1032,14 +1038,22 @@ class TaskRunner:
     async def _check(self, task: Task, worker: Member, attempt: int, branch: str, wanted: Any) -> str:
         """The gate: the checks the worker asked for, run in the sandbox on the files of its own branch. Only a pass
         lets the change on to review and merge; failed, refused, incomplete and not run all stop it here, so no reply
-        of a reviewer can wave it through. The mission's own required checks come first and cannot be left out."""
+        of a reviewer can wave it through. The required checks of the project and of the mission come first and cannot
+        be left out."""
         required = await self._required_checks()
         if required:
             asked = [str(c) for c in wanted] if isinstance(wanted, list) else []
-            wanted = list(dict.fromkeys([*required, *asked]))[: verify.MAX_COMMANDS]
+            # the worker's own only fill what room is left; a required one is never cut
+            wanted = list(dict.fromkeys([*required, *asked]))[: max(len(required), verify.MAX_COMMANDS)]
+        report = await self._run_checks(task, worker, verify.workdir_for(task.key, attempt), branch, wanted)
+        passed = [str(c).strip() for c in wanted] if isinstance(wanted, list) else []
+        self.c.checked[await self.c.repo.head(branch)] = passed
+        return report
+
+    async def _run_checks(self, task: Task, worker: Member, workdir: str, ref_name: str, wanted: Any) -> str:
         if not wanted:
             return ""
-        commands, refused = verify.parse_commands(wanted)
+        commands, refused = verify.parse_commands(wanted, max(len(await self._required_checks()), verify.MAX_COMMANDS))
         if not commands:
             raise AttemptFailed(
                 "CHECK_REFUSED", "None of the requested checks may run.", feedback=verify.render([], refused)
@@ -1048,11 +1062,11 @@ class TaskRunner:
         if self.d.verifier is None:
             raise AttemptFailed("CHECKS_NOT_RUN", "The checks did not run: no sandbox is configured.", retry=False)
         repo = self.c.repo
-        files, missing = await verify.snapshot(repo, branch)
+        files, missing = await verify.snapshot(repo, ref_name)
         ref = RunRef(self.c.organization_id, self.c.run_id, worker.agent_id, "workforce")
         async with self._alive(task.id):
             results = verify.not_checked(commands, files, missing) or await self.d.verifier.run(
-                ref, verify.workdir_for(task.key, attempt), files, commands
+                ref, workdir, files, commands
             )
         report = verify.render(results, refused)
         status = verify.verdict(results, refused)
@@ -1149,11 +1163,37 @@ class TaskRunner:
                 ).scalar_one()
             )
 
+    async def _quality(self) -> Quality:
+        async with self.d.db.session() as s:
+            return await get_quality(s, self.c.organization_id)
+
     async def _required_checks(self) -> list[str]:
+        """The project's (as they are now), then the mission's own: a mission adds, it never takes away."""
         async with self.d.db.session() as s:
             m = await s.get(Mission, self.c.mission_id)
             assert m is not None
-            return [str(c) for c in (m.state or {}).get("required_checks") or []]
+            own = [str(c) for c in (m.state or {}).get("required_checks") or []]
+            return list(dict.fromkeys([*(await get_quality(s, self.c.organization_id)).required_checks, *own]))
+
+    async def _check_before_merge(self, pr: PullRequest, task: Task, worker: Member, reviewed: str) -> None:
+        """What the review-time gate could not see: main moved since (when the owner asks for the merge result to be
+        checked), a check became required meanwhile, or NEXUS restarted and no longer knows what had passed."""
+        required = await self._required_checks()
+        done = self.c.checked.get(reviewed, [])
+        ref: str | None = None
+        if (await self._quality()).check_merge_result and await self.c.repo.behind(pr.branch):
+            wanted = list(dict.fromkeys([*required, *done]))
+            ref = await self.c.repo.merged_tree(pr.branch)  # None: it conflicts, and the merge itself will say so
+        else:
+            wanted = required if not set(required) <= set(done) else []
+            ref = pr.branch
+        if not wanted or ref is None:
+            return
+        try:
+            await self._run_checks(task, worker, verify.workdir_for(task.key, 0), ref, wanted)
+        except AttemptFailed:
+            await self._close_pr(pr, "checks_failed")
+            raise
 
     async def _objective(self) -> str:
         async with self.d.db.session() as s:
@@ -1513,6 +1553,7 @@ class TaskRunner:
             if await self.c.repo.head(pr.branch) != reviewed:
                 await self._close_pr(pr, "changed_after_review")
                 raise AttemptFailed("CHANGED_AFTER_REVIEW", "The branch changed after it was reviewed.")
+            await self._check_before_merge(pr, task, worker, reviewed)
             try:
                 commit = await self.c.repo.merge(pr.branch, f"Merge PR #{pr.number}: {pr.title}")
             except MergeConflict as conflict:

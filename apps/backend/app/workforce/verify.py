@@ -62,12 +62,12 @@ class CommandResult:
         return self.ran and self.exit_code == 0 and not self.timed_out
 
 
-def parse_commands(raw: object) -> tuple[list[Command], list[Refused]]:
+def parse_commands(raw: object, limit: int = MAX_COMMANDS) -> tuple[list[Command], list[Refused]]:
     """The worker's list as argument lists. Whatever cannot be run safely is refused with a reason, never guessed."""
     ok: list[Command] = []
     refused: list[Refused] = []
     items = raw if isinstance(raw, list) else []
-    for item in items[:MAX_COMMANDS]:
+    for item in items[:limit]:
         text = str(item).strip()
         if not text or len(text) > MAX_COMMAND_CHARS:
             refused.append(Refused(text[:80], "empty or too long"))
@@ -87,8 +87,8 @@ def parse_commands(raw: object) -> tuple[list[Command], list[Refused]]:
             )
             continue
         ok.append(Command(text, argv))
-    if len(items) > MAX_COMMANDS:
-        refused.append(Refused("(more)", f"at most {MAX_COMMANDS} commands are run"))
+    if len(items) > limit:
+        refused.append(Refused("(more)", f"at most {limit} commands are run"))
     return ok, refused
 
 

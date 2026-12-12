@@ -15,6 +15,7 @@ from app.services import chat as chat_svc
 from app.services import delegation
 from app.services import missions as missions_svc
 from app.services import policies as policies_svc
+from app.services import quality as quality_svc
 from app.services import runs as runs_svc
 from app.services.errors import AppError
 from app.services.missions import engaged as emergency_engaged
@@ -289,6 +290,17 @@ async def get_approval_policies(ctx: Ctx, session: Session) -> dict[str, Any]:
 @router.put("/approval-policies")
 async def put_approval_policies(body: PoliciesBody, ctx: Ctx, session: Session) -> dict[str, Any]:
     return {"policies": await policies_svc.set_policies(session, ctx, body.policies)}
+
+
+@router.get("/quality-settings")
+async def get_quality_settings(ctx: Ctx, session: Session) -> quality_svc.Quality:
+    require(ctx, "runs:read")
+    return await quality_svc.get_quality(session, ctx.organization_id)
+
+
+@router.put("/quality-settings")
+async def put_quality_settings(body: quality_svc.Quality, ctx: Ctx, session: Session) -> quality_svc.Quality:
+    return await quality_svc.set_quality(session, ctx, body)
 
 
 @router.get("/approvals")

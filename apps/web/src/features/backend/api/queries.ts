@@ -178,6 +178,18 @@ export function useSetApprovalPolicy() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["approval-policies"] }),
   });
 }
+export const QualitySettingsSchema = z.object({ required_checks: z.array(z.string()), check_merge_result: z.boolean(), fake_secrets: z.array(z.string()) });
+export type QualitySettings = z.infer<typeof QualitySettingsSchema>;
+export function useQualitySettings() {
+  return useQuery({ queryKey: ["quality-settings"] as const, queryFn: () => api("/quality-settings", QualitySettingsSchema), enabled: useSignedIn() });
+}
+export function useSaveQualitySettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: QualitySettings) => api("/quality-settings", QualitySettingsSchema, { method: "PUT", body }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["quality-settings"] }),
+  });
+}
 export function usePullModel() {
   return useMutation({ mutationFn: (v: { name: string; base_url: string }) => api("/connections/local/pull", z.object({ status: z.string() }), { method: "POST", body: v }) });
 }

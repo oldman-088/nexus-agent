@@ -280,6 +280,15 @@ class Repo:
             names.append(line.strip())
         return names
 
+    async def merged_tree(self, branch: str, base: str = "main") -> str | None:
+        """The tree a merge of ``branch`` into ``base`` would produce now (None: it conflicts). Changes nothing."""
+        lines = (await self.git(["merge-tree", "--write-tree", "--name-only", base, branch], ok=(0, 1))).splitlines()
+        return lines[0] if lines and not await self.conflicts(branch, base) else None
+
+    async def behind(self, branch: str, base: str = "main") -> bool:
+        """True when ``base`` has commits ``branch`` was not made from."""
+        return bool((await self.git(["rev-list", "--max-count=1", f"{branch}..{base}"])).strip())
+
     async def merge_diff(self, sha: str) -> str:
         """The change a merge commit brought into main (used after its branch was deleted)."""
         text = await self.git(["diff", f"{sha}^1", sha])

@@ -502,6 +502,7 @@
     "apiHelp": "Off by default. Prompts sent through an API connection leave this computer.",
     "apiToggle": "Allow OpenAI-compatible API connections",
     "needAdmin": "Only an admin or the owner can change this.",
+    "quality": {"title": "Quality gates", "help": "For every mission of this project, however it was started.", "checks": "Required checks", "checksHint": "Up to 3 Python commands, one per line. Every change must pass them; a mission can add checks but not remove these. They need Docker: without it every code task fails.", "merged": "Check the merge result", "mergedHint": "If main moved since the branch was made, run the checks again on what the merge would produce.", "fakes": "Test values that look like keys", "fakesHint": "SHA-256 of an exact fake value, one per line. Only these are let into the repository and prompts. The refusal message shows the SHA-256."},
     "policies": {
       "title": "Approval policies",
       "help": "Who decides before something sensitive happens. Human approval is the default for everything.",
@@ -1051,7 +1052,7 @@
     "autoApprove": "Approve the plan automatically",
     "autoApproveHelp": "Merges into the protected branch always still need your approval.",
     "requiredChecks": "Required checks",
-    "requiredChecksHint": "Optional. Up to 3 Python commands, one per line, for example python -m unittest. Every change must pass them before it can be merged; they need Docker.",
+    "requiredChecksHint": "Optional. Up to 3 Python commands, one per line, for example python -m unittest. Every change must pass them before it can be merged; they need Docker. The project's required checks (Settings) apply as well.",
     "start": "Start the mission",
     "status": {
       "planning": "Planning",

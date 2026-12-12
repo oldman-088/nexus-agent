@@ -37,6 +37,7 @@ from app.runtimes.context import RuntimeDeps
 from app.services import external_ops as ext
 from app.services.approvals import ApprovalHub
 from app.services.audit import audit
+from app.services.quality import get_quality
 from app.software_team.gitrepo import Repo
 from app.workforce.checkpoints import Checkpoints
 
@@ -153,6 +154,7 @@ class MissionCtx:
     human_waiting: int = 0  # approvals the owner has not answered yet (the watchdog does not blame workers for that)
     merge_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     started: float = field(default_factory=time.monotonic)
+    checked: dict[str, list[str]] = field(default_factory=dict)  # commands that passed, by branch head
 
     @property
     def manager(self) -> Member | None:
@@ -481,7 +483,9 @@ async def _call_role(
     from app.connections.base import ConnectionFailure
     from app.core.ids import new_id as nid
 
-    prompt = hide_secrets(prompt)  # no prompt of a mission carries a credential, wherever it was picked up
+    async with deps.db.session() as s:
+        fake = (await get_quality(s, ctx.organization_id)).fake_secrets
+    prompt = hide_secrets(prompt, fake)  # no prompt of a mission carries a credential, wherever it was picked up
     key = f"{ctx.mission_id}:{purpose}" if purpose else None
     op_key = f"model:{key}" if key else None
     pinned = await _pinned(deps, ctx.organization_id, op_key) if op_key else None

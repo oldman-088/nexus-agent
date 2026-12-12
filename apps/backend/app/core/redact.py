@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
+from collections.abc import Collection
 from typing import Any
 
 _SECRET_KEY = re.compile(r"(pass(word)?|secret|token|api[_-]?key|authorization|cookie|credential)", re.I)
@@ -41,16 +43,30 @@ def _secrets(text: str) -> list[str]:
     return found
 
 
-def hide_secrets(text: str) -> str:
-    for secret in sorted(_secrets(text), key=len, reverse=True):
+def fingerprint(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _real(text: str, fake: Collection[str]) -> list[str]:
+    """The credentials of ``text``, without the exact values the owner listed (by fingerprint) as test data."""
+    return [s for s in _secrets(text) if fingerprint(s) not in fake]
+
+
+def hide_secrets(text: str, fake: Collection[str] = ()) -> str:
+    for secret in sorted(_real(text, fake), key=len, reverse=True):
         text = text.replace(secret, REDACTED)
     return text
 
 
-def adds_secret(before: str, after: str) -> bool:
+def new_secrets(before: str, after: str, fake: Collection[str] = ()) -> list[str]:
+    """Fingerprints of the credentials ``after`` holds and ``before`` did not."""
+    return sorted({fingerprint(s) for s in _real(after, fake) if s not in before})
+
+
+def adds_secret(before: str, after: str, fake: Collection[str] = ()) -> bool:
     """``after`` holds a credential ``before`` did not, or a placeholder where ``before`` had the real value."""
-    return any(s not in before for s in _secrets(after)) or (
-        after.count(REDACTED) > before.count(REDACTED) and bool(_secrets(before))
+    return bool(new_secrets(before, after, fake)) or (
+        after.count(REDACTED) > before.count(REDACTED) and bool(_real(before, fake))
     )
 
 

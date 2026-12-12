@@ -58,6 +58,7 @@ from .task_runner import TaskRunner
 
 log = logging.getLogger("nexus.workforce")
 TICK_S = 0.2
+CANCEL_WAIT_S = 15.0
 
 
 def _same(title: str) -> str:
@@ -104,6 +105,9 @@ class WorkforceEngine:
         engine_task = self._tasks.get(mission_id)
         if engine_task is not None and not engine_task.done():
             engine_task.cancel()
+            if engine_task is not asyncio.current_task():
+                # Answer only once the cancellation is recorded: a process that stops right after must not resume it.
+                await asyncio.wait([engine_task], timeout=CANCEL_WAIT_S)
 
     def stop_agent(self, agent_id: str) -> int:
         """Per-agent stop: cancel what the agent is doing now (the task goes back to the pool for another worker)."""
@@ -1358,12 +1362,25 @@ class WorkforceEngine:
                         select(Task).where(Task.mission_id == m.id, Task.status.in_(("running", "assigned")))
                     )
                 ).scalars():
-                    if not await recovery.resume_in_place(s, m, t, count_attempt=True):
-                        if self.d.checkpoints.take_resume(m.id, t.id, t.attempts):
-                            t.attempts = max(0, t.attempts - 1)  # same attempt, same worker: the session continues
-                        else:
-                            t.assigned_agent_id = None
+                    agent_id = t.assigned_agent_id
+                    if await recovery.resume_in_place(s, m, t, count_attempt=True):
+                        decision = "continue_interrupted_call"
+                    elif self.d.checkpoints.take_resume(m.id, t.id, t.attempts):
+                        t.attempts = max(0, t.attempts - 1)  # same attempt, same worker: the session continues
+                        decision = "continue_session"
+                    else:
+                        t.assigned_agent_id = None
+                        decision = "give_out_again"
                     t.status = "pending"
+                    await audit(
+                        s,
+                        m.organization_id,
+                        "recovery.task",
+                        agent_id=agent_id,
+                        target_type="mission",
+                        target_id=m.id,
+                        details={"task_id": t.id, "decision": decision, "auto_resume": auto_resume},
+                    )
                 if m.run_id:
                     for a in (
                         await s.execute(

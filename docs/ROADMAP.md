@@ -111,10 +111,10 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 
 | معيار القبول | الاختبار |
 |---|---|
-| استعادة الخطوات والنتائج | ✅ `test_worker_session_resume.py` |
-| عملية نصف مكتملة لا تُعاد | ✅ نفسه (تُراجع الأسماء في P13) |
-| قرار الاستعادة في سجل التدقيق | ⬜ `test_a_recovery_decision_is_audited` |
-| احترام الإلغاء وحد المحاولات | ⬜ `test_a_cancelled_mission_is_not_resumed_after_restart` |
+| استعادة الخطوات والنتائج | ✅ `test_after_a_crash_the_session_continues_from_its_last_step` |
+| عملية نصف مكتملة لا تُعاد | ✅ `test_a_platform_action_cut_off_by_a_crash_is_never_run_twice` |
+| قرار الاستعادة في سجل التدقيق | ✅ `test_a_recovery_decision_is_audited` |
+| احترام الإلغاء وحد المحاولات | ✅ `test_a_cancelled_mission_is_not_resumed_after_restart` |
 
 ## P14 — المراجعة والتصحيح المحدود
 

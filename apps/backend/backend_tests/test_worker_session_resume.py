@@ -347,3 +347,41 @@ async def test_checks_waiting_their_turn_are_not_taken_for_a_stalled_worker(env:
     assert d["tasks"][0]["attempts"] == 1
     evs = await events(env, d["mission"]["run_id"])
     assert not [e for e in evs if e["event_type"] == "task.failed"]
+
+
+async def test_a_recovery_decision_is_audited(env: Env) -> None:
+    team = await make_team(env, coders=1, delay=5)
+    script = Hang([act("list"), WRITE])
+    use(env, HangingConnection(script))
+    m = await new_mission(env, team["team"]["id"], objective="Write an add function", **STEPS)
+    running = asyncio.create_task(drive(env, m["id"]))
+    await asyncio.wait_for(script.dead.wait(), 30)
+    running.cancel()
+
+    use(env, FuncConnection(Script(["FINAL: done"]), 5))
+    await crash_and_restart(env)
+    d = await drive(env, m["id"])
+
+    entries = (await env.api("GET", "/audit")).json()["entries"]
+    decided = [e["details"] for e in entries if e["action"] == "recovery.task"]
+    assert [x["decision"] for x in decided] == ["continue_session"], decided
+    assert decided[0]["task_id"] == d["tasks"][0]["id"]
+
+
+async def test_a_cancelled_mission_is_not_resumed_after_restart(env: Env) -> None:
+    team = await make_team(env, coders=1, delay=5)
+    script = Hang([act("list"), WRITE])
+    use(env, HangingConnection(script))
+    m = await new_mission(env, team["team"]["id"], objective="Write an add function", **STEPS)
+    running = asyncio.create_task(drive(env, m["id"]))
+    await asyncio.wait_for(script.dead.wait(), 30)
+    running.cancel()
+    assert (await env.api("POST", f"/missions/{m['id']}/cancel")).status_code == 200
+
+    after = Script([])
+    use(env, FuncConnection(after, 5))
+    await crash_and_restart(env)
+    await asyncio.sleep(1.5)
+    d = (await env.api("GET", f"/missions/{m['id']}")).json()
+    assert d["mission"]["status"] == "cancelled" and after.prompts == []
+    assert [t["status"] for t in d["tasks"]] == ["cancelled"], [t["status"] for t in d["tasks"]]

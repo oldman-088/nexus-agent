@@ -38,27 +38,58 @@ def image_tag() -> str:
     return "nexus-browser:" + hashlib.sha256(DOCKERFILE.read_bytes() + SCRIPT.read_bytes()).hexdigest()[:12]
 
 
-def container_args(name: str) -> list[str]:
+PROXY_ALIAS = "nexus-proxy"
+PROXY_URL = f"http://{PROXY_ALIAS}:3128"
+_HARDENED = [
+    "--pull=never", "--read-only", "--tmpfs", "/tmp:size=256m", "--env", "HOME=/tmp",  # noqa: S108
+    "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user", "pwuser",
+]  # fmt: skip
+
+
+def proxy_args(name: str, allowed: list[str]) -> list[str]:
+    """The only way out: on Docker's ordinary network, and joined to the page's internal one."""
+    config = json.dumps({"allowed": allowed})
     return [
-        "run", "--rm", "-i", "--pull=never", "--name", name,
-        "--read-only", "--tmpfs", "/tmp:size=256m", "--shm-size=256m", "--env", "HOME=/tmp",  # noqa: S108
-        "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user", "pwuser",
+        "run", "-d", "--rm", "--name", name, *_HARDENED, "--env", f"NEXUS_PROXY_CONFIG={config}",
+        "--memory=256m", "--cpus=1", "--pids-limit=64",
+        image_tag(), "node", "/opt/nexus/browse.cjs", "proxy",
+    ]  # fmt: skip
+
+
+def browser_args(name: str, network: str) -> list[str]:
+    """The browser is on the internal network only: there is no route from it to anywhere but the proxy."""
+    return [
+        "run", "--rm", "-i", "--name", name, "--network", network, *_HARDENED, "--shm-size=256m",
         "--memory=1g", "--cpus=1", "--pids-limit=256",
         image_tag(), "node", "/opt/nexus/browse.cjs",
     ]  # fmt: skip
 
 
 async def in_container(payload: bytes, timeout_s: float) -> tuple[int, bytes, bytes]:
-    name = f"nexus-browser-{uuid.uuid4().hex[:12]}"
+    one = uuid.uuid4().hex[:12]
+    network, proxy, page = f"nexus-browser-net-{one}", f"nexus-browser-proxy-{one}", f"nexus-browser-{one}"
+    request = json.loads(payload)
+    steps = (
+        ["network", "create", "--internal", network],
+        proxy_args(proxy, request["allowed"]),
+        ["network", "connect", "--alias", PROXY_ALIAS, network, proxy],
+    )
     try:
-        return await docker.run(container_args(name), stdin=payload, timeout_s=timeout_s)
-    finally:  # also on cancel and timeout: killing the CLI does not stop the container
-        await asyncio.shield(_remove(name))
+        async with asyncio.timeout(timeout_s):
+            for step in steps:
+                code, out, err = await docker.run(step, timeout_s=timeout_s)
+                if code != 0:
+                    return code, out, err
+            asked = json.dumps({**request, "proxy": PROXY_URL}).encode()
+            return await docker.run(browser_args(page, network), stdin=asked, timeout_s=timeout_s)
+    finally:  # also on cancel and timeout: killing the CLI does not stop a container
+        await asyncio.shield(_remove([page, proxy], network))
 
 
-async def _remove(name: str) -> None:
-    with contextlib.suppress(OSError, TimeoutError):
-        await docker.run(["rm", "-f", name], timeout_s=20)
+async def _remove(containers: list[str], network: str) -> None:
+    for command in (["rm", "-f", *containers], ["network", "rm", network]):
+        with contextlib.suppress(OSError, TimeoutError):
+            await docker.run(command, timeout_s=20)
 
 
 run_page: Runner = in_container  # tests put a local browser here; nothing else ever does

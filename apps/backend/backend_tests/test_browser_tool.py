@@ -10,6 +10,7 @@ import json
 import os
 import pwd
 import shutil
+import subprocess
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -32,6 +33,7 @@ from .test_m3_verification import GOOD, Checker
 
 ROOT = Path(__file__).resolve().parents[3]
 CHROMIUM = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".cache" / "ms-playwright"
+with_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 real_browser = pytest.mark.skipif(
     shutil.which("node") is None or not (ROOT / "node_modules" / "playwright-core").is_dir() or not CHROMIUM.is_dir(),
     reason="node, playwright-core or Chromium is not installed",
@@ -100,21 +102,48 @@ def test_the_browser_tool_offers_no_cookie_or_password_operation() -> None:
 
 
 def test_the_browser_runs_in_a_disposable_container_with_nothing_of_the_owner() -> None:
-    args = browser.container_args("n")
-    assert {"--rm", "--read-only", "--pull=never", "--cap-drop=ALL", "--security-opt=no-new-privileges"} <= set(args)
-    assert not any(a.startswith(("-v", "--volume", "--mount", "--privileged", "--network=host")) for a in args)
-    assert args[-3:] == [browser.image_tag(), "node", "/opt/nexus/browse.cjs"]
+    for args in (browser.browser_args("n", "net"), browser.proxy_args("p", ["docs.test"])):
+        assert {"--rm", "--read-only", "--pull=never", "--cap-drop=ALL", "--security-opt=no-new-privileges"} <= set(
+            args
+        )
+        bad = ("-v", "--volume", "--mount", "--privileged", "--network=host", "-p", "--publish")
+        assert not any(a.startswith(bad) for a in args)
+        assert browser.image_tag() in args
+
+
+async def test_the_browser_has_no_way_out_but_the_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    asked: list[dict[str, Any]] = []
+
+    async def fake(args: list[str], stdin: bytes | None = None, **_kw: Any) -> tuple[int, bytes, bytes]:
+        calls.append(args)
+        if stdin:
+            asked.append(json.loads(stdin))
+            return 0, json.dumps({"ok": True, "url": "https://docs.test/", "text": "hi"}).encode(), b""
+        return 0, b"", b""
+
+    monkeypatch.setattr(docker, "run", fake)
+    await read("https://docs.test/", "docs.test")
+    create, start_proxy, connect, page, remove, remove_net = calls
+    network = create[-1]
+    assert create[:3] == ["network", "create", "--internal"]
+    assert "--network" not in start_proxy and start_proxy[-1] == "proxy"  # the proxy alone has the ordinary network
+    assert connect[:2] == ["network", "connect"] and connect[-2] == network
+    assert page[page.index("--network") + 1] == network and page.count("--network") == 1
+    assert asked[0]["proxy"] == browser.PROXY_URL
+    assert remove[:2] == ["rm", "-f"] and len(remove) == 4 and remove_net == ["network", "rm", network]
 
 
 async def test_a_cancelled_or_slow_browser_is_removed(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     started = asyncio.Event()
+    stuck = [True, False]
 
-    async def fake(args: list[str], **_kw: Any) -> tuple[int, bytes, bytes]:
+    async def fake(args: list[str], stdin: bytes | None = None, **_kw: Any) -> tuple[int, bytes, bytes]:
         calls.append(args)
-        if args[0] == "run":
+        if stdin:
             started.set()
-            if len(calls) == 1:
+            if stuck.pop(0):
                 await asyncio.sleep(30)
             raise TimeoutError
         return 0, b"", b""
@@ -127,6 +156,7 @@ async def test_a_cancelled_or_slow_browser_is_removed(monkeypatch: pytest.Monkey
         await task
     assert await refused("https://docs.test/", "docs.test") == "timeout"
     assert [a[:2] for a in calls if a[0] == "rm"] == [["rm", "-f"]] * 2
+    assert len([a for a in calls if a[:2] == ["network", "rm"]]) == 2
 
 
 async def test_a_missing_image_or_docker_is_said_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -221,12 +251,23 @@ def web(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Site, Site]]:
     }
 
     async def local(payload: bytes, timeout_s: float) -> tuple[int, bytes, bytes]:
-        proc = await asyncio.create_subprocess_exec(
-            "node", str(browser.SCRIPT), env=env, stdin=-1, stdout=-1, stderr=-1
+        request = json.loads(payload)
+        config = json.dumps({"allowed": request["allowed"], "port": 0, "host": "127.0.0.1"})
+        proxy = await asyncio.create_subprocess_exec(
+            "node", str(browser.SCRIPT), "proxy", env={**env, "NEXUS_PROXY_CONFIG": config}, stdout=-1
         )
-        async with asyncio.timeout(timeout_s):
-            out, err = await proc.communicate(payload)
-        return proc.returncode or 0, out, err
+        try:
+            assert proxy.stdout is not None
+            port = int((await proxy.stdout.readline()).split()[1])
+            proc = await asyncio.create_subprocess_exec(
+                "node", str(browser.SCRIPT), env=env, stdin=-1, stdout=-1, stderr=-1
+            )
+            async with asyncio.timeout(timeout_s):
+                out, err = await proc.communicate(json.dumps({**request, "proxy": f"http://127.0.0.1:{port}"}).encode())
+            return proc.returncode or 0, out, err
+        finally:
+            proxy.kill()
+            await proxy.wait()
 
     monkeypatch.setattr(browser, "run_page", local)
     yield good, evil
@@ -283,3 +324,90 @@ async def test_a_name_that_points_at_this_machine_is_refused_in_a_real_browser(w
     good, _evil = web
     assert await refused(f"http://localhost:{good.port}/", f"localhost:{good.port}") == "not_allowed"
     assert good.seen == []
+
+
+# ------------------------------------------------------------------------------------------ the proxy on its own
+
+
+def node(program: str) -> Any:
+    """Runs a few lines against the proxy's own functions and returns what they print."""
+    done = subprocess.run(  # noqa: S603
+        ["node", "-e", f"const m = require({json.dumps(str(browser.SCRIPT))});\n{program}"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    return json.loads(done.stdout)
+
+
+@with_node
+def test_a_name_is_looked_up_once_and_the_checked_address_is_the_one_used() -> None:
+    out = node(
+        """
+        const answers = [[{address: "93.184.216.34", family: 4}], [{address: "127.0.0.1", family: 4}]];
+        let lookups = 0;
+        const addressOf = m.resolver(async () => answers[lookups++]);
+        (async () => {
+          const seen = [await addressOf("rebind.test"), await addressOf("rebind.test")];
+          process.stdout.write(JSON.stringify({seen, lookups}));
+        })();
+        """
+    )
+    assert out == {"seen": ["93.184.216.34"] * 2, "lookups": 1}
+
+
+@with_node
+def test_any_private_address_in_the_answer_refuses_the_name() -> None:
+    bad = ["127.0.0.1", "10.1.2.3", "169.254.169.254", "192.168.1.1", "172.17.0.1", "::1", "fe80::1", "fd00::1"]
+    bad.append("::ffff:127.0.0.1")
+    out = node(
+        f"""
+        (async () => {{
+          const refused = [];
+          for (const address of {json.dumps(bad)}) {{
+            const family = address.includes(":") ? 6 : 4;
+            const addressOf = m.resolver(async () => [{{address: "93.184.216.34", family: 4}}, {{address, family}}]);
+            await addressOf("x.test").catch(() => refused.push(address));
+          }}
+          process.stdout.write(JSON.stringify(refused));
+        }})();
+        """
+    )
+    assert out == bad
+
+
+@with_node
+def test_the_proxy_connects_to_the_address_its_check_gave() -> None:
+    """The name exists in no DNS: the request arrives only because the proxy used the checked address itself."""
+    out = node(
+        """
+        const http = require("node:http");
+        const site = http.createServer((req, res) => res.end("reached " + req.headers.host));
+        site.listen(0, "127.0.0.1", () => {
+          const port = site.address().port;
+          const proxy = m.proxy([`no-such-name.invalid:${port}`], async () => "127.0.0.1");
+          proxy.listen(0, "127.0.0.1", () => {
+            const url = `http://no-such-name.invalid:${port}/`;
+            http.get({host: "127.0.0.1", port: proxy.address().port, path: url}, (res) => {
+              let body = "";
+              res.on("data", (c) => (body += c));
+              res.on("end", () => { process.stdout.write(JSON.stringify(body.split(":")[0])); process.exit(0); });
+            });
+          });
+        });
+        """
+    )
+    assert out == "reached no-such-name.invalid"
+
+
+@real_browser
+async def test_without_its_proxy_the_browser_reaches_nothing(web: tuple[Site, Site]) -> None:
+    good, _evil = web
+    payload = {"url": f"http://good.test:{good.port}/", "allowed": [f"good.test:{good.port}"], "maxChars": 100}
+    env = {**os.environ, "NODE_PATH": str(ROOT / "node_modules"), "PLAYWRIGHT_BROWSERS_PATH": str(CHROMIUM)}
+    proc = await asyncio.create_subprocess_exec("node", str(browser.SCRIPT), env=env, stdin=-1, stdout=-1, stderr=-1)
+    out, _err = await asyncio.wait_for(
+        proc.communicate(json.dumps({**payload, "timeoutMs": 5000, "proxy": "http://127.0.0.1:9"}).encode()), 40
+    )
+    assert proc.returncode != 0 and not out and good.seen == []  # no direct connection as a fallback

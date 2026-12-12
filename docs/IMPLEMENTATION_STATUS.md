@@ -580,3 +580,7 @@ SHA-256 `d09ec02d3e7f23a8429d6b0eb1ab4ab9f7009fc78f08a63a0b45e9c07faf5ddc`
   `NEXUS_SHARED_LOOP_POLICY`, off by default; acceptance tests are listed in the document.
 - Run at phase end: the whole backend suite in one process (about 35-40 min).
 
+
+### Latest checkpoint (after the P9 document)
+`.nexus-recovery/checkpoint-20261212-150038.zip`
+SHA-256 `1fe12f5a2d0e5f130ffad99b4fc745f40f8ec04a25ff80e54717ac6b12189d4a`

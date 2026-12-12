@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.connections.base import ChatMessage, GenerationRequest, ModelConnection
 from app.connections.failover import FailoverConnection
+from app.connections.gate import waiting_hook
 from app.core import agent_permissions, retry_policy
 from app.core.capacity import MAX_PARALLEL
 from app.core.ids import new_id
@@ -355,8 +357,38 @@ def _lazy_build(deps: WorkforceDeps, row: ProviderConnection) -> Any:
     return build
 
 
+def _pack(system: str, prompt: str) -> str:
+    """What is stored of a request: everything the provider is sent as content, so a repeat can be the same bytes."""
+    return json.dumps({"v": 1, "system": system, "prompt": prompt}, ensure_ascii=False)
+
+
+def _unpack(stored: str | None) -> tuple[str | None, str | None]:
+    """(system, prompt) of a stored request. A row written before the system message was kept holds the prompt only."""
+    if not stored:
+        return None, None
+    try:
+        data = json.loads(stored)
+    except ValueError:
+        return None, stored
+    if isinstance(data, dict) and data.get("v") == 1 and isinstance(data.get("prompt"), str):
+        return (data["system"] if isinstance(data.get("system"), str) else None), data["prompt"]
+    return None, stored
+
+
+async def _stored_request(deps: WorkforceDeps, organization_id: str, op_key: str) -> str | None:
+    """The request text kept for an operation (whether or not it is being reconciled), or None."""
+    async with deps.db.session() as s:
+        return (
+            await s.execute(
+                select(ExternalOperation.request).where(
+                    ExternalOperation.organization_id == organization_id, ExternalOperation.op_key == op_key
+                )
+            )
+        ).scalar_one_or_none()
+
+
 async def _pinned(deps: WorkforceDeps, organization_id: str, op_key: str) -> tuple[str | None, str | None] | None:
-    """(request text, connection) of an operation that is being reconciled; None for every other call."""
+    """(stored request, connection) of an operation that is being reconciled; None for every other call."""
     async with deps.db.session() as s:
         found = (
             await s.execute(
@@ -369,6 +401,30 @@ async def _pinned(deps: WorkforceDeps, organization_id: str, op_key: str) -> tup
 
 
 async def call_role(
+    deps: WorkforceDeps,
+    ctx: MissionCtx,
+    member: Member,
+    prompt: str,
+    *,
+    task_id: str | None = None,
+    timeout_s: float | None = None,
+    purpose: str | None = None,
+) -> str:
+    """One single-turn call to a member's connection (see ``_call_role``). While the call waits for its turn on a
+    connection that serves only so many requests at once, the task keeps counting as alive: a queue is not a stall."""
+
+    def alive() -> None:
+        if task_id:
+            ctx.activity[task_id] = time.monotonic()
+
+    token = waiting_hook.set(alive)
+    try:
+        return await _call_role(deps, ctx, member, prompt, task_id=task_id, timeout_s=timeout_s, purpose=purpose)
+    finally:
+        waiting_hook.reset(token)
+
+
+async def _call_role(
     deps: WorkforceDeps,
     ctx: MissionCtx,
     member: Member,
@@ -392,7 +448,7 @@ async def call_role(
     pinned = await _pinned(deps, ctx.organization_id, op_key) if op_key else None
     if pinned is not None:
         # This operation was once in doubt. A repeat is the SAME request: the same text, to the same connection.
-        prompt = pinned[0] or prompt
+        prompt = _unpack(pinned[0])[1] or prompt
 
     async with deps.db.session() as s:
         agent = await s.get(Agent, member.agent_id)
@@ -442,6 +498,12 @@ async def call_role(
         )
         if x
     )
+    if op_key:
+        # A request that was sent before is sent again as it was: the system message too is the stored one, not one
+        # rebuilt from the agent as it is now (its instructions may have been edited in between).
+        kept = _unpack(pinned[0] if pinned is not None else await _stored_request(deps, ctx.organization_id, op_key))[0]
+        if kept is not None:
+            system = kept
     message_id = nid("msg")
     offset = 0
     parts: list[str] = []
@@ -464,7 +526,7 @@ async def call_role(
             mission_id=ctx.mission_id,
             task_id=task_id,
             input_value=prompt,
-            request_text=prompt,
+            request_text=_pack(system, prompt),
         )
         if op.action == "replay" and isinstance(op.output, str):
             return op.output  # this very request was already answered and nobody used the answer yet

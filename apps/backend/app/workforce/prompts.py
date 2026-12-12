@@ -153,6 +153,9 @@ def reconsider_prompt(objective: str, unknown: str, waiting: list[tuple[str, str
     return "\n".join(lines)
 
 
+MAX_LISTED_FILES = 200
+
+
 def worker_prompt(
     objective: str,
     key: str,
@@ -171,7 +174,10 @@ def worker_prompt(
         f"Task description: {description}",
         f"Attempt: {attempt}",
     ]
-    lines.append(f"Files already in the repository: {', '.join(files) or '-'}")
+    listed = ", ".join(files[:MAX_LISTED_FILES]) or "-"
+    if len(files) > MAX_LISTED_FILES:
+        listed += f" … and {len(files) - MAX_LISTED_FILES} more"
+    lines.append(f"Files already in the repository: {listed}")
     if context:
         lines.append(context)
         lines.append(

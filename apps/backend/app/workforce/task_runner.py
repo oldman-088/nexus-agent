@@ -12,10 +12,11 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.connections import limits
 from app.connections.base import ConnectionFailure
 from app.core import retry_policy
 from app.core.ids import new_id
-from app.db.models import Agent, Approval, Mission, PullRequest, Review, Task, TaskDependency
+from app.db.models import Agent, Approval, Mission, ProviderConnection, PullRequest, Review, Task, TaskDependency
 from app.services import external_ops as ext
 from app.services import policies
 from app.services.audit import audit
@@ -651,10 +652,18 @@ class TaskRunner:
         lead = self.c.directives.get(task.id)
         if lead:
             feedback = f"{feedback or ''}\nYour team leader's directive: {lead}".strip()
-        context = await briefing.worker_context(repo, await self._dependency_outputs(task))
-        prompt = P.worker_prompt(
-            await self._objective(), task.key, task.title, task.description, attempt, files_now, feedback, context
+        objective = await self._objective()
+        args = (objective, task.key, task.title, task.description, attempt, files_now, feedback)
+        # The prompt must fit the worker's connection: a provider cuts a too-long prompt at its START, where the
+        # instructions are. What is left after the fixed text and the system message is the room for file contents.
+        room = await self._prompt_room(worker, len(P.worker_prompt(*args)))
+        context = await briefing.worker_context(
+            repo,
+            await self._dependency_outputs(task),
+            f"{task.title}\n{task.description}\n{feedback or ''}",
+            total_limit=briefing.TOTAL_CHARS if room is None else min(briefing.TOTAL_CHARS, room),
         )
+        prompt = P.worker_prompt(*args, context)
         text = await call_role(
             self.d, self.c, worker, prompt, task_id=task.id, purpose=f"{task.id}:{self._n(task, attempt)}"
         )
@@ -700,6 +709,19 @@ class TaskRunner:
                 content=f"Please review PR #{pr.number}: {pr.title}",
             )
         return await self._review_and_merge(pr, task, worker, limits)
+
+    async def _prompt_room(self, member: Member, fixed_chars: int) -> int | None:
+        """How many characters of context fit beside ``fixed_chars`` of prompt in the member's connection (None: the
+        connection has no window to respect)."""
+        cid = member.spec.get("connection_id")
+        if not cid:
+            return None
+        async with self.d.db.session() as s:
+            row = await s.get(ProviderConnection, str(cid))
+        allowed = limits.prompt_chars(row.kind, row.config) if row is not None else None
+        if allowed is None:
+            return None
+        return max(0, allowed - fixed_chars - briefing.SYSTEM_RESERVE_CHARS)
 
     async def _dependency_outputs(self, task: Task) -> list[briefing.DependencyOutput]:
         """What the completed tasks this one depends on delivered: their merged change's summary and files, in plan
@@ -849,7 +871,19 @@ class TaskRunner:
             raise AttemptFailed("NO_REVIEWER", "The team has no reviewer.", retry=False)
         await self._need(reviewer, "pr.review", task)
         diff = await self.c.repo.diff(pr.branch)
-        files = await briefing.review_context(self.c.repo, pr.branch, list(pr.files or []))
+        fixed = len(P.reviewer_prompt(pr.number, pr.title, pr.body, "", True, task.description))
+        room = await self._prompt_room(reviewer, fixed)
+        diff_room = briefing.REVIEW_TOTAL_CHARS if room is None else room // 2  # the diff may take half of what is left
+        if len(diff) > diff_room:
+            diff = diff[: max(0, diff_room)] + "\n… (diff shortened)\n"
+        files = await briefing.review_context(
+            self.c.repo,
+            pr.branch,
+            list(pr.files or []),
+            total_limit=briefing.REVIEW_TOTAL_CHARS
+            if room is None
+            else min(briefing.REVIEW_TOTAL_CHARS, room - len(diff)),
+        )
         verdict: Verdict | None = None
         for strict in (False, True):  # a reply that is not valid JSON is retried once with a strict-JSON prompt
             text = await call_role(

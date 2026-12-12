@@ -568,3 +568,7 @@ Bridge tests were not rerun (no bridge code changed in P7/P8).
 
 Next: P9, the execution-architecture document, then the shared interface behind a flag that is off by default.
 
+
+### Checkpoint after P8
+`.nexus-recovery/checkpoint-20261212-145956.zip`
+SHA-256 `d09ec02d3e7f23a8429d6b0eb1ab4ab9f7009fc78f08a63a0b45e9c07faf5ddc`

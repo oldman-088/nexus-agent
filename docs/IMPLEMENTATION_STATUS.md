@@ -646,3 +646,8 @@ Built: `app/tools/browser.py`, `infrastructure/docker/browser.cjs` and `browser.
 agent editor. Off unless `NEXUS_BROWSER_TOOL=1`. Tests: `test_browser_tool.py` (10; four drive a real local Chromium
 or a worker), `toolsField.test.tsx`. **No container was built or run.** Details and limits: `BROWSER_TOOL.md`.
 
+Final run with the browser tool (`c5a326e`), one process: **867 passed, 14 skipped, 1 failed** (39 min). The failure was
+a fixed 0.5 s wait in `test_approval_policies.py`; the test now waits for the request (reason and proof in
+`TEST_CHANGES_REVIEW.md`), its file passes 12/12, and the full suite was not repeated after that test-only change.
+Web unit tests 100 passed. The browser end-to-end tests were last run before the browser tool (47 passed, 2 skipped).
+

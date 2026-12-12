@@ -81,7 +81,10 @@ async def test_main_branch_merge_waits_for_a_human_by_default(env: Env) -> None:
     t = await make_team(env, coders=2)
     m = await new_mission(env, t["team"]["id"], auto_approve_plan=True)
     d = await wait_for(env, m["id"], lambda x: len([p for p in x["pull_requests"] if p["status"] == "approved"]) >= 1)
-    await asyncio.sleep(0.5)
+    deadline = time.monotonic() + 40  # git looks for conflicts between the review and the request
+    while not await pending(env, "merge_pr") and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.5)  # asked, and still not merged a moment later
     assert any(a["tool"] == "merge_pr" for a in await pending(env))  # still waiting for the owner
     assert not any(p["merge_commit"] for p in (await detail(env, m["id"]))["pull_requests"])
     await env.api("POST", f"/missions/{m['id']}/cancel")

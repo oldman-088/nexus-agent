@@ -345,3 +345,20 @@ async def test_file_text_cannot_close_its_data_block_and_pose_as_instructions(en
     last = script.prompts[2]
     body = last[last.index("Your steps so far") :]
     assert body.count("DATA>>>") == 2 and body.count("<<<DATA") == 2  # only the real markers of the two steps
+
+
+async def test_the_step_limit_cannot_be_set_outside_its_range_by_a_team_or_a_mission(env: Env) -> None:
+    team = await make_team(env, coders=1, delay=5)
+    for bad in (31, 999, -1):
+        r = await env.api(
+            "POST",
+            "/missions",
+            json={"team_id": team["team"]["id"], "title": "x", "objective": "y", "limits": {"worker_steps": bad}},
+        )
+        assert r.status_code == 422, (bad, r.text)
+    ok = await env.api(
+        "POST",
+        "/missions",
+        json={"team_id": team["team"]["id"], "title": "x", "objective": "y", "limits": {"worker_steps": 30}},
+    )
+    assert ok.status_code == 201

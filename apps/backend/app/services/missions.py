@@ -28,7 +28,7 @@ from app.db.models import (
 )
 from app.events.store import append_event
 from app.software_team.gitrepo import GitError, Repo, UnsafePath, safe_path
-from app.workforce import recovery
+from app.workforce import recovery, verify
 from app.workforce.context import DEFAULT_LIMITS, TERMINAL
 from app.workforce.engine import WorkforceEngine
 
@@ -60,6 +60,8 @@ class MissionBody(BaseModel):
     # fixed: the whole chosen team works.
     # auto: the manager forms a temporary team of just the workers the mission needs.
     formation: Literal["fixed", "auto"] = "fixed"
+    # Checks every change of this mission must pass, whether or not its worker asks for them.
+    required_checks: list[str] = Field(default_factory=list, max_length=verify.MAX_COMMANDS)
     # Started from the manager chat: the request and the final report are saved in that conversation.
     conversation_id: str | None = None
 
@@ -208,6 +210,9 @@ async def create_mission(
         ).scalar_one()
         if not spec.get("connection_id"):
             raise AppError("member_no_connection", f"{a.name} has no connection assigned.", 422)
+    refused = verify.parse_commands(body.required_checks)[1]
+    if refused:
+        raise AppError("invalid_check", f"A required check may not run: {refused[0].reason}", 422)
     limits = {**DEFAULT_LIMITS, **(team.limits or {}), **clean_limits(body.limits)}
     run = Run(
         id=new_id("run"),
@@ -236,7 +241,10 @@ async def create_mission(
         run_id=run.id,
         conversation_id=body.conversation_id,
         created_by=ctx.user_id,
-        state={"formation": "auto"} if body.formation == "auto" else {},
+        state={
+            **({"formation": "auto"} if body.formation == "auto" else {}),
+            **({"required_checks": [c.strip() for c in body.required_checks]} if body.required_checks else {}),
+        },
     )
     session.add(mission)
     await session.flush()

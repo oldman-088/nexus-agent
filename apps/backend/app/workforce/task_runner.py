@@ -118,6 +118,11 @@ def parse_verdict(text: str) -> Verdict:
     if not isinstance(data, dict) or data.get("verdict") not in ("approve", "request_changes"):
         raise ValueError("verdict must be approve or request_changes")
     comments = data.get("comments") or []
+    named = str(data.get("summary") or "").strip() or (
+        isinstance(comments, list) and any(str(c).strip() for c in comments)
+    )
+    if data["verdict"] == "request_changes" and not named:
+        raise ValueError("a request for changes must say what is wrong")
     return Verdict(
         str(data["verdict"]),
         str(data.get("summary") or "")[:2000],
@@ -997,7 +1002,11 @@ class TaskRunner:
     async def _check(self, task: Task, worker: Member, attempt: int, branch: str, wanted: Any) -> str:
         """The gate: the checks the worker asked for, run in the sandbox on the files of its own branch. Only a pass
         lets the change on to review and merge; failed, refused, incomplete and not run all stop it here, so no reply
-        of a reviewer can wave it through."""
+        of a reviewer can wave it through. The mission's own required checks come first and cannot be left out."""
+        required = await self._required_checks()
+        if required:
+            asked = [str(c) for c in wanted] if isinstance(wanted, list) else []
+            wanted = list(dict.fromkeys([*required, *asked]))[: verify.MAX_COMMANDS]
         if not wanted:
             return ""
         commands, refused = verify.parse_commands(wanted)
@@ -1084,13 +1093,37 @@ class TaskRunner:
         verdict = await self._review(pr, task, limits)
         if verdict.verdict == "request_changes":
             await self._close_pr(pr, "changes_requested")
+            rounds = int(limits.get("max_review_rounds", 2))
+            sent_back = await self._times_sent_back(task.id)
             raise AttemptFailed(
                 "CHANGES_REQUESTED",
-                "The reviewer asked for changes.",
+                "The reviewer asked for changes."
+                if sent_back <= rounds
+                else f"The reviewer asked for changes {sent_back} times; the limit is {rounds} rounds of correction.",
+                retry=sent_back <= rounds,
                 feedback="; ".join(verdict.comments) or verdict.summary or "Please address the review.",
             )
         await self._merge(pr, task, worker, reviewed)
         return pr.number
+
+    async def _times_sent_back(self, task_id: str) -> int:
+        async with self.d.db.session() as s:
+            return int(
+                (
+                    await s.execute(
+                        select(func.count())
+                        .select_from(Review)
+                        .join(PullRequest, PullRequest.id == Review.pr_id)
+                        .where(PullRequest.task_id == task_id, Review.verdict == "request_changes")
+                    )
+                ).scalar_one()
+            )
+
+    async def _required_checks(self) -> list[str]:
+        async with self.d.db.session() as s:
+            m = await s.get(Mission, self.c.mission_id)
+            assert m is not None
+            return [str(c) for c in (m.state or {}).get("required_checks") or []]
 
     async def _objective(self) -> str:
         async with self.d.db.session() as s:

@@ -120,11 +120,11 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 
 | معيار القبول | الاختبار |
 |---|---|
-| فحوص مطلوبة على مستوى المهمة لا يقررها كاتب التغيير | ⬜ `test_a_mission_can_require_a_check_the_worker_did_not_ask_for` |
-| المراجع يستلم الملفات المتغيرة فعلًا | ⬜ `test_the_reviewer_receives_the_changed_files` |
-| طلب التعديل دون عيب محدد لا يُقبل | ⬜ `test_a_change_request_must_name_a_problem` |
-| حد الدورات | ⬜ `test_review_rounds_are_bounded` |
-| المخرج النهائي يطابق النسخة المقبولة | ⬜ `test_the_delivered_files_are_the_accepted_versions` |
+| فحوص مطلوبة على مستوى المهمة لا يقررها كاتب التغيير | ✅ `test_a_mission_can_require_a_check_the_worker_did_not_ask_for` |
+| المراجع يستلم الملفات المتغيرة فعلًا | ✅ `test_the_reviewer_receives_the_changed_files` |
+| طلب التعديل دون عيب محدد لا يُقبل | ✅ `test_a_change_request_must_name_a_problem` |
+| حد الدورات | ✅ `test_review_rounds_are_bounded` |
+| المخرج النهائي يطابق النسخة المقبولة | ✅ `test_the_delivered_files_are_the_accepted_versions` |
 
 ## P15 — المتابعة والتقارير والمخرجات
 

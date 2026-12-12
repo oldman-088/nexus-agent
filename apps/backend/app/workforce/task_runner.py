@@ -1049,8 +1049,28 @@ class TaskRunner:
         limit = len(required) + verify.MAX_COMMANDS
         report = await self._run_checks(task, worker, verify.workdir_for(task.key, attempt), branch, wanted, limit)
         passed = [str(c).strip() for c in wanted] if isinstance(wanted, list) else []
-        self.c.checked[await self.c.repo.head(branch)] = passed
+        await self._remember_checks(await self.c.repo.head(branch), passed)
         return report
+
+    async def _remember_checks(self, head: str, passed: list[str]) -> None:
+        """Kept in memory (what passed in this process) and with the mission (what to run again after a restart)."""
+        self.c.checked[head] = passed
+        if not passed:
+            return
+
+        async def upd(s: AsyncSession) -> None:
+            m = await s.get(Mission, self.c.mission_id)
+            assert m is not None
+            state = dict(m.state or {})
+            m.state = {**state, "checked": {**state.get("checked", {}), head: passed}}
+
+        await mtx(self.d, self.c, extra=upd)
+
+    async def _checks_recorded(self, head: str) -> list[str]:
+        async with self.d.db.session() as s:
+            m = await s.get(Mission, self.c.mission_id)
+            assert m is not None
+            return list(((m.state or {}).get("checked") or {}).get(head, []))
 
     async def _run_checks(
         self, task: Task, worker: Member, workdir: str, ref_name: str, wanted: Any, limit: int
@@ -1183,13 +1203,15 @@ class TaskRunner:
         """What the review-time gate could not see: main moved since (when the owner asks for the merge result to be
         checked), a check became required meanwhile, or NEXUS restarted and no longer knows what had passed."""
         required = await self._required_checks()
-        done = self.c.checked.get(reviewed, [])
+        done = self.c.checked.get(reviewed)  # None: NEXUS restarted since, so what passed then is run again
+        before = done if done is not None else await self._checks_recorded(reviewed)
+        everything = list(dict.fromkeys([*required, *before]))
         ref: str | None = None
         if (await self._quality()).check_merge_result and await self.c.repo.behind(pr.branch):
-            wanted = list(dict.fromkeys([*required, *done]))
+            wanted = everything
             ref = await self.c.repo.merged_tree(pr.branch)  # None: it conflicts, and the merge itself will say so
         else:
-            wanted = required if not set(required) <= set(done) else []
+            wanted = everything if done is None or not set(required) <= set(done) else []
             ref = pr.branch
         if not wanted or ref is None:
             return

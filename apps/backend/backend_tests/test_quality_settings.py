@@ -9,6 +9,7 @@ from typing import Any
 from app.core.redact import REDACTED, adds_secret, fingerprint, hide_secrets
 from app.db.models import Mission
 from app.software_team.gitrepo import Repo
+from app.workforce.task_runner import TaskRunner
 from app.workforce.verify import CommandResult
 
 from .conftest import Env, add_user, owner_org_id
@@ -216,3 +217,20 @@ async def test_a_check_made_required_while_the_merge_waits_is_run_before_merging
             await asyncio.sleep(0.05)
     assert ran(chk)[0] == UNITTEST
     await env.api("POST", f"/missions/{m['id']}/cancel")
+
+
+async def test_after_a_restart_the_checks_that_had_passed_are_run_again_before_the_merge(
+    env: Env, monkeypatch: Any
+) -> None:
+    await auto_merge(env)
+    real = TaskRunner._check_before_merge
+
+    async def restarted(self: TaskRunner, *args: Any) -> None:
+        self.c.checked.clear()  # what a new process would not know
+        await real(self, *args)
+
+    monkeypatch.setattr(TaskRunner, "_check_before_merge", restarted)
+    chk = Checker()
+    d = await go(env, Model(answer(GOOD, [UNITTEST])), chk)
+    assert d["mission"]["status"] == "completed", d["mission"]["error"]
+    assert ran(chk) == [UNITTEST, UNITTEST]  # once for the review, and again before merging

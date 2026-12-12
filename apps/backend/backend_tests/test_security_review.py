@@ -185,3 +185,17 @@ async def test_two_parallel_workers_do_not_see_each_others_unmerged_files(env: E
     # the third prompt of each holds the output of "list": its own file, never the other's
     assert "p1_private.py" in seen["p1"][2] and "p2_private.py" not in seen["p1"][2]
     assert "p2_private.py" in seen["p2"][2] and "p1_private.py" not in seen["p2"][2]
+
+
+async def test_the_placeholder_of_a_hidden_secret_is_never_written_back_over_it(env: Env) -> None:
+    script = Script(
+        [
+            act("write", path="config.py", content="TOKEN = '[redacted]'\n"),
+            act("write", path="calc.py", content=GOOD),
+            "FINAL: ok",
+        ]
+    )
+    d = await go(env, script, Checker())
+    assert d["mission"]["status"] == "completed"
+    assert "stands for a hidden value" in script.prompts[1]
+    assert (await env.api("GET", f"/missions/{d['mission']['id']}/files/config.py")).status_code == 404

@@ -31,7 +31,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from app.core.redact import redact_text
+from app.core.redact import REDACTED, redact_text
 from app.runtimes import textproto
 from app.software_team.gitrepo import MAX_FILE_BYTES, GitError, safe_path
 
@@ -308,6 +308,14 @@ class Session:
             raise ValueError("file too large or not text")
         if path not in self.written and len(self.written) + len(self.deleted) >= MAX_WRITES:
             raise ValueError(f"at most {MAX_WRITES} files per task")
+        if REDACTED in content:
+            before = await self._file(path)
+            if before is None or content.count(REDACTED) > before.count(REDACTED):
+                # secrets are hidden from the worker: writing the placeholder back would destroy the real value
+                raise ValueError(
+                    f"the content holds {REDACTED!r}, which stands for a hidden value. Leave that file unchanged, "
+                    "or write it without the placeholder."
+                )
         self.deleted.discard(path)
         self.written[path] = content
         return f"wrote {path} ({len(content)} characters)"

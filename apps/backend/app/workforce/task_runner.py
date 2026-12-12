@@ -675,7 +675,7 @@ class TaskRunner:
         )
         data: dict[str, Any] = {}
         if steps > 0:
-            files, summary = await self._session(task, worker, attempt, args, context, steps)
+            files, summary, data = await self._session(task, worker, attempt, args, context, steps)
         else:
             prompt = P.worker_prompt(*args, context, can_run=self.d.verifier is not None)
             text = await call_role(
@@ -739,7 +739,7 @@ class TaskRunner:
         args: tuple[str, str, str, str, int, list[str], str | None],
         context: str,
         steps: int,
-    ) -> tuple[list[tuple[str, str]], str]:
+    ) -> tuple[list[tuple[str, str]], str, dict[str, Any]]:
         """The worker works in several steps (see ``session``). Each tool call is authorized now and recorded."""
         repo = self.c.repo
         base = P.worker_prompt(*args, context, session=True)
@@ -809,11 +809,12 @@ class TaskRunner:
 
         ref = RunRef(self.c.organization_id, self.c.run_id, worker.agent_id, "workforce")
 
-        async def run_checks(
-            files: list[tuple[str, str]], commands: list[verify.Command]
-        ) -> list[verify.CommandResult]:
+        async def run_checks(written: dict[str, str], commands: list[verify.Command]) -> list[verify.CommandResult]:
             assert self.d.verifier is not None
-            return await self.d.verifier.run(ref, verify.workdir_for(task.key, attempt), files, commands)
+            files, missing = await verify.snapshot(repo, "main", written)
+            return verify.not_checked(commands, files, missing) or await self.d.verifier.run(
+                ref, verify.workdir_for(task.key, attempt), files, commands
+            )
 
         def alive() -> None:
             self.c.activity[task.id] = time.monotonic()
@@ -849,8 +850,7 @@ class TaskRunner:
         except session.SessionFailed as exc:
             raise AttemptFailed(exc.code, exc.message, feedback=exc.feedback) from exc
         if result.legacy is not None:  # the worker answered in the one-shot shape: honour it
-            files, summary, _data = self._one_shot(json.dumps(result.legacy), task)
-            return files, summary
+            return self._one_shot(json.dumps(result.legacy), task)
         if not result.files:
             raise AttemptFailed(
                 "EMPTY_CHANGE",
@@ -858,8 +858,10 @@ class TaskRunner:
                 feedback="You wrote no file. Use the write tool for every file of your change, then FINAL.",
             )
         note = " (the step limit was reached)" if result.stopped_by_limit else ""
-        return validate_files([{"path": p, "content": c} for p, c in result.files]), (
-            f"{result.summary or task.title}{note} [{result.steps} steps]"[:500]
+        return (
+            validate_files([{"path": p, "content": c} for p, c in result.files]),
+            f"{result.summary or task.title}{note} [{result.steps} steps]"[:500],
+            {"run": result.commands},  # what it checked while working decides again, on what it ships
         )
 
     async def _check(self, task: Task, worker: Member, attempt: int, branch: str, wanted: Any) -> str:
@@ -876,13 +878,11 @@ class TaskRunner:
                 "CHECK_REFUSED", "None of the requested checks may run.", feedback=verify.render([], refused)
             )
         repo = self.c.repo
-        files = [
-            (path, text)
-            for path, _size in await repo.tree(branch)
-            if (text := await repo.read_text(path, branch)) is not None
-        ]
+        files, missing = await verify.snapshot(repo, branch)
         ref = RunRef(self.c.organization_id, self.c.run_id, worker.agent_id, "workforce")
-        results = await self.d.verifier.run(ref, verify.workdir_for(task.key, attempt), files, commands)
+        results = verify.not_checked(commands, files, missing) or await self.d.verifier.run(
+            ref, verify.workdir_for(task.key, attempt), files, commands
+        )
         report = verify.render(results, refused)
         if any(r.ran and not r.passed for r in results):
             raise AttemptFailed("CHECKS_FAILED", "A check the worker ran in the sandbox failed.", feedback=report)

@@ -168,7 +168,7 @@ class Checker:
         self.calls.append((workdir, files, [c.text for c in commands]))
         if not self.ran:
             return [CommandResult(c.text, False, reason="Docker is not installed.") for c in commands]
-        bad = any("BUG" in text for _p, text in files)
+        bad = any(b"BUG" in (text if isinstance(text, bytes) else text.encode()) for _p, text in files)
         out = "FAIL: test_add (AssertionError: -1 != 5)\n" if bad else "Ran 1 test in 0.001s\n\nOK\n"
         return [CommandResult(c.text, True, 1 if bad else 0, out) for c in commands]
 
@@ -244,7 +244,7 @@ async def test_the_checks_run_on_the_files_of_the_workers_own_change(env: Env) -
     chk = Checker()
     await go(env, Model(answer(GOOD, [UNITTEST])), chk)
     files = dict(chk.calls[0][1])
-    assert files["calc.py"] == GOOD and "README.md" in files  # its change on top of the repository
+    assert files["calc.py"] == GOOD.encode() and "README.md" in files  # its change on top of the repository
 
 
 async def test_a_command_that_may_not_run_is_never_run_and_the_worker_is_told(env: Env) -> None:

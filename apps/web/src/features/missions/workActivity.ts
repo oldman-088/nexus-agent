@@ -1,7 +1,8 @@
 import type { EventWire } from "../backend/api/schemas";
 
-/** What a worker's last check reported. "not_run" is its own outcome: it is neither a pass nor a failure. */
-export type Outcome = "pass" | "fail" | "not_run";
+/** What a check reported. "incomplete" (not everything was checked) and "not_run" are their own outcomes: neither is
+ * a pass nor a failure. */
+export type Outcome = "pass" | "fail" | "incomplete" | "not_run";
 
 export interface WorkStep {
   callId: string;
@@ -14,7 +15,7 @@ export interface WorkStep {
 }
 
 const PREFIX = "workforce.";
-const OUTCOMES = new Set(["pass", "fail", "not_run"]);
+const OUTCOMES = new Set(["pass", "fail", "incomplete", "not_run"]);
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 
 /** The tool calls one task's worker made, in order, built only from the mission's recorded events. */

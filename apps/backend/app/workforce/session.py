@@ -84,6 +84,7 @@ class SessionResult:
     summary: str
     steps: int
     stopped_by_limit: bool = False
+    commands: list[str] = field(default_factory=list)  # the checks it asked for: run again on the final files
     legacy: dict[str, Any] | None = None  # the worker answered with the one-shot JSON instead (still honoured)
 
 
@@ -99,9 +100,8 @@ class Hooks:
     alive: Callable[[], None]
     list_main: Callable[[], Awaitable[list[tuple[str, int]]]]
     read_main: Callable[[str], Awaitable[str | None]]
-    run_checks: (
-        Callable[[list[tuple[str, str]], list[verify.Command]], Awaitable[list[verify.CommandResult]]] | None
-    ) = None
+    # (files written so far, commands) -> results, on the whole project with those files on top
+    run_checks: Callable[[dict[str, str], list[verify.Command]], Awaitable[list[verify.CommandResult]]] | None = None
     search_knowledge: Callable[[str], Awaitable[str]] | None = None  # only for an agent the owner granted knowledge
 
 
@@ -112,7 +112,8 @@ class Session:
     max_steps: int
     written: dict[str, str] = field(default_factory=dict)
     steps: list[Step] = field(default_factory=list)
-    status: str | None = None  # of the last run call: "pass" | "fail" | "not_run" (shown apart, never merged)
+    status: str | None = None  # of the last run call: see verify.verdict
+    checks: dict[str, bool] = field(default_factory=dict)  # command -> did it fail last time; oldest first
 
     async def run(self) -> SessionResult:
         invalid = 0
@@ -140,7 +141,10 @@ class Session:
 
     def _done(self, summary: str, n: int, limit: bool = False) -> SessionResult:
         files = [(p, c) for p, c in self.written.items()]
-        return SessionResult(files, summary, n, stopped_by_limit=limit)
+        # at most MAX_COMMANDS can be run again: what last failed goes first, so other commands cannot push it out
+        newest = list(reversed(self.checks))
+        commands = sorted(newest, key=lambda c: not self.checks[c])[: verify.MAX_COMMANDS]
+        return SessionResult(files, summary, n, stopped_by_limit=limit, commands=commands)
 
     async def _prompt(self) -> str:
         extra = (
@@ -261,17 +265,9 @@ class Session:
         if not commands:
             self.status = "not_run"
             return verify.render([], refused)
-        files: dict[str, str] = {}
-        for path, _size in await self.hooks.list_main():
-            if (text := await self.hooks.read_main(path)) is not None:
-                files[path] = text
-        files.update(self.written)
-        results = await self.hooks.run_checks(list(files.items()), commands)
-        self.status = (
-            "fail"
-            if any(r.ran and not r.passed for r in results)
-            else "not_run"
-            if refused or any(not r.ran for r in results)
-            else "pass"
-        )
+        results = await self.hooks.run_checks(dict(self.written), commands)
+        for r in results:
+            failed = self.checks.pop(r.command, False)  # asked for again: it moves to the end
+            self.checks[r.command] = (r.ran and not r.passed) or (failed and not r.ran)
+        self.status = verify.verdict(results, refused)
         return verify.render(results, refused)

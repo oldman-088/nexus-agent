@@ -80,7 +80,9 @@ async def test_a_worker_inspects_writes_runs_sees_the_failure_fixes_and_finishes
     d = await go(env, script, chk)
     assert d["mission"]["status"] == "completed" and d["tasks"][0]["attempts"] == 1
     assert await shipped(env, d, "calc.py") == GOOD  # the fixed version, not the first draft
-    assert len(chk.calls) == 2 and dict(chk.calls[0][1])["calc.py"] == BAD and dict(chk.calls[1][1])["calc.py"] == GOOD
+    # two runs asked for by the worker, then the gate runs the same check again on what was committed
+    seen = [dict(files)["calc.py"] for _dir, files, _cmds in chk.calls]
+    assert seen == [BAD, GOOD, GOOD.encode()]
     assert "README.md" in dict(chk.calls[0][1])  # the sandbox sees the repository plus the working changes
     # the observation of step 4 (the failing run) is in the prompt of step 5, as data
     assert "AssertionError: -1 != 5" in script.prompts[4]

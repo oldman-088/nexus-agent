@@ -4,6 +4,10 @@ A model never gets a host shell. A worker may list commands (``"run": ["python3 
 into an argument list here, only a few programs are allowed, and the command runs in the isolated container (no
 network, read-only root, limited memory/CPU/processes/time) on a copy of the files of the worker's own branch.
 What comes back is the real exit code and output. Nothing here ever reaches a host process.
+
+A check is only a PASS when every requested command ran, succeeded, and ran on the WHOLE snapshot. A snapshot that
+does not fit the limits, or holds a file that cannot be read, is never cut down quietly: nothing is run and the
+result is INCOMPLETE.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from typing import Protocol
 from app.core.redact import redact_text
 from app.sandbox.docker import SandboxError
 from app.sandbox.manager import RunRef, SandboxManager
+from app.software_team.gitrepo import GitError, Repo
 
 ALLOWED_PROGRAMS = frozenset({"python", "python3"})  # the sandbox image holds Python (no pytest, no network to add it)
 MAX_COMMANDS = 3
@@ -49,6 +54,7 @@ class CommandResult:
     timed_out: bool = False
     truncated: bool = False
     reason: str = ""  # why it did not run
+    incomplete: bool = False  # not run because the files to check were not all there
 
     @property
     def passed(self) -> bool:
@@ -90,21 +96,80 @@ def workdir_for(task_key: str, attempt: int) -> str:
 
 
 class Verifier(Protocol):
-    async def run(
-        self, ref: RunRef, workdir: str, files: list[tuple[str, str]], commands: list[Command]
-    ) -> list[CommandResult]: ...
+    async def run(self, ref: RunRef, workdir: str, files: Files, commands: list[Command]) -> list[CommandResult]: ...
 
 
-def pack_files(files: list[tuple[str, str]]) -> bytes:
-    """A tar of the files (relative names only). Built on the host, unpacked inside the container."""
+Files = list[tuple[str, str | bytes]]
+
+
+class IncompleteSnapshot(Exception):
+    """The files to check cannot all be placed in the sandbox."""
+
+
+def _bytes(content: str | bytes) -> bytes:
+    return content.encode() if isinstance(content, str) else content
+
+
+def overflow(files: Files) -> str | None:
+    """Why this snapshot is too big to be checked as a whole, or None."""
+    if len(files) > MAX_FILES:
+        return f"the project has {len(files)} files and at most {MAX_FILES} can be checked"
+    total = sum(len(_bytes(content)) for _path, content in files)
+    if total > MAX_BYTES:
+        return f"the project is {total} bytes and at most {MAX_BYTES} can be checked"
+    return None
+
+
+async def snapshot(repo: Repo, ref: str, written: dict[str, str] | None = None) -> tuple[Files, list[str]]:
+    """Every file of ``ref`` (as bytes) with ``written`` on top, and the paths that could not be read."""
+    over = written or {}
+    files: dict[str, str | bytes] = {}
+    missing: list[str] = []
+    for path, _size in await repo.tree(ref):
+        if path in over:
+            continue
+        if len(files) > MAX_FILES:  # already too many: the count is enough to refuse, no need to read the rest
+            files[path] = b""
+            continue
+        try:
+            files[path] = await repo.read_bytes(path, ref)
+        except GitError:
+            missing.append(path)
+    files.update(over)
+    return sorted(files.items()), missing
+
+
+def not_checked(commands: list[Command], files: Files, missing: list[str]) -> list[CommandResult]:
+    """The result of every command when the snapshot is not whole; empty when it is."""
+    if missing:
+        shown = ", ".join(repr(p) for p in missing[:5])
+        why = f"{len(missing)} file(s) of the project could not be read: {shown}"
+    else:
+        why = overflow(files) or ""
+    return [CommandResult(c.text, False, reason=why, incomplete=True) for c in commands] if why else []
+
+
+def verdict(results: list[CommandResult], refused: list[Refused] | None = None) -> str:
+    """One of pass | fail | incomplete | not_run. Only "pass" means the change was checked and is fine."""
+    if any(r.ran and not r.passed for r in results):
+        return "fail"
+    if any(r.incomplete for r in results):
+        return "incomplete"
+    ran = sum(r.ran for r in results)
+    if not ran:
+        return "not_run"
+    return "pass" if ran == len(results) and not refused else "incomplete"
+
+
+def pack_files(files: Files) -> bytes:
+    """A tar of the files (relative names only). Built on the host, unpacked inside the container. All of them or
+    none: a snapshot over the limits raises instead of being cut."""
+    if why := overflow(files):
+        raise IncompleteSnapshot(why)
     out = io.BytesIO()
-    total = 0
     with tarfile.open(fileobj=out, mode="w") as tar:
-        for path, content in files[:MAX_FILES]:
-            data = content.encode()
-            total += len(data)
-            if total > MAX_BYTES:
-                break
+        for path, content in files:
+            data = _bytes(content)
             info = tarfile.TarInfo(path)
             info.size, info.mode, info.uid, info.gid = len(data), 0o644, 10001, 10001
             tar.addfile(info, io.BytesIO(data))
@@ -115,9 +180,9 @@ class SandboxVerifier:
     def __init__(self, manager: SandboxManager) -> None:
         self.manager = manager
 
-    async def run(
-        self, ref: RunRef, workdir: str, files: list[tuple[str, str]], commands: list[Command]
-    ) -> list[CommandResult]:
+    async def run(self, ref: RunRef, workdir: str, files: Files, commands: list[Command]) -> list[CommandResult]:
+        if stopped := not_checked(commands, files, []):
+            return stopped
         results: list[CommandResult] = []
         try:
             await self.manager.put_files(ref, workdir, pack_files(files))
@@ -136,10 +201,15 @@ class SandboxVerifier:
 
 def render(results: list[CommandResult], refused: list[Refused] | None = None) -> str:
     """The same text goes to the worker (when it must fix something) and to the reviewer."""
-    lines = ["Checks run in the isolated sandbox (no network); this is what they actually printed:"]
+    overall = verdict(results, refused)
+    note = "" if overall == "pass" else " - this is NOT a pass"
+    lines = [
+        f"Overall check result: {overall.upper().replace('_', ' ')}{note}.",
+        "Checks run in the isolated sandbox (no network); this is what they actually printed:",
+    ]
     for r in results:
         if not r.ran:
-            lines.append(f"- `{r.command}`: NOT RUN ({r.reason})")
+            lines.append(f"- `{r.command}`: {'INCOMPLETE' if r.incomplete else 'NOT RUN'} ({r.reason})")
             continue
         status = "timed out" if r.timed_out else f"exit {r.exit_code}"
         tail = r.output[-OUTPUT_CHARS:]

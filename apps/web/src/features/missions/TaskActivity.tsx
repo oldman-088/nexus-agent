@@ -4,7 +4,7 @@ import { Ltr } from "@/components/ui/Ltr";
 import { useRunEvents } from "../backend/api/queries";
 import { type Outcome, stepsOf } from "./workActivity";
 
-const TONE: Record<Outcome, Tone> = { pass: "success", fail: "danger", not_run: "warning" };
+const TONE: Record<Outcome, Tone> = { pass: "success", fail: "danger", incomplete: "warning", not_run: "warning" };
 
 /** Every tool call a worker made on this task: what it asked for, whether it was allowed, and what came back. */
 export function TaskActivity({ runId, taskId }: { runId: string | null; taskId: string }) {

@@ -25,10 +25,17 @@ class PreparedCall:
     requires_approval: bool
 
 
+TOOLS = BUILTIN_TOOLS + SANDBOX_TOOLS
+
+
 class ToolGateway:
-    def __init__(self, tools: tuple[ToolDef, ...] = BUILTIN_TOOLS + SANDBOX_TOOLS) -> None:
+    def __init__(self, tools: tuple[ToolDef, ...] = TOOLS) -> None:
         self._tools = {t.name: t for t in tools}
         self._validators = {t.name: Draft7Validator(t.input_schema) for t in tools}
+
+    def add(self, tool: ToolDef) -> None:
+        self._tools[tool.name] = tool
+        self._validators[tool.name] = Draft7Validator(tool.input_schema)
 
     def all(self, extra: Extra | None = None) -> list[ToolDef]:
         return [*self._tools.values(), *(extra or {}).values()]

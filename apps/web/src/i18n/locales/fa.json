@@ -638,6 +638,8 @@
     },
     "allowedHosts": "میزبان‌های مجاز",
     "allowedHostsHint": "هر مورد در یک خط، مثلاً example.com یا 127.0.0.1:4500. به چیز دیگری دسترسی نیست.",
+    "allowedDomains": "دامنه‌های مجاز",
+    "allowedDomainsHint": "هر دامنه در یک خط، مانند docs.example.com یا host:8443. مرورگر فقط این‌ها را می‌خواند و نه کلیک می‌کند، نه می‌نویسد و نه وارد می‌شود.",
     "limitsTitle": "محدودیت‌ها",
     "limitsHelp": "اجرا با رسیدن به هر محدودیت متوقف می‌شود.",
     "maxSteps": "بیشینه گام‌ها",
@@ -2096,7 +2098,7 @@
     "denied": "مجاز نیست",
     "failed": "ناموفق",
     "tool": {
-      "delete": "حذف", "knowledge_search": "جست‌وجو در دانش", "memory_search": "جست‌وجو در حافظه", "memory_save": "ذخیره در حافظه", "calculator": "ماشین حساب", "current_time": "زمان کنونی", "http_get": "دریافت صفحهٔ وب",
+      "delete": "حذف", "knowledge_search": "جست‌وجو در دانش", "memory_search": "جست‌وجو در حافظه", "memory_save": "ذخیره در حافظه", "calculator": "ماشین حساب", "current_time": "زمان کنونی", "http_get": "دریافت صفحهٔ وب", "browser_read": "خواندن صفحه با مرورگر",
       "list": "فهرست فایل‌ها",
       "read": "خواندن",
       "write": "نوشتن",

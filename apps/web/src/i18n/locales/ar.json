@@ -654,6 +654,8 @@
     },
     "allowedHosts": "المضيفون المسموحون",
     "allowedHostsHint": "واحد في كل سطر، مثل example.com أو 127.0.0.1:4500. لا يمكن الوصول إلى غيرها.",
+    "allowedDomains": "النطاقات المسموحة",
+    "allowedDomainsHint": "نطاق في كل سطر، مثل docs.example.com أو host:8443. لا يقرأ المتصفح غيرها، ولا ينقر ولا يكتب ولا يسجّل الدخول.",
     "limitsTitle": "الحدود",
     "limitsHelp": "يتوقف التشغيل عند بلوغ أي حد.",
     "maxSteps": "أقصى عدد للخطوات",
@@ -2140,7 +2142,7 @@
     "denied": "غير مسموح",
     "failed": "فشل",
     "tool": {
-      "delete": "حذف", "knowledge_search": "البحث في المعرفة", "memory_search": "البحث في الذاكرة", "memory_save": "الحفظ في الذاكرة", "calculator": "الحاسبة", "current_time": "الوقت الحالي", "http_get": "جلب صفحة ويب",
+      "delete": "حذف", "knowledge_search": "البحث في المعرفة", "memory_search": "البحث في الذاكرة", "memory_save": "الحفظ في الذاكرة", "calculator": "الحاسبة", "current_time": "الوقت الحالي", "http_get": "جلب صفحة ويب", "browser_read": "قراءة صفحة بالمتصفح",
       "list": "عرض الملفات",
       "read": "قراءة",
       "write": "كتابة",

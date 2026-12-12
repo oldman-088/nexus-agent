@@ -640,3 +640,9 @@ mandate defers to the final validation. So "Development complete" is **not** dec
 SHA-256 `47a0d7f5db83e5898059e9f0807baed8438e4d0753ae552b4026936134cecca9`
 
 Next: wait for the decision on the browser tool; then the web field for `required_checks`.
+
+## P17 browser tool (2026-12-12, owner chose a separate empty browser in a container)
+Built: `app/tools/browser.py`, `infrastructure/docker/browser.cjs` and `browser.Dockerfile`, the domain list in the
+agent editor. Off unless `NEXUS_BROWSER_TOOL=1`. Tests: `test_browser_tool.py` (10; four drive a real local Chromium
+or a worker), `toolsField.test.tsx`. **No container was built or run.** Details and limits: `BROWSER_TOOL.md`.
+

@@ -36,6 +36,7 @@ class Settings:
     api_connections_enabled: bool = False  # the OpenAI-compatible connection stays off until the owner enables it
     rate_limit_per_minute: int = 3000  # per signed-in session (or address); 0 turns it off
     otlp_endpoint: str = ""  # OpenTelemetry traces are exported only when set
+    browser_tool: bool = False  # browser_read exists only when the owner turns it on; see docs/BROWSER_TOOL.md
     shared_loop_policy: bool = False  # chat runs ask runtimes/policy when to stop; see docs/ARCHITECTURE_EXECUTION.md
 
     @property
@@ -61,5 +62,6 @@ class Settings:
             auto_resume=_env("NEXUS_AUTO_RESUME", "1") not in ("0", "false", "no"),
             rate_limit_per_minute=int(_env("NEXUS_RATE_LIMIT", str(d.rate_limit_per_minute))),
             otlp_endpoint=_env("NEXUS_OTLP_ENDPOINT", ""),
+            browser_tool=_env("NEXUS_BROWSER_TOOL", "0") in ("1", "true", "yes"),
             shared_loop_policy=_env("NEXUS_SHARED_LOOP_POLICY", "0") in ("1", "true", "yes"),
         )

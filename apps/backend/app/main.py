@@ -55,7 +55,8 @@ from app.services.missions import MissionBody, create_mission
 from app.services.missions import cancel_mission as cancel_stored_mission
 from app.services.workers import WorkerPool
 from app.telemetry import setup as setup_telemetry
-from app.tools.gateway import ToolGateway
+from app.tools.browser import BROWSER_TOOL
+from app.tools.gateway import TOOLS, ToolGateway
 from app.tools.registry import ToolDef
 from app.workflows.engine import WorkflowEngine, open_checkpointer
 from app.workflows.nodes import NodeServices
@@ -121,7 +122,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
     install_publisher()
     bus = EventBus()
     db = Database(settings.db_url, bus)
-    gateway = ToolGateway()
+    gateway = ToolGateway(TOOLS + ((BROWSER_TOOL,) if settings.browser_tool else ()))
     approvals = ApprovalHub(db)
     bridge = bridge or BridgeClient(settings)
     secrets = SecretBox(settings.state_dir / "secret.key")

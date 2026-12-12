@@ -145,7 +145,7 @@ def parse_verdict(text: str) -> Verdict:
 
 # platform tools that read NEXUS's own data or act through the ledger; the file tools are the session's own
 PLATFORM_TOOLS = frozenset(
-    {"calculator", "current_time", "http_get", "knowledge_search", "memory_search", "memory_save"}
+    {"calculator", "current_time", "http_get", "knowledge_search", "memory_search", "memory_save", "browser_read"}
 )
 
 

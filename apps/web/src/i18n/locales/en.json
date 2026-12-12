@@ -638,6 +638,8 @@
     },
     "allowedHosts": "Allowed hosts",
     "allowedHostsHint": "One per line, for example example.com or 127.0.0.1:4500. Nothing else can be reached.",
+    "allowedDomains": "Allowed domains",
+    "allowedDomainsHint": "One per line, for example docs.example.com or host:8443. The browser reads only these, and cannot click, type or log in.",
     "limitsTitle": "Limits",
     "limitsHelp": "The run stops when any limit is reached.",
     "maxSteps": "Maximum steps",
@@ -2096,7 +2098,7 @@
     "denied": "Not allowed",
     "failed": "Failed",
     "tool": {
-      "delete": "Delete", "knowledge_search": "Search knowledge", "memory_search": "Search memory", "memory_save": "Save to memory", "calculator": "Calculator", "current_time": "Current time", "http_get": "Fetch a web page",
+      "delete": "Delete", "knowledge_search": "Search knowledge", "memory_search": "Search memory", "memory_save": "Save to memory", "calculator": "Calculator", "current_time": "Current time", "http_get": "Fetch a web page", "browser_read": "Read a page in a browser",
       "list": "List files",
       "read": "Read",
       "write": "Write",

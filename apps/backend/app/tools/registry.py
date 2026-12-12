@@ -31,7 +31,16 @@ class ToolContext:
 
 
 READ_ONLY_TOOLS = frozenset(
-    {"calculator", "current_time", "http_get", "knowledge_search", "memory_search", "file_read", "file_list"}
+    {
+        "calculator",
+        "current_time",
+        "http_get",
+        "knowledge_search",
+        "memory_search",
+        "file_read",
+        "file_list",
+        "browser_read",
+    }
 )
 
 Handler = Callable[[dict[str, Any], ToolContext], Awaitable[dict[str, Any]]]

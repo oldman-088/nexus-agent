@@ -150,14 +150,17 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 
 الحدود: كشف الأسرار بأنماط معروفة (مفاتيح `sk-`/`key-`/`tok-` برقم، GitHub، AWS، Slack، PEM، Bearer). سر بصيغة أخرى لا يُكتشف. تغيير سلوك: لا يُدمج تغيير يضيف ما يطابقها، ولو كان بيانات اختبار وهمية.
 
-## P17 — أداة المتصفح للعمال: متوقفة بانتظار قرار (`BROWSER_TOOL.md`)
+## P17 — أداة المتصفح للعمال (`BROWSER_TOOL.md`)
 
-| المتاح اليوم (جلب صفحات `http_get`، ليس متصفحًا) | الاختبار |
+| معيار القبول | الاختبار |
 |---|---|
-| معطل ما لم يُمنح | ✅ `test_page_reading_is_off_unless_the_agent_is_granted_it` |
-| قائمة نطاقات مسموحة | ✅ `test_an_unlisted_domain_is_refused` |
-| لا كوكيز، وتعليمات الصفحة لا توسّع الصلاحيات | ✅ `test_malicious_page_instructions_do_not_widen_permissions` |
-| أداة المتصفح نفسها | ⬜ غير منفذة |
+| معطلة افتراضيًا وتحتاج تفعيلًا ومنحًا | ✅ `test_the_browser_tool_is_off_by_default` |
+| النطاقات المسموحة فقط | ✅ `test_only_listed_domains_reach_a_browser`, `test_a_redirect_cannot_leave_the_allowed_domains_in_a_real_browser`, `test_a_page_is_read_and_cannot_reach_an_unlisted_site_in_a_real_browser` |
+| لا شبكة داخلية | ✅ `test_a_name_that_points_at_this_machine_is_refused_in_a_real_browser` |
+| لا كوكيز ولا كلمات مرور | ✅ `test_the_browser_tool_offers_no_cookie_or_password_operation`, `test_the_browser_runs_in_a_disposable_container_with_nothing_of_the_owner` |
+| تعليمات الصفحة لا توسّع الصلاحيات، والاستدعاء مسجل | ✅ `test_malicious_page_instructions_do_not_widen_permissions` |
+| إلغاء ومهلة | ✅ `test_a_cancelled_or_slow_browser_is_removed`, `test_a_missing_image_or_docker_is_said_plainly` |
+| تشغيلها داخل حاوية حقيقية | مؤجل إلى التحقق النهائي |
 
 ## مؤجل إلى التحقق النهائي (بإذنك)
 

@@ -584,3 +584,53 @@ SHA-256 `d09ec02d3e7f23a8429d6b0eb1ab4ab9f7009fc78f08a63a0b45e9c07faf5ddc`
 ### Latest checkpoint (after the P9 document)
 `.nexus-recovery/checkpoint-20261212-150038.zip`
 SHA-256 `1fe12f5a2d0e5f130ffad99b4fc745f40f8ec04a25ff80e54717ac6b12189d4a`
+
+## P9 to P17 (2026-12-12, scripted and demo models only)
+
+| Phase | State | Acceptance tests (file) |
+|---|---|---|
+| P9 shared limits, chat flag off by default | done | `test_shared_policy_flag.py`, `test_session_limits.py` |
+| P10 worker tool loop: time, token, loop limits; revocation counts at once | done | `test_session_limits.py`, `test_d_worker_session.py` |
+| P11 memory and knowledge recall | done | `test_worker_recall.py` |
+| P12 dependencies, blocked tasks, objective kept, replan repeats nothing done | done | `test_planning_lifecycle.py`, `test_replan_operations.py` |
+| P13 recovery audit, cancel recorded before it is answered | done | `test_worker_session_resume.py` |
+| P14 required checks, bounded review rounds, named defects | done | `test_review_cycles.py` |
+| P15 execution report, usage recorded, mock label | done | `test_mission_report.py`, `events.test.ts`, `deliverablesTab.test.tsx` |
+| P16 permissions, secrets, container per check | done | `test_isolation_secrets.py` |
+| P17 browser tool | **not built**, waits for a decision (`BROWSER_TOOL.md`) | page fetch only: `test_worker_web_reading.py` |
+
+### Behaviour changes
+- `NOT RUN` / `INCOMPLETE` checks block the merge (P8); without Docker a task that asks for a check fails.
+- Mission prompts hide credentials; a change adding one is refused. An agent cannot save one to memory.
+- A permission or tool removed during a mission is refused at the next action.
+- A worker holding a search tool is shown matching memory and knowledge (`recall_chars`, 0 turns it off).
+- `max_review_rounds` now ends a task; before, nothing read it.
+- The reviewer is told the mission's objective.
+- A mission's model calls appear as `provider.response.received` events.
+- Cancelling a mission answers once the cancellation is recorded (waits up to 15 s).
+
+### Limits and risks
+- `worker_steps` stays 0: none of the session features act unless the owner raises it.
+- Required checks exist through the API only (`required_checks`); there is no field for them in the web yet.
+- Token figures are the provider's own; where it reports none the report says so. The session token budget is an estimate.
+- Secret detection is by known patterns.
+- Checks run on the branch, not on its merge with a `main` that moved.
+- The audit page of the web shows the latest 100 entries.
+
+### Final verification (code at `fe7bb3a`)
+| Check | Result |
+|---|---|
+| Backend suite, one process | 858 passed, 14 skipped, 0 failed (37 min) |
+| Browser tests (all) | 47 passed, 2 skipped |
+| Web unit tests | 99 passed |
+| Browser Bridge tests | 66 passed |
+| ruff, format, mypy (141 files) | clean; tsc and ESLint clean after the web change |
+| Skipped in the backend | 12 need Docker, 2 the optional AutoGen adapter |
+
+Found and fixed on the way, each with a test: two workers not sharing tasks that start together; tasks assigned after a
+pause was answered; a cancel answered before it was recorded; a replan repeating an action already done; credentials in
+repository files reaching prompts.
+
+Not done: the browser tool (needs a decision, `BROWSER_TOOL.md`), a web field for `required_checks`, and everything the
+mandate defers to the final validation. So "Development complete" is **not** declared.
+

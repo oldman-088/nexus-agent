@@ -43,7 +43,8 @@ export const keys = {
 const useSignedIn = () => useSession((s) => s.phase === "signed_in");
 
 export function useAgents() {
-  return useQuery({ queryKey: keys.agents, queryFn: async () => (await api("/agents", z.object({ agents: z.array(AgentSchema) }))).agents, enabled: useSignedIn() });
+  // Agents can be made elsewhere (another window, the API); a page that needs them asks again when it opens.
+  return useQuery({ queryKey: keys.agents, queryFn: async () => (await api("/agents", z.object({ agents: z.array(AgentSchema) }))).agents, enabled: useSignedIn(), refetchOnMount: "always" });
 }
 export function useAgent(id: string | undefined) {
   return useQuery({ queryKey: keys.agent(id ?? ""), queryFn: () => api(`/agents/${id}`, AgentSchema), enabled: useSignedIn() && Boolean(id) });

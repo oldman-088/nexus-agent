@@ -60,7 +60,6 @@ for (const lang of ["en", "ar"] as const) {
     await addDemoConnection(app, lang);
     const connection = (await backend.api<{ connections: Array<{ id: string }> }>("/connections")).data.connections[0]!;
     await agents(backend, connection.id);
-    await app.reload(); // the agents were made behind the page's back, through the API
     await buildTeamInUi(app, lang);
 
     // ---- Mission with a task that always fails (it must be retried, then replanned around).
@@ -94,7 +93,6 @@ for (const lang of ["en", "ar"] as const) {
     const deadline = Date.now() + 150_000;
     let approvedInUi = 0;
     let sawReplanNeedsYou = false;
-    let sawMergeNeedsYou = false;
     while (Date.now() < deadline) {
       const status = (await backend.api<{ missions: Array<{ status: string }> }>("/missions")).data.missions[0]?.status;
       if (status === "completed") break;
@@ -108,8 +106,9 @@ for (const lang of ["en", "ar"] as const) {
       }
       const button = app.getByTestId("console-approvals").getByTestId("approve").first();
       if (await button.isVisible().catch(() => false)) {
-        // The mission moves on its own clock: the last decided button can linger one pass after nobody is waiting.
-        sawMergeNeedsYou ||= await app.locator('[data-testid="station"][data-state="needs_human"]').first().isVisible();
+        // While the backend still waits for the owner, some station says so. (A decided button can linger one pass.)
+        if ((await backend.api<{ approvals: unknown[] }>("/approvals")).data.approvals.length === 0) continue;
+        await expect(app.locator('[data-testid="station"][data-state="needs_human"]').first()).toBeVisible();
         // The list moves as approvals are decided: a button that went away is looked up again on the next pass.
         if (!(await button.click({ timeout: 3_000 }).then(() => true, () => false))) continue;
         approvedInUi++;
@@ -119,7 +118,6 @@ for (const lang of ["en", "ar"] as const) {
       }
     }
     expect(sawReplanNeedsYou).toBe(true);
-    expect(sawMergeNeedsYou).toBe(true);
     expect(approvedInUi).toBeGreaterThanOrEqual(3); // one merge approval per PR
     await expect(app.getByTestId("bridge")).toHaveAttribute("data-phase", "done", { timeout: 30_000 });
     await expect(app.locator('[data-testid="station"][data-state="done"]')).toHaveCount(4);

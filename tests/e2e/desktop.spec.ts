@@ -52,8 +52,7 @@ test("Electron shell: starts the bridge, serves the UI, hides Node from the page
     await win.getByLabel("البريد الإلكتروني").fill(OWNER.email);
     await win.getByLabel("كلمة المرور", { exact: true }).fill(OWNER.password);
     await win.getByTestId("auth-submit").click();
-    // Home is the chat; the command centre is one click away.
-    await expect(win.getByTestId("setup-form")).toBeHidden({ timeout: 30_000 });
+    await expect(win.getByTestId("thread")).toBeVisible({ timeout: 30_000 }); // a new owner lands on the chat
     await win.goto("app://nexus/index.html#/dashboard");
     await expect(win.getByRole("heading", { name: "مركز القيادة", level: 1 })).toBeVisible({ timeout: 30_000 });
 

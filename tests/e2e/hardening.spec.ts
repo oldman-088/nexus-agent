@@ -9,7 +9,7 @@ mkdirSync(SHOTS, { recursive: true });
 
 for (const lang of ["ar", "en"] as const) {
   test(`the first-run tour is offered, walks through, stays dismissed and can be reopened (${lang})`, async ({ context, bridge }) => {
-    const app = await openApp(context, bridge, { language: lang, route: "/dashboard" });
+    const app = await openApp(context, bridge, { language: lang, route: "/" });
     await expect(app.getByTestId("tour-invite")).toBeVisible();
     await app.getByTestId("tour-start").click();
     for (let step = 0; step < 4; step += 1) await app.getByTestId("tour-next").click();

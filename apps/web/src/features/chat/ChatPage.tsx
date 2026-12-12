@@ -17,6 +17,7 @@ import { ConversationList } from "./components/ConversationList";
 import { MissionBlock } from "./components/MissionBlock";
 import { RunBlock } from "./components/RunBlock";
 import { useLiveStreams } from "./store/streams";
+import { Onboarding } from "@/features/onboarding/Tour";
 
 const BUSY = new Set(["queued", "running", "waiting_approval", "paused"]);
 
@@ -136,6 +137,10 @@ export function ChatPage() {
             </Button>
           ) : null}
         </header>
+        {/* Home is this page: a first visit is offered the tour here, as on the command centre. */}
+        <div className="flex flex-col px-4 pt-2 empty:hidden">
+          <Onboarding />
+        </div>
         <div ref={scroller} className="min-h-0 flex-1 overflow-auto p-4" data-testid="thread">
           {!convId && !agentId ? (
             <EmptyState title={t("chat.noAgentTitle")} description={t("chat.noAgentHelp")} />

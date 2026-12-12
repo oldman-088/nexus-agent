@@ -31,7 +31,7 @@ for (const lang of ["ar", "en"] as const) {
     await app.getByLabel(tr(lang, "auth.email")).fill(OWNER.email);
     await app.getByLabel(tr(lang, "auth.password"), { exact: true }).fill(OWNER.password);
     await app.getByTestId("auth-submit").click();
-    await expect(app.getByTestId("setup-form")).toBeHidden(); // home is the chat; the command centre is one click away
+    await expect(app.getByTestId("thread")).toBeVisible(); // a new owner lands on the chat
     await app.goto(`${APP}/#/dashboard`);
     await expect(app.getByRole("heading", { level: 1, name: tr(lang, "dashboard.title") })).toBeVisible();
     await expect(app.getByTestId("kpi-agents")).toHaveText("0"); // real counts only

@@ -15,7 +15,7 @@ import {
   ConversationSchema,
   DashboardSchema,
   DiffSchema,
-  EventWireSchema,
+  EventWireSchema, type EventWire,
   RunSchema,
   ToolSchema,
   VersionSchema,
@@ -98,8 +98,21 @@ export function useRuns(agentId: string | null, status: string | null) {
 export function useRun(id: string | undefined) {
   return useQuery({ queryKey: keys.run(id ?? ""), queryFn: () => api(`/runs/${id}`, z.object({ run: RunSchema, approvals: z.array(ApprovalSchema) })), enabled: useSignedIn() && Boolean(id) });
 }
+const EVENT_PAGE = 1000;
+
+/** Every event of a run. The backend answers in pages: stopping at the first one would silently lose the newest. */
+export async function allRunEvents(id: string): Promise<EventWire[]> {
+  const all: EventWire[] = [];
+  for (;;) {
+    const after = all.at(-1)?.seq ?? 0; // the server pages by the global id, not by the run's sequence
+    const page = (await api(`/runs/${id}/events?after=${after}&limit=${EVENT_PAGE}`, z.object({ events: z.array(EventWireSchema) }))).events;
+    all.push(...page);
+    if (page.length < EVENT_PAGE) return all;
+  }
+}
+
 export function useRunEvents(id: string | undefined) {
-  return useQuery({ queryKey: keys.runEvents(id ?? ""), queryFn: async () => (await api(`/runs/${id}/events`, z.object({ events: z.array(EventWireSchema) }))).events, enabled: useSignedIn() && Boolean(id) });
+  return useQuery({ queryKey: keys.runEvents(id ?? ""), queryFn: () => allRunEvents(id ?? ""), enabled: useSignedIn() && Boolean(id) });
 }
 export function useApprovals(status = "pending") {
   return useQuery({ queryKey: keys.approvals(status), queryFn: async () => (await api(`/approvals?status=${status}`, z.object({ approvals: z.array(ApprovalSchema) }))).approvals, enabled: useSignedIn() });

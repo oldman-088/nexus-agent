@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import i18n from "@/i18n";
 import type { EventWire } from "../backend/api/schemas";
 import { FormationCard } from "./FormationCard";
-import { stepsOf } from "./workActivity";
+import { sentBackOf, stepsOf } from "./workActivity";
 
 let n = 0;
 const ev = (event_type: string, payload: Record<string, unknown>, task_id: string | null = "t1"): EventWire =>
@@ -58,5 +58,19 @@ describe("the formation card", () => {
   it("is absent when nothing was recorded", () => {
     render(<FormationCard formed={null} />);
     expect(screen.queryByTestId("formation-card")).toBeNull();
+  });
+});
+
+describe("correction cycles", () => {
+  it("lists the attempts of this task that were sent back, and says whether another followed", () => {
+    const events = [
+      ev("task.failed", { task_id: "t1", code: "CHECKS_FAILED", message: "a check failed", attempt: 1, will_retry: true }),
+      ev("task.failed", { task_id: "t2", code: "X", message: "other task", attempt: 1, will_retry: false }, "t2"),
+    ];
+    expect(sentBackOf(events, "t1")).toEqual([{ attempt: 1, code: "CHECKS_FAILED", message: "a check failed", willRetry: true }]);
+  });
+  it("shows what a platform tool answered, and an incomplete check as its own outcome", () => {
+    expect(stepsOf(call("c1", "memory_search", { results: [] }), "t1")[0]?.text).toBe('{"results":[]}');
+    expect(stepsOf(call("c2", "run", { text: "", status: "incomplete" }), "t1")[0]?.outcome).toBe("incomplete");
   });
 });

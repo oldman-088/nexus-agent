@@ -84,7 +84,7 @@ export function MissionDetailPage() {
         {mission.run_id ? <Link to={`/runs/${mission.run_id}`} className="text-sm text-nx-accent underline">{t("missions.timeline")}</Link> : null}
       </header>
       <Tabs tabs={tabs} value={tab} onValueChange={(v) => setParams({ tab: v })} label={t("missions.tabs")} />
-      {selected ? <TaskDrawer task={selected} missionId={mission.id} runId={mission.run_id ?? null} members={members} onClose={() => setTask(null)} /> : null}
+      {selected ? <TaskDrawer task={selected} missionId={mission.id} runId={mission.run_id ?? null} members={members} pullRequests={prs} onClose={() => setTask(null)} /> : null}
       {pr ? <PrDialog id={pr} onClose={() => setPr(null)} /> : null}
     </div>
   );

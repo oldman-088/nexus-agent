@@ -2090,10 +2090,12 @@
   },
 
   "work": {
+    "cycles": {"title": "چرخه‌های بازبینی و اصلاح", "sentBack": "تلاش {{attempt}} برای اصلاح برگردانده شد", "stopped": "تلاش {{attempt}} برای همیشه ناموفق شد"},
     "title": "فعالیت کارگر ({{count}} گام)",
     "denied": "مجاز نیست",
     "failed": "ناموفق",
     "tool": {
+      "delete": "حذف", "knowledge_search": "جست‌وجو در دانش", "memory_search": "جست‌وجو در حافظه", "memory_save": "ذخیره در حافظه", "calculator": "ماشین حساب", "current_time": "زمان کنونی", "http_get": "دریافت صفحهٔ وب",
       "list": "فهرست فایل‌ها",
       "read": "خواندن",
       "write": "نوشتن",

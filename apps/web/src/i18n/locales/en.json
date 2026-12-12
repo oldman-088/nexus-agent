@@ -2090,10 +2090,12 @@
   },
 
   "work": {
+    "cycles": {"title": "Review and correction cycles", "sentBack": "Attempt {{attempt}} was sent back", "stopped": "Attempt {{attempt}} failed for good"},
     "title": "Worker activity ({{count}} steps)",
     "denied": "Not allowed",
     "failed": "Failed",
     "tool": {
+      "delete": "Delete", "knowledge_search": "Search knowledge", "memory_search": "Search memory", "memory_save": "Save to memory", "calculator": "Calculator", "current_time": "Current time", "http_get": "Fetch a web page",
       "list": "List files",
       "read": "Read",
       "write": "Write",

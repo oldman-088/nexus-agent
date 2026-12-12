@@ -2134,10 +2134,12 @@
   },
 
   "work": {
+    "cycles": {"title": "دورات المراجعة والتصحيح", "sentBack": "أُعيدت المحاولة {{attempt}} للتصحيح", "stopped": "فشلت المحاولة {{attempt}} نهائيًا"},
     "title": "نشاط العامل ({{count}} خطوة)",
     "denied": "غير مسموح",
     "failed": "فشل",
     "tool": {
+      "delete": "حذف", "knowledge_search": "البحث في المعرفة", "memory_search": "البحث في الذاكرة", "memory_save": "الحفظ في الذاكرة", "calculator": "الحاسبة", "current_time": "الوقت الحالي", "http_get": "جلب صفحة ويب",
       "list": "عرض الملفات",
       "read": "قراءة",
       "write": "كتابة",

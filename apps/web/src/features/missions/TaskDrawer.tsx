@@ -9,12 +9,13 @@ import { Ltr } from "@/components/ui/Ltr";
 import { toast } from "@/components/ui/Toast";
 import { ApiError } from "../backend/api/client";
 import { useTaskAction } from "../backend/api/teamQueries";
-import type { Task, TeamMember } from "../backend/api/teamSchemas";
+import type { PullRequest, Task, TeamMember } from "../backend/api/teamSchemas";
 import { useSession } from "../backend/store/session";
 import { TaskActivity } from "./TaskActivity";
+import { TaskReviews } from "./TaskReviews";
 import { TASK_TONE } from "./statusTone";
 
-export function TaskDrawer({ task, missionId, runId, members, onClose }: { task: Task; missionId: string; runId: string | null; members: TeamMember[]; onClose(): void }) {
+export function TaskDrawer({ task, missionId, runId, members, pullRequests, onClose }: { task: Task; missionId: string; runId: string | null; members: TeamMember[]; pullRequests: PullRequest[]; onClose(): void }) {
   const { t } = useTranslation();
   const act = useTaskAction(missionId);
   const canWrite = useSession((s) => s.can("missions:write"));
@@ -34,6 +35,7 @@ export function TaskDrawer({ task, missionId, runId, members, onClose }: { task:
         {task.description ? <p className="text-sm" dir="auto">{task.description}</p> : null}
         {task.error ? <p role="alert" className="rounded-nx-md border border-nx-danger bg-nx-danger-bg px-3 py-2 text-sm text-nx-danger"><Ltr>{task.error.code}</Ltr> — {task.error.message}</p> : null}
         <TaskActivity runId={runId} taskId={task.id} />
+        <TaskReviews runId={runId} taskId={task.id} pullRequests={pullRequests.filter((p) => p.task_id === task.id)} />
         {canWrite && (task.status === "failed" || task.status === "cancelled" || task.status === "pending") ? (
           <div className="flex flex-wrap items-end gap-2">
             {task.status !== "pending" ? <Button variant="primary" onClick={() => run("retry")} disabled={act.isPending} data-testid="retry-task"><RefreshCw className="size-4" aria-hidden="true" />{t("missions.retry")}</Button> : null}

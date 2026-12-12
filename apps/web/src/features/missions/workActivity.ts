@@ -32,7 +32,8 @@ export function stepsOf(events: EventWire[], taskId: string): WorkStep[] {
     if (ev.event_type === "tool.execution.completed") {
       const out = rec(p.output);
       step.state = "done";
-      step.text = String(out.text ?? "");
+      // a file tool answers with text; a platform tool with its own object
+      step.text = typeof out.text === "string" ? out.text : Object.keys(out).length ? JSON.stringify(out) : "";
       step.outcome = typeof out.status === "string" && OUTCOMES.has(out.status) ? (out.status as Outcome) : null;
     }
     if (ev.event_type === "tool.execution.failed") {
@@ -43,4 +44,21 @@ export function stepsOf(events: EventWire[], taskId: string): WorkStep[] {
     steps.set(callId, step);
   }
   return [...steps.values()];
+}
+
+/** An attempt that did not become a result: why it was sent back, and whether another one followed. */
+export interface SentBack {
+  attempt: number;
+  code: string;
+  message: string;
+  willRetry: boolean;
+}
+
+export function sentBackOf(events: EventWire[], taskId: string): SentBack[] {
+  return events
+    .filter((ev) => ev.event_type === "task.failed" && (ev.task_id === taskId || rec(ev.payload).task_id === taskId))
+    .map((ev) => {
+      const p = rec(ev.payload);
+      return { attempt: Number(p.attempt ?? 0), code: String(p.code ?? ""), message: String(p.message ?? ""), willRetry: p.will_retry === true };
+    });
 }

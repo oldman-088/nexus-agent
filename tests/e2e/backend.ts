@@ -19,6 +19,8 @@ export class TestBackend {
   child: ChildProcess | null = null;
   port = 0;
   stateDir = "";
+  /** How the process is started; a test may swap the model for a script (still the real backend). */
+  args = ["-m", "app"];
   private tokens: Tokens | null = null;
 
   get url(): string {
@@ -28,7 +30,7 @@ export class TestBackend {
   async start(bridge: TestBridge, opts: { port?: number; stateDir?: string } = {}): Promise<this> {
     this.port = opts.port ?? (this.port || (await freePort()));
     this.stateDir = opts.stateDir ?? (this.stateDir || mkdtempSync(join(tmpdir(), "nexus-backend-e2e-")));
-    this.child = spawn(PYTHON, ["-m", "app"], {
+    this.child = spawn(PYTHON, this.args, {
       cwd: ROOT,
       stdio: process.env.NEXUS_E2E_DEBUG ? "inherit" : "ignore",
       env: {

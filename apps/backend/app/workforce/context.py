@@ -58,6 +58,7 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "recovery_backoff_max_s": 600,
     "recovery_max_checks": 8,  # after this many checks only the owner can settle it
     "recovery_replan": 1,  # 1: the manager may free tasks that do not need an unknown result; 0: they all wait
+    "require_real_model": 0,  # 1: an agent whose connection is only the built-in demo model is never given a task
 }
 HARD_CAPS: dict[str, int] = {
     "max_workers": MAX_PARALLEL,
@@ -73,6 +74,7 @@ HARD_CAPS: dict[str, int] = {
     "retry_backoff_max_s": 600,
     "recovery_backoff_s": 600,
     "recovery_backoff_max_s": 3600,
+    "require_real_model": 1,
     "recovery_max_checks": 20,
     "recovery_replan": 1,
     "stall_s": 7200,
@@ -129,6 +131,8 @@ class MissionCtx:
     leader_notes: dict[str, str] = field(default_factory=dict)  # task id -> the leader's assessment of a final failure
     # connections with an unsettled outcome in this mission: other work prefers somebody else
     doubtful_connections: set[str] = field(default_factory=set)
+    require_real: bool = False  # mock (demo-model) agents are not given tasks
+    mock_agents: set[str] = field(default_factory=set)  # agents whose connection is the built-in demo model
     human_waiting: int = 0  # approvals the owner has not answered yet (the watchdog does not blame workers for that)
     merge_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     started: float = field(default_factory=time.monotonic)

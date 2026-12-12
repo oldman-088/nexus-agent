@@ -20,8 +20,10 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent_permissions import effective
 from app.core.ids import new_id
 from app.db.models import Agent, AgentVersion, ProviderConnection, Task, Team, TeamMember
+from app.services.provider_status import is_mock
 
 from .plan import PlanError, extract_json
 
@@ -49,6 +51,10 @@ class Candidate:
     available: bool = True  # enabled, has a connection and that connection is enabled
     busy: int = 0  # tasks it is running right now (used to prefer the least busy)
     home_roles: set[str] = field(default_factory=set)  # roles in the mission's own team
+    mock: bool = False  # its connection is the built-in demo model, not a real provider
+    state: str = "untested"  # the last stored health check of its connection (connected, offline, error, ...)
+    can_execute: bool = True  # its own permissions leave it the right to carry out tasks
+    why_not: str = ""  # why it cannot be given work now ("" when it can): disabled, no_connection, offline, ...
 
 
 @dataclass
@@ -75,11 +81,29 @@ class Pick:
     score: int
 
 
+UNREACHABLE = frozenset({"offline", "error", "not_configured"})
+
+
+def exclusion(c: Candidate, require_real: bool) -> str:
+    """Why this agent must not be given work right now ("" if it may). Exists, enabled, connection, reachable, allowed:
+    each is its own reason, so the owner can see which one is missing. An unchecked connection is not called broken."""
+    if c.why_not or not c.available:
+        return c.why_not or "unavailable"
+    if require_real and c.mock:
+        return "mock_connection"
+    if c.state in UNREACHABLE:
+        return "connection_" + c.state
+    if not c.can_execute:
+        return "not_permitted"
+    return ""
+
+
 @dataclass
 class Selection:
     picks: list[Pick] = field(default_factory=list)
     missing: list[dict[str, str]] = field(default_factory=list)  # needs nobody registered can cover
     shortfall: list[dict[str, Any]] = field(default_factory=list)  # asked for more workers than exist
+    skipped: list[dict[str, str]] = field(default_factory=list)  # agents that fit a need but may not be used, and why
 
 
 # --- the analysis (a model's reply)
@@ -153,15 +177,26 @@ def _worker_role(c: Candidate, need: Need) -> str:
 
 
 def select_workers(
-    analysis: Analysis, pool: list[Candidate], *, max_workers: int, exclude: set[str] | None = None
+    analysis: Analysis,
+    pool: list[Candidate],
+    *,
+    max_workers: int,
+    exclude: set[str] | None = None,
+    require_real: bool = False,
 ) -> Selection:
     """Pick the fewest suitable workers: within the size cap and ``max_workers``, one worker per agent."""
     cap = min(COMPLEXITY_CAP[analysis.complexity], max(1, max_workers))
     taken: set[str] = set(exclude or ())
     out = Selection()
+    why = {c.agent_id: exclusion(c, require_real) for c in pool}
     for need in analysis.needs:
+        for c in pool:  # an agent that would fit but may not be used is reported, never silently passed over
+            if why[c.agent_id] and c.agent_id not in taken and match_score(c, need) > 0:
+                entry = {"agent_id": c.agent_id, "name": c.name, "reason": why[c.agent_id], "for": need.role}
+                if entry not in out.skipped:
+                    out.skipped.append(entry)
         ranked = sorted(
-            ((match_score(c, need), c) for c in pool if c.available and c.agent_id not in taken),
+            ((match_score(c, need), c) for c in pool if not why[c.agent_id] and c.agent_id not in taken),
             key=lambda sc: (-sc[0], sc[1].busy, sc[1].name),
         )
         ranked = [(s, c) for s, c in ranked if s > 0]
@@ -195,6 +230,7 @@ async def load_pool(session: AsyncSession, organization_id: str, *, home_team_id
     ).all()
     by_agent: dict[str, Candidate] = {}
     by_agent_skills: dict[str, set[str]] = {}
+    spec_of: dict[str, dict[str, Any]] = {}
     for member, team in rows:
         agent = await session.get(Agent, member.agent_id)
         if agent is None or agent.deleted_at is not None:
@@ -217,6 +253,7 @@ async def load_pool(session: AsyncSession, organization_id: str, *, home_team_id
                     )
                 ).all()
             )
+            spec_of[agent.id] = spec
             by_agent_skills[agent.id] = {str(x).lower() for x in (spec.get("skills") or [])}
             c = Candidate(
                 agent.id,
@@ -225,9 +262,23 @@ async def load_pool(session: AsyncSession, organization_id: str, *, home_team_id
                 role_text=str(spec.get("role") or ""),
                 available=bool(agent.enabled and conn is not None and conn.enabled),
                 busy=busy,
+                mock=conn is not None and is_mock(conn),
+                state=(conn.last_state if conn is not None else None) or "untested",
+                can_execute=True,
+                why_not=(
+                    "disabled"
+                    if not agent.enabled
+                    else "no_connection"
+                    if conn is None
+                    else "connection_disabled"
+                    if not conn.enabled
+                    else ""
+                ),
             )
             by_agent[agent.id] = c
         if member.role not in LEADERS:
+            if "task.execute" not in effective(member.role, (spec_of.get(agent.id) or {}).get("permissions")):
+                c.can_execute = False
             c.roles.add(member.role)
             c.capabilities.update(member.capabilities or [])
             c.capabilities.update(by_agent_skills.get(agent.id, ()))  # skills the owner registered on the agent

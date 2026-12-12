@@ -370,3 +370,63 @@ started, no real team mission was run, the real database was not touched.
 - A mission's prompt text changed in format (fewer files, new "not shown" notice); long-lived missions will see a
   different prompt for new calls only.
 - Window sizes for API/browser connections are defaults, not read from the provider.
+
+## M2, M3, M4 (2026-12-12, after commit `f9eda72`)
+
+Everything below was tested with scripted/mock models and stand-in verifiers only. **No real provider was asked
+anything, Ollama was not started, Docker's daemon is not running on this machine (so no real container was started),
+no real team mission was run, the real database was not touched.** Real-provider verification: NONE.
+
+### M2: three dependent tasks, two workers, a reviewer (`backend_tests/test_m2_mission.py`, 6 tests)
+- The scripted model can only produce the right second file if its prompt really contains the first worker's file
+  contents (a stamp inside `stats.py` must appear in `report.py`, and then in the README). The reviewer finds a real
+  defect (no empty-list guard) from the file shown to it, the task is sent back with that feedback, and the accepted
+  version is what the deliverable API and the ZIP return. Each task is merged once, after its own approval, in chain
+  order. The final summary count comes from the tasks, not from the model.
+- Check: with the worker context disabled, the "builds on the first worker's file" test fails (then restored).
+- Restart persistence and duplicate-free recovery were already covered by `test_restart.py` and
+  `test_mission_recovery.py`; they still pass.
+- Not demonstrated: a real model doing this (needs an approved real-provider run).
+
+### M3: checks in the sandbox (`app/workforce/verify.py`, `test_m3_verification.py`, 26 tests, 2 skipped)
+- A worker may add `"run": [...]` (max 3 commands, `python`/`python3` only, no pipes/redirects/chains). Commands are
+  split into argument lists on the host and run in the existing Docker sandbox (no network, read-only root, memory/CPU/
+  process/time limits, non-root) on the files of the worker's own branch; the model's text is only ever an argument of
+  the container's shell, never shell text. New worker permission `sandbox.exec` (workers only; an agent can deny it).
+- A failing check (exit not 0, or timeout) sends the task back with the real output and no pull request is opened for
+  that attempt. A passing check's real output goes into the pull request and to the reviewer. A sandbox that cannot run
+  is shown as `NOT RUN` and is never counted as passed or failed. Nothing is offered to workers when no sandbox exists.
+- Mutations: failing check not enforced -> test fails; allowed-program list widened -> 3 tests fail (both restored).
+- **Not verified here:** the real container run. The two real-Docker tests for this feature (and 9 older sandbox
+  tests) are skipped because the Docker daemon is not running; running them needs the daemon to be started.
+- Not done: workers still answer with one JSON object per attempt (no multi-step tool loop through NativeReActRuntime,
+  memory or knowledge retrieval): Phase D is NOT implemented. Interrupted checks are simply run again from scratch in a
+  scratch directory when the attempt is retried.
+
+### M4: who the manager may pick (`formation.py`, `test_m4_manager_choice.py`, 9 tests)
+- Already present before: chat/work/team classification, complexity, skill matching to registered roles and
+  capabilities, temporary teams, leaders, dependency plans, retries, replans.
+- Added: each agent is excluded for its own reason and the reason is recorded in the mission's `formed.skipped`:
+  `disabled`, `no_connection`, `connection_disabled`, `connection_offline|error|not_configured` (from the stored last
+  check; an unchecked connection is not called broken), `not_permitted` (its own settings deny `task.execute`),
+  `mock_connection`. New mission/team limit `require_real_model` (0/1, default 0): when 1, an agent whose connection is
+  the built-in demo model is neither formed into a team nor given a task (also in a permanent team).
+- When nobody can be used, the failure message names the agents and why. The final summary says plainly when a demo
+  model did the work.
+- Mutations: removing either enforcement point makes tests fail (restored).
+- Limits: reachability uses the stored last check, it does not ping providers at mission start.
+
+### Evidence
+- Full backend regression, one pytest process per file, 60 files: 58 exit 0; `test_context_budget` and
+  `test_missions` each had one failure. The first was a real bug of mine (the new `run` guide text was not counted in
+  the prompt budget) and was fixed; the second (`test_conflicting_changes...`, needs two workers to overlap in time)
+  passed 9 of 9 isolated repeats, with and without my changes, and in a full rerun of its file: one timing flake under
+  load, not reproduced. Reruns after the fix: `context_budget` 13 passed, `missions` 32 passed. Totals counting the
+  reruns: 753 passed, 12 skipped, 0 failed. The full run began before the one-line budget fix; the files that cover it
+  were rerun afterwards.
+- `mypy app`: exit 0 (119 files). `ruff check app backend_tests`: only the two old E501 lines.
+- Frontend untouched in this phase (new permission `sandbox.exec` and limit `require_real_model` have no UI).
+
+### Remaining before production
+Real-provider run of M2; start Docker and run the sandbox suite; Phase D tool loop for workers; UI for the new
+settings; end-to-end acceptance with one natural-language goal on a real model; Ollama `think:false` probe.

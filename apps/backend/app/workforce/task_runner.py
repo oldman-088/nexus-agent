@@ -174,6 +174,7 @@ class TaskRunner:
             if m.enabled
             and m.agent_id not in exhausted
             and m.agent_id not in (task.excluded_agents or [])
+            and not (self.c.require_real and m.agent_id in self.c.mock_agents)
             and (m.role == task.role or task.role in m.capabilities)
         ]
 
@@ -657,7 +658,7 @@ class TaskRunner:
         args = (objective, task.key, task.title, task.description, attempt, files_now, feedback)
         # The prompt must fit the worker's connection: a provider cuts a too-long prompt at its START, where the
         # instructions are. What is left after the fixed text and the system message is the room for file contents.
-        room = await self._prompt_room(worker, len(P.worker_prompt(*args)))
+        room = await self._prompt_room(worker, len(P.worker_prompt(*args, can_run=self.d.verifier is not None)))
         context = await briefing.worker_context(
             repo,
             await self._dependency_outputs(task),

@@ -24,6 +24,7 @@ from app.db.models import (
     Approval,
     ExternalOperation,
     Mission,
+    ProviderConnection,
     PullRequest,
     Run,
     Task,
@@ -33,6 +34,7 @@ from app.db.models import (
 )
 from app.services import mission_chat, policies
 from app.services.audit import audit
+from app.services.provider_status import is_mock
 
 from . import formation as F
 from . import prompts as P
@@ -177,6 +179,12 @@ class WorkforceEngine:
             assert m.run_id is not None
             ctx = MissionCtx(m.id, m.organization_id, m.run_id, team.pattern, Repo(self.d.repos_dir / m.id), members)
             ctx.team_id, ctx.temporary = team.id, team.kind == "temporary"
+            ctx.require_real = bool(m.limits.get("require_real_model"))
+            for member in members:
+                conn_id = member.spec.get("connection_id")
+                row = await s.get(ProviderConnection, conn_id) if conn_id else None
+                if row is not None and is_mock(row):
+                    ctx.mock_agents.add(member.agent_id)
             stored = (m.state or {}).get("squads")
             workers_of_team = [x.agent_id for x in members if x.role not in NON_WORKERS]
             if isinstance(stored, dict) and stored:
@@ -499,14 +507,18 @@ class WorkforceEngine:
                 ],
             )
             return True
-        selection = F.select_workers(analysis, pool, max_workers=max_workers)
+        selection = F.select_workers(
+            analysis, pool, max_workers=max_workers, require_real=bool(m.limits.get("require_real_model"))
+        )
         if not selection.picks:
             wanted = ", ".join(x["role"] for x in selection.missing) or "any worker"
+            blocked = "; ".join(f"{x['name']}: {x['reason']}" for x in selection.skipped)
             await self._fail(
                 ctx,
                 "FORMATION_NO_WORKERS",
                 f"No registered, available agent matches what this mission needs ({wanted}). "
-                "Add or enable suitable agents.",
+                "Add or enable suitable agents."
+                + (f" Agents that fit but cannot be used now: {blocked}." if blocked else ""),
             )
             return False
         workers = [
@@ -521,6 +533,8 @@ class WorkforceEngine:
             "workers": workers,
             "missing": selection.missing,
             "shortfall": selection.shortfall,
+            "skipped": selection.skipped,
+            "mock_workers": [p.name for p in selection.picks if next(c.mock for c in pool if c.agent_id == p.agent_id)],
             "home_team_id": m.team_id,
         }
         async with self.d.db.session() as s:
@@ -1203,6 +1217,18 @@ class WorkforceEngine:
                     self.d, ctx, ctx.manager, P.aggregator_prompt(m.objective, results), purpose="aggregate"
                 )
                 summary = reply or summary
+        simulated = [t for t in tasks if t.status == "completed" and t.assigned_agent_id in ctx.mock_agents]
+        if simulated or (ctx.manager is not None and ctx.manager.agent_id in ctx.mock_agents):
+            summary += (
+                f"\n\nNote: {len(simulated)} of {len(results)} task(s) were done by a built-in demo model (a script, "
+                "not a real AI)"
+                + (
+                    "; the planner is a demo model too"
+                    if ctx.manager and ctx.manager.agent_id in ctx.mock_agents
+                    else ""
+                )
+                + "."
+            )
         unconfirmed = await self._unconfirmed(ctx)
         status = "completed_with_warnings" if unconfirmed else "completed"
         if unconfirmed:  # optional requests only (a briefing, a summary): said plainly, never hidden

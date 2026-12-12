@@ -253,6 +253,18 @@ class SandboxManager:
             await self._record(ref, {"kind": "write", "command": relative, "output": "", "exit_code": 0})
         return relative
 
+    async def put_files(self, ref: RunRef, directory: str, archive: bytes) -> None:
+        """Replace ``/workspace/<directory>`` with the files of a tar built on the host (names are checked inside)."""
+        relative = mirror.safe_relative(directory).as_posix()
+        script = 'rm -rf "/workspace/$0" && mkdir -p "/workspace/$0" && tar -C "/workspace/$0" --no-same-owner -xf -'
+        async with self._session(ref) as name:
+            code, _o, err = await docker.run(
+                ["exec", "-i", name, "timeout", "30", "sh", "-c", script, relative], stdin=archive, timeout_s=60
+            )
+            if code != 0:
+                last = (err.decode().strip().splitlines() or ["unknown error"])[-1]
+                raise SandboxError("write_failed", f"The files could not be placed in the sandbox: {last[:200]}")
+
     async def commit(self, ref: RunRef, message: str) -> ExecResult:
         return await self.execute(
             ref,

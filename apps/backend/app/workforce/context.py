@@ -8,7 +8,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +36,9 @@ from app.services import external_ops as ext
 from app.services.approvals import ApprovalHub
 from app.services.audit import audit
 from app.software_team.gitrepo import Repo
+
+if TYPE_CHECKING:
+    from app.workforce.verify import Verifier
 
 SOURCE = "software_team"
 DEFAULT_LIMITS: dict[str, Any] = {
@@ -87,6 +90,7 @@ class WorkforceDeps:
     approvals: ApprovalHub
     build_connection: ConnectionBuilder
     repos_dir: Path
+    verifier: Verifier | None = None  # runs a worker's check commands in the sandbox (None: not available)
 
 
 @dataclass

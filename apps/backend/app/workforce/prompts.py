@@ -47,6 +47,11 @@ WORKER_GUIDE = (
     "what the task needs. Keep code identifiers in English; write text for people in the language of the objective. "
     "If review feedback is given, fix every point of it. The summary says what you did and any assumption you made."
 )
+RUN_GUIDE = (
+    'You may add "run": ["python3 -m unittest -q", ...] (at most 3 commands, only python or python3, no pipes) to check your '
+    "own work. They run in an isolated sandbox without network, on exactly the files you return; their real output and exit "
+    "codes are shown to the reviewer. A command that fails sends the task back to you with that output."
+)
 REVIEWER_GUIDE = (
     "You are a strict but fair senior reviewer. Check the diff against the task: is it correct and complete, "
     "does it run, are edge cases and tests covered, is it secure and readable, and does it avoid placeholders. "
@@ -165,6 +170,7 @@ def worker_prompt(
     files: list[str],
     feedback: str | None,
     context: str = "",
+    can_run: bool = False,
 ) -> str:
     lines = [
         WORKER,
@@ -187,6 +193,8 @@ def worker_prompt(
     if feedback:
         lines.append(f"Review feedback: {feedback}")
     lines.append(WORKER_GUIDE)
+    if can_run:
+        lines.append(RUN_GUIDE)
     lines.append(
         'Reply with ONLY a JSON object: {"summary": "...", "files": [{"path": "relative/path.ext", "content": "full file text"}]}. Relative paths only; at most 20 files. Inside "content" escape double quotes as \\" and line breaks as \\n. Put the whole JSON object inside ONE ```json code fence (the chat page turns __name__ into bold text outside a code fence, which breaks Python code).'
     )

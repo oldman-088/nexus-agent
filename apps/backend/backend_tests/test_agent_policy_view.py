@@ -21,8 +21,8 @@ async def test_the_view_shows_the_role_maximum_the_narrowing_and_the_reason_a_to
     assert (await env.api("PUT", f"/agents/{agent_id}", json={"spec": spec})).status_code == 200
     view = (await env.api("GET", f"/agents/{agent_id}/policy")).json()
     [team] = view["teams"]
-    assert team["role"] == "coder" and team["role_maximum"] == ["pr.open", "task.execute"]
-    assert team["effective"] == ["task.execute"] and team["narrowed_away"] == ["pr.open"]
+    assert team["role"] == "coder" and team["role_maximum"] == ["pr.open", "sandbox.exec", "task.execute"]
+    assert team["effective"] == ["sandbox.exec", "task.execute"] and team["narrowed_away"] == ["pr.open"]
     tools = {x["name"]: x for x in view["tools"]}
     assert tools["calculator"]["allowed"] is True
     assert tools["http_get"]["allowed"] is False and "forbid" in tools["http_get"]["denied_because"]

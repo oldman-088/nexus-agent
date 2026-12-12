@@ -37,11 +37,13 @@ def test_every_role_gets_only_its_own_small_set() -> None:
     assert ap.effective("leader", {}) == ap.LEADER and not ({"pr.merge", "pr.review", "task.execute"} & ap.LEADER)
     assert ap.effective("reviewer", {}) == ap.REVIEWER == {"pr.review"}
     for role in ("coder", "researcher", "anything-else"):
-        assert ap.effective(role, {}) == {"task.execute", "pr.open"}  # a worker can never review, merge or plan
+        assert ap.effective(role, {}) == {"task.execute", "pr.open", "sandbox.exec"}  # never review, merge or plan
+    assert not any("sandbox.exec" in s for s in (ap.MANAGER, ap.LEADER, ap.REVIEWER))  # only workers run code
 
 
 def test_the_agents_own_settings_can_only_narrow_never_widen() -> None:
-    assert ap.effective("coder", {"deny": ["pr.open"]}) == {"task.execute"}
+    assert ap.effective("coder", {"deny": ["pr.open"]}) == {"task.execute", "sandbox.exec"}
+    assert ap.effective("coder", {"deny": ["pr.open", "sandbox.exec"]}) == {"task.execute"}
     assert ap.effective("coder", {"allow": ["task.execute"]}) == {"task.execute"}
     assert ap.effective("coder", {"allow": ["pr.merge", "pr.review", "mission.plan"]}) == frozenset()
     assert (

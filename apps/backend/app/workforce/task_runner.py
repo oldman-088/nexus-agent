@@ -17,12 +17,13 @@ from app.connections.base import ConnectionFailure
 from app.core import retry_policy
 from app.core.ids import new_id
 from app.db.models import Agent, Approval, Mission, ProviderConnection, PullRequest, Review, Task, TaskDependency
+from app.sandbox.manager import RunRef
 from app.services import external_ops as ext
 from app.services import policies
 from app.services.audit import audit
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
-from . import briefing, recovery
+from . import briefing, recovery, verify
 from . import prompts as P
 from .context import (
     Member,
@@ -663,7 +664,7 @@ class TaskRunner:
             f"{task.title}\n{task.description}\n{feedback or ''}",
             total_limit=briefing.TOTAL_CHARS if room is None else min(briefing.TOTAL_CHARS, room),
         )
-        prompt = P.worker_prompt(*args, context)
+        prompt = P.worker_prompt(*args, context, can_run=self.d.verifier is not None)
         text = await call_role(
             self.d, self.c, worker, prompt, task_id=task.id, purpose=f"{task.id}:{self._n(task, attempt)}"
         )
@@ -697,6 +698,9 @@ class TaskRunner:
                 "The worker's change did not modify any file.",
                 feedback="Your files were identical to the repository. Make a real change.",
             )
+        checked = await self._check(task, worker, attempt, branch, data.get("run"))
+        if checked:
+            summary = f"{summary}\n\n{checked}"[:6000]
         await self._need(worker, "pr.open", task)
         pr = await self._open_pr(task, worker, branch, stat.additions, stat.deletions, stat.files, summary, attempt)
         if self.c.reviewer:
@@ -709,6 +713,32 @@ class TaskRunner:
                 content=f"Please review PR #{pr.number}: {pr.title}",
             )
         return await self._review_and_merge(pr, task, worker, limits)
+
+    async def _check(self, task: Task, worker: Member, attempt: int, branch: str, wanted: Any) -> str:
+        """Run the checks the worker asked for in the sandbox, on the files of its own branch. A check that fails sends
+        the task back with the real output; a sandbox that cannot run is said so (never counted as passed or failed)."""
+        if not wanted:
+            return ""
+        commands, refused = verify.parse_commands(wanted)
+        if self.d.verifier is None:
+            return "The checks the worker asked for were not run: no sandbox is configured."
+        await self._need(worker, "sandbox.exec", task)
+        if not commands:
+            raise AttemptFailed(
+                "CHECK_REFUSED", "None of the requested checks may run.", feedback=verify.render([], refused)
+            )
+        repo = self.c.repo
+        files = [
+            (path, text)
+            for path, _size in await repo.tree(branch)
+            if (text := await repo.read_text(path, branch)) is not None
+        ]
+        ref = RunRef(self.c.organization_id, self.c.run_id, worker.agent_id, "workforce")
+        results = await self.d.verifier.run(ref, verify.workdir_for(task.key, attempt), files, commands)
+        report = verify.render(results, refused)
+        if any(r.ran and not r.passed for r in results):
+            raise AttemptFailed("CHECKS_FAILED", "A check the worker ran in the sandbox failed.", feedback=report)
+        return report
 
     async def _prompt_room(self, member: Member, fixed_chars: int) -> int | None:
         """How many characters of context fit beside ``fixed_chars`` of prompt in the member's connection (None: the

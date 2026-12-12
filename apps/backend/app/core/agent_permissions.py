@@ -20,7 +20,7 @@ from typing import Any
 MANAGER = frozenset({"mission.plan", "team.form", "task.delegate", "mission.summarize", "pr.merge"})
 LEADER = frozenset({"task.brief", "support.request", "report.submit"})
 REVIEWER = frozenset({"pr.review"})
-WORKER = frozenset({"task.execute", "pr.open"})
+WORKER = frozenset({"task.execute", "pr.open", "sandbox.exec"})
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {"manager": MANAGER, "leader": LEADER, "reviewer": REVIEWER}
 ALL_ACTIONS = MANAGER | LEADER | REVIEWER | WORKER

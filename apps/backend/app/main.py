@@ -63,6 +63,7 @@ from app.workforce.context import TERMINAL as MISSION_TERMINAL
 from app.workforce.context import WorkforceDeps
 from app.workforce.engine import WorkforceEngine
 from app.workforce.recovery import RecoveryScheduler
+from app.workforce.verify import SandboxVerifier
 
 log = logging.getLogger("nexus.backend")
 
@@ -151,7 +152,14 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         return await factory.build(session, row)
 
     engine = WorkforceEngine(
-        WorkforceDeps(db=db, bus=bus, approvals=approvals, build_connection=build, repos_dir=repos_dir)
+        WorkforceDeps(
+            db=db,
+            bus=bus,
+            approvals=approvals,
+            build_connection=build,
+            repos_dir=repos_dir,
+            verifier=SandboxVerifier(sandbox),
+        )
     )
 
     async def start_mission(ctx: AuthContext, team_id: str, title: str, objective: str, auto: bool) -> str:

@@ -86,11 +86,13 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 
 | معيار القبول | الاختبار |
 |---|---|
-| استرجاع خاص بالمهمة ومحدود الحجم | ⬜ `test_only_memory_relevant_to_the_task_is_injected_within_its_budget` |
-| حسب الصلاحية | ⬜ `test_an_agent_never_receives_memory_it_was_not_granted` |
-| المحتوى المسترجع بيانات لا تعليمات | ⬜ `test_retrieved_knowledge_cannot_pose_as_instructions` |
-| لا تخزين للأسرار | ⬜ `test_a_secret_is_not_saved_to_memory` |
-| تدقيق | ⬜ `test_retrieval_is_audited` |
+| استرجاع خاص بالمهمة ومحدود الحجم | ✅ `test_only_memory_relevant_to_the_task_is_injected_within_its_budget` |
+| حسب الصلاحية | ✅ `test_an_agent_never_receives_memory_it_was_not_granted` |
+| المحتوى المسترجع بيانات لا تعليمات | ✅ `test_retrieved_knowledge_cannot_pose_as_instructions` |
+| لا تخزين للأسرار | ✅ `test_a_secret_is_not_saved_to_memory` |
+| تدقيق | ✅ `test_retrieval_is_audited` |
+
+الحدود: البحث لفظي بالمضمّن المدمج (أو Ollama المحلي إن فعّلته)، فجودة الصلة بنموذج حقيقي لم تُقَس. تغيير سلوك: لا يمكن لوكيل حفظ ما يشبه السر في الذاكرة، حتى من المحادثة.
 
 ## P12 — التخطيط والاعتماديات والتوازي
 

@@ -62,6 +62,7 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "recovery_replan": 1,  # 1: the manager may free tasks that do not need an unknown result; 0: they all wait
     "require_real_model": 0,  # 1: an agent whose connection is only the built-in demo model is never given a task
     "worker_steps": 0,  # 0: a worker answers once with its files; n>0: it works in up to n steps with tools
+    "recall_chars": 2000,  # memory and knowledge shown to a worker that holds the search tools; 0 turns it off
     "session_timeout_s": 1800,  # working time of one session; waiting for the owner is not counted
     "session_tokens": 400_000,  # estimated tokens one session may send and receive
 }
@@ -81,6 +82,7 @@ HARD_CAPS: dict[str, int] = {
     "recovery_backoff_max_s": 3600,
     "require_real_model": 1,
     "worker_steps": 30,
+    "recall_chars": 8000,
     "session_timeout_s": 14_400,
     "session_tokens": 2_000_000,
     "recovery_max_checks": 20,

@@ -66,7 +66,7 @@ SESSION_GUIDE = (
 )
 
 
-def _inert(text: str) -> str:
+def inert(text: str) -> str:
     """File text or tool output must not be able to close its own data block (or fake a new one)."""
     return text.replace("DATA>>>", "DATA> >>").replace("<<<DATA", "<< <DATA")
 
@@ -228,7 +228,7 @@ class Session:
         return SessionResult(files, summary, n, bool(stop), stop, deleted=sorted(self.deleted), commands=commands)
 
     async def _prompt(self) -> str:
-        extra = "\n" + _inert(self.hooks.offered) if self.hooks.offered else ""
+        extra = "\n" + inert(self.hooks.offered) if self.hooks.offered else ""
         head = f"{self.base_prompt}\n{SESSION_GUIDE.replace(chr(10) + 'FINAL:', extra + chr(10) + 'FINAL:', 1)}"
         room = await self.hooks.room(len(head))
         budget = TRANSCRIPT_CHARS if room is None else max(1_500, min(TRANSCRIPT_CHARS, room))
@@ -237,7 +237,7 @@ class Session:
         for step in reversed(self.steps):  # newest first: the latest observation matters most
             block = (
                 f"Step {step.n}: {step.tool} {step.arguments} -> {'ok' if step.ok else 'FAILED'}\n"
-                f"{DATA_OPEN}\n{_inert(step.observation)}\n{DATA_CLOSE}"
+                f"{DATA_OPEN}\n{inert(step.observation)}\n{DATA_CLOSE}"
             )
             if used + len(block) > budget:
                 if not blocks:  # the latest step is always shown, shortened

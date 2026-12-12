@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from app.core.redact import redact_text
 from app.db.base import Database
 from app.db.models import TeamMember
 from app.knowledge import service as knowledge
@@ -52,6 +53,8 @@ class PlatformContext:
 
     async def save(self, scope: str, content: str, scope_id: str | None = None) -> dict[str, Any]:
         target = scope_id or await self.writable(scope)
+        if redact_text(content) != content:  # what an agent remembers comes back in later prompts
+            raise PlatformError("secret_refused", "This looks like it holds a secret; secrets are never remembered.")
         try:
             async with self.db.session() as s:
                 row = await memory.add(s, self.organization_id, scope, target, content, "agent")
@@ -66,7 +69,9 @@ class PlatformContext:
                 found = await memory.search(s, self.organization_id, scopes or await self.readable(), query)
         except EmbeddingError as exc:
             raise PlatformError("embedding_failed", str(exc)) from exc
-        return {"results": [{"scope": m.scope, "content": m.content, "score": round(x, 3)} for x, m in found]}
+        return {
+            "results": [{"id": m.id, "scope": m.scope, "content": m.content, "score": round(x, 3)} for x, m in found]
+        }
 
     async def retrieve(self, bases: list[str], query: str) -> dict[str, Any]:
         if not bases:

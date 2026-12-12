@@ -28,7 +28,7 @@ from app.services import policies
 from app.services.audit import audit
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
-from . import briefing, recovery, session, verify
+from . import briefing, recall, recovery, session, verify
 from . import prompts as P
 from .context import (
     Member,
@@ -685,6 +685,16 @@ class TaskRunner:
             f"{task.title}\n{task.description}\n{feedback or ''}",
             total_limit=briefing.TOTAL_CHARS if room is None else min(briefing.TOTAL_CHARS, room),
         )
+        notes = await recall.relevant(
+            self.d,
+            self.c,
+            worker,
+            task.id,
+            f"{task.title}\n{task.description}",
+            int(limits["recall_chars"]) if room is None else min(int(limits["recall_chars"]), room // 4),
+        )
+        if notes:
+            context = f"{context}\n\n{notes}" if context else notes
         data: dict[str, Any] = {}
         if steps > 0:
             files, summary, data = await self._session(task, worker, attempt, args, context, steps, limits)

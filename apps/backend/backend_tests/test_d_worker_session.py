@@ -135,6 +135,7 @@ async def test_hostile_file_text_and_bad_paths_cannot_widen_what_the_worker_may_
             act("write", path="/abs.py", content="x"),
             act("run", commands=["rm -rf /"]),
             act("shred", path="README.md"),
+            act("delete", path="../../etc/passwd"),
             act("write", path="calc.py", content=GOOD),
             "FINAL: done",
         ]

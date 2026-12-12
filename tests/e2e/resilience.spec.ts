@@ -56,6 +56,25 @@ test("reloading the provider page mid-request gives UNCERTAIN_SUBMISSION and nev
   await expect(card.getByText("No reply found on the page.")).toBeVisible();
 });
 
+test("a page reload mid-answer carries on reading it and never sends the prompt again", async ({ context, bridge }) => {
+  await installUserscript(context, bridge);
+  const { page, tabId } = await openPairedProvider(context, bridge);
+  await page.evaluate(() => sessionStorage.setItem("mock.persist", "1")); // the chat survives a reload, like a real one
+  await page.evaluate(setMode, "slow");
+  const sent = await bridge.api<Sent>("/v1/requests", { method: "POST", body: { tab_id: tabId, text: "survive me", idempotency_key: "reload-key-002" } });
+  const id = sent.data.request.request_id;
+  const reply = page.locator("[data-role='assistant']");
+  await expect(reply).toContainText("Mock reply", { timeout: 20_000 }); // accepted and being answered
+  await expect(reply).not.toContainText("second point");
+
+  await page.reload();
+
+  const read = async () => (await bridge.api<{ request: { status: string }; response?: { content: string } }>(`/v1/requests/${id}`)).data;
+  await expect.poll(async () => (await read()).request.status, { timeout: 45_000 }).toBe("completed");
+  expect((await read()).response?.content).toContain("second point"); // the whole answer, not the part before the reload
+  await expect(page.locator("[data-role='user']")).toHaveCount(1); // one submission
+});
+
 test("duplicate idempotency key submits once and returns the same request", async ({ context, bridge }) => {
   await installUserscript(context, bridge);
   const { page, tabId } = await openPairedProvider(context, bridge);

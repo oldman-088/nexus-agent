@@ -42,6 +42,37 @@
     banners.appendChild(div);
   }
 
+  // Opt-in (a test sets sessionStorage "mock.persist"): the conversation and a half-written answer survive a page
+  // reload, as they do on a real provider. Without it a reload starts an empty chat.
+  function remember(pending) {
+    if (!sessionStorage.getItem("mock.persist")) return;
+    var list = Array.prototype.map.call(messages.querySelectorAll(".msg"), function (m) {
+      return { role: m.getAttribute("data-role"), text: m.textContent };
+    });
+    sessionStorage.setItem("mock.chat", JSON.stringify({ messages: list, pending: pending || null }));
+  }
+
+  function stream(reply, pos, step) {
+    timer = setInterval(function () {
+      if (mode === "timeout" && pos > 12) return; // stalls forever while "generating"
+      pos = Math.min(reply.length, pos + 6);
+      current.textContent = reply.slice(0, pos);
+      remember(pos < reply.length ? { reply: reply, pos: pos, step: step } : null);
+      if (pos >= reply.length) finish();
+    }, step);
+  }
+
+  function restore() {
+    var saved = sessionStorage.getItem("mock.persist") && sessionStorage.getItem("mock.chat");
+    if (!saved) return;
+    var chat = JSON.parse(saved);
+    chat.messages.forEach(function (m) { addMessage(m.role, m.text); });
+    if (!chat.pending) return;
+    current = messages.querySelector(".msg:last-child");
+    setGenerating(true);
+    stream(chat.pending.reply, chat.pending.pos, chat.pending.step);
+  }
+
   function addMessage(role, text) {
     var div = document.createElement("div");
     div.className = "msg";
@@ -132,15 +163,7 @@
       }, 300);
       return;
     }
-    var reply = replyFor(text);
-    var pos = 0;
-    var step = mode === "slow" ? 300 : 30;
-    timer = setInterval(function () {
-      if (mode === "timeout" && pos > 12) return; // stalls forever while "generating"
-      pos = Math.min(reply.length, pos + 6);
-      current.textContent = reply.slice(0, pos);
-      if (pos >= reply.length) finish();
-    }, step);
+    stream(replyFor(text), 0, mode === "slow" ? 300 : 30);
   }
 
   function showHumanCheck(onDone) {
@@ -221,5 +244,6 @@
     });
   }
 
+  restore();
   window.__mock = { setMode: setMode, mode: function () { return mode; } };
 })();

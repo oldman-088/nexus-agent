@@ -150,20 +150,14 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 
 الحدود: كشف الأسرار بأنماط معروفة (مفاتيح `sk-`/`key-`/`tok-` برقم، GitHub، AWS، Slack، PEM، Bearer). سر بصيغة أخرى لا يُكتشف. تغيير سلوك: لا يُدمج تغيير يضيف ما يطابقها، ولو كان بيانات اختبار وهمية.
 
-## P17 — أداة المتصفح للعمال
+## P17 — أداة المتصفح للعمال: متوقفة بانتظار قرار (`BROWSER_TOOL.md`)
 
-يُعاد استخدام: Browser Bridge (أوامر الصفحة)، `ToolGateway`، سياسات الموافقة.
-
-| معيار القبول | الاختبار |
+| المتاح اليوم (جلب صفحات `http_get`، ليس متصفحًا) | الاختبار |
 |---|---|
-| معطلة افتراضيًا وتحتاج تفعيلًا | ⬜ `test_the_browser_tool_is_off_by_default` |
-| قائمة نطاقات مسموحة | ⬜ `test_an_unlisted_domain_is_refused` |
-| لا وصول لكوكيز أو كلمات مرور | ⬜ `test_the_browser_tool_offers_no_cookie_or_password_operation` |
-| تعليمات الصفحة الضارة لا تُنفذ كصلاحية | ⬜ `test_malicious_page_instructions_do_not_widen_permissions` |
-| إلغاء ومهلة وتدقيق | ⬜ `test_browser_actions_are_cancellable_timed_and_audited` |
-
-خطر غير محسوم: أداة المتصفح تحتاج تحديد ما يدعمه الجسر من تصفح عام؛ الحالي مصمم لصفحات المزودين عبر
-userscript. يُحسم في بداية P17، والتشغيل الحقيقي مؤجل للتحقق النهائي.
+| معطل ما لم يُمنح | ✅ `test_page_reading_is_off_unless_the_agent_is_granted_it` |
+| قائمة نطاقات مسموحة | ✅ `test_an_unlisted_domain_is_refused` |
+| لا كوكيز، وتعليمات الصفحة لا توسّع الصلاحيات | ✅ `test_malicious_page_instructions_do_not_widen_permissions` |
+| أداة المتصفح نفسها | ⬜ غير منفذة |
 
 ## مؤجل إلى التحقق النهائي (بإذنك)
 

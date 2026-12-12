@@ -886,6 +886,15 @@ class WorkforceEngine:
                 pending_task.cancel()
             raise
 
+    async def _behind(self, ctx: MissionCtx, failed: Task) -> str:
+        """Names the tasks that could not start because they wait, directly or not, for the failed one."""
+        deps = await self._deps_of(ctx)
+        stuck = {failed.id}
+        while more := {t for t, needs in deps.items() if t not in stuck and stuck & set(needs)}:
+            stuck |= more
+        keys = sorted(t.key for t in await self._tasks_of(ctx) if t.id in stuck - {failed.id} and t.status == "pending")
+        return f" Blocked behind it: {', '.join(keys)}." if keys else ""
+
     async def _show_blocked(self, ctx: MissionCtx, m: Mission, blocked: bool) -> None:
         want = "running_with_blocked_tasks" if blocked else "running"
         async with self.d.db.session() as s:
@@ -1111,7 +1120,8 @@ class WorkforceEngine:
             await self._fail(
                 ctx,
                 "TASK_FAILED",
-                f"Task {failed.key} failed and the replan limit was reached: {(failed.error or {}).get('message', '')}",
+                f"Task {failed.key} failed and the replan limit was reached: {(failed.error or {}).get('message', '')}"
+                f"{await self._behind(ctx, failed)}",
             )
             return True
         await mtx(

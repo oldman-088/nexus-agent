@@ -1194,7 +1194,8 @@ class TaskRunner:
             raise AttemptFailed("NO_INDEPENDENT_REVIEWER", "Nobody may review their own change.", retry=False)
         await self._need(reviewer, "pr.review", task)
         diff = await self.c.repo.diff(pr.branch)
-        fixed = len(P.reviewer_prompt(pr.number, pr.title, pr.body, "", True, task.description))
+        objective = await self._objective()
+        fixed = len(P.reviewer_prompt(pr.number, pr.title, pr.body, "", True, task.description, objective))
         room = await self._prompt_room(reviewer, fixed)
         diff_room = briefing.REVIEW_TOTAL_CHARS if room is None else room // 2  # the diff may take half of what is left
         if len(diff) > diff_room:
@@ -1213,7 +1214,7 @@ class TaskRunner:
                 self.d,
                 self.c,
                 reviewer,
-                P.reviewer_prompt(pr.number, pr.title, pr.body, diff, strict, task.description, files=files),
+                P.reviewer_prompt(pr.number, pr.title, pr.body, diff, strict, task.description, objective, files),
                 task_id=task.id,
                 purpose=f"review:{pr.id}:{'strict' if strict else 'first'}",
             )

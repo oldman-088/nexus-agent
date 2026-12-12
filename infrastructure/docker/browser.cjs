@@ -21,8 +21,12 @@ for (const [address, bits] of [
   ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
   ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 4], ["240.0.0.0", 4],
 ]) PRIVATE.addSubnet(address, bits, "ipv4");
-for (const [address, bits] of [["::", 128], ["::1", 128], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8], ["64:ff9b::", 96]])
-  PRIVATE.addSubnet(address, bits, "ipv6");
+for (const [address, bits] of [
+  ["::", 96], // unspecified, loopback and the old "IPv4-compatible" form
+  ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8], ["100::", 64],
+  // forms that carry an IPv4 address inside them, which could be a private one
+  ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["2001::", 32], ["2002::", 16],
+]) PRIVATE.addSubnet(address, bits, "ipv6");
 
 // Tests only: names that stand for a local server. Read from the environment, which the container is never given.
 const TEST_HOSTS = JSON.parse(process.env.NEXUS_BROWSER_TEST_HOSTS || "{}");

@@ -364,6 +364,8 @@ def test_a_name_is_looked_up_once_and_the_checked_address_is_the_one_used() -> N
 def test_any_private_address_in_the_answer_refuses_the_name() -> None:
     bad = ["127.0.0.1", "10.1.2.3", "169.254.169.254", "192.168.1.1", "172.17.0.1", "::1", "fe80::1", "fd00::1"]
     bad.append("::ffff:127.0.0.1")
+    # IPv6 forms that carry 127.0.0.1 or a private address inside them
+    bad += ["::127.0.0.1", "2002:7f00:1::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "64:ff9b::a00:1"]
     out = node(
         f"""
         (async () => {{

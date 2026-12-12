@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -825,11 +826,15 @@ class TaskRunner:
         ) -> list[verify.CommandResult]:
             assert self.d.verifier is not None
             files, missing = await verify.snapshot(repo, "main", written, deleted)
-            return verify.not_checked(commands, files, missing) or await self.d.verifier.run(
-                ref, verify.workdir_for(task.key, attempt), files, commands
-            )
+            async with self._alive(task.id):  # checks of one mission take turns
+                return verify.not_checked(commands, files, missing) or await self.d.verifier.run(
+                    ref, verify.workdir_for(task.key, attempt), files, commands
+                )
 
         def alive() -> None:
+            if self.c.pausing:  # between two steps: nothing is lost, the session continues after "resume"
+                self.c.stop_reason[task.id] = "paused"
+                raise asyncio.CancelledError
             self.c.activity[task.id] = time.monotonic()
 
         shared, offered = await self._shared_tools(worker)
@@ -858,21 +863,15 @@ class TaskRunner:
                 event_prefix="workforce.",
             )
 
-            async def beat() -> None:  # waiting for the owner or for the tool is not a stalled worker
-                while True:
-                    alive()
-                    await asyncio.sleep(1)
-
-            ticker = asyncio.create_task(beat())
             try:
-                return await run_tool_call(self.d.tools, ctx, tool, args, f"{call_id}:s{n}")
+                async with self._alive(task.id):  # waiting for the owner or for the tool is not a stalled worker
+                    return await run_tool_call(self.d.tools, ctx, tool, args, f"{call_id}:s{n}")
             except asyncio.CancelledError:
                 asked = state.get("pending") or {}
                 if asked.get("kind") == "approval":  # nobody can answer it any more: the resumed step asks again
                     await asyncio.shield(self._expire_approval(str(asked["approval_id"])))
                 raise
             finally:
-                ticker.cancel()
                 self.c.excluded_s += ctx.excluded_s  # time spent waiting for the owner
                 state.pop("pending", None)
 
@@ -920,6 +919,21 @@ class TaskRunner:
             },  # what it checked while working decides again, on what it ships
         )
 
+    @contextlib.asynccontextmanager
+    async def _alive(self, task_id: str) -> AsyncIterator[None]:
+        """Keep the task's sign of life fresh while it waits for something that has its own time limit."""
+
+        async def beat() -> None:
+            while True:
+                self.c.activity[task_id] = time.monotonic()
+                await asyncio.sleep(1)
+
+        ticker = asyncio.create_task(beat())
+        try:
+            yield
+        finally:
+            ticker.cancel()
+
     async def _expire_approval(self, approval_id: str) -> None:
         async with self.d.db.session() as s:
             row = await s.get(Approval, approval_id)
@@ -960,9 +974,10 @@ class TaskRunner:
         repo = self.c.repo
         files, missing = await verify.snapshot(repo, branch)
         ref = RunRef(self.c.organization_id, self.c.run_id, worker.agent_id, "workforce")
-        results = verify.not_checked(commands, files, missing) or await self.d.verifier.run(
-            ref, verify.workdir_for(task.key, attempt), files, commands
-        )
+        async with self._alive(task.id):
+            results = verify.not_checked(commands, files, missing) or await self.d.verifier.run(
+                ref, verify.workdir_for(task.key, attempt), files, commands
+            )
         report = verify.render(results, refused)
         if any(r.ran and not r.passed for r in results):
             raise AttemptFailed("CHECKS_FAILED", "A check the worker ran in the sandbox failed.", feedback=report)

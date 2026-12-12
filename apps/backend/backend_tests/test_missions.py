@@ -376,7 +376,8 @@ async def test_rejected_merge_closes_the_pr_and_leaves_main_untouched(env: Env) 
 
 
 async def test_conflicting_changes_are_detected_and_redone_on_top_of_main(env: Env) -> None:
-    t = await make_team(env, coders=2)
+    # A conflict needs both workers to start from the same main: a slow model keeps them overlapping under load.
+    t = await make_team(env, coders=2, delay=250)
     m = await new_mission(env, t["team"]["id"], objective="Build it [conflict]", auto_approve_plan=True)
     d = await drive(env, m["id"])
     assert d["mission"]["status"] == "completed"

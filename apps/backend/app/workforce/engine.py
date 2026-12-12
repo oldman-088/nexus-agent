@@ -869,7 +869,9 @@ class WorkforceEngine:
                             raise exc
                 else:
                     await asyncio.sleep(TICK_S)
+            ctx.pausing = (await self._mission(ctx)).status == "paused"
             await self._drain_for_stop(ctx, running, "stop")
+            ctx.pausing = False
             m = await self._mission(ctx)
             await self._save_active(ctx, started_mark)
             del m
@@ -1341,8 +1343,7 @@ class WorkforceEngine:
                     )
                 ).scalars():
                     if not await recovery.resume_in_place(s, m, t, count_attempt=True):
-                        saved = self.d.checkpoints.load(m.id, t.id)
-                        if saved is not None and saved["ident"].get("attempt") == t.attempts:
+                        if self.d.checkpoints.take_resume(m.id, t.id, t.attempts):
                             t.attempts = max(0, t.attempts - 1)  # same attempt, same worker: the session continues
                         else:
                             t.assigned_agent_id = None

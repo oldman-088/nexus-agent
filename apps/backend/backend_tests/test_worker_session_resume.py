@@ -278,3 +278,66 @@ def test_a_checkpoint_is_private_and_only_the_same_attempt_gets_it(tmp_path: Any
     assert store.load("m", "t") is None
     store.drop_mission("m")
     assert not (tmp_path / "sessions" / "m").exists()
+
+
+async def test_pause_stops_between_steps_and_resume_continues_the_same_session(env: Env) -> None:
+    asked, release = asyncio.Event(), asyncio.Event()
+
+    class Held(FuncConnection):
+        async def stream(self, request: Any) -> Any:
+            if request.messages[-1].content.splitlines()[0] == P.WORKER and not release.is_set():
+                asked.set()
+                await release.wait()
+            async for chunk in super().stream(request):
+                yield chunk
+
+    team = await make_team(env, coders=1, delay=5)
+    script = Script([act("list"), WRITE, "FINAL: done after the pause"])
+    use(env, Held(script, 5))
+    m = await new_mission(env, team["team"]["id"], objective="Write an add function", **STEPS)
+    driver = asyncio.create_task(drive(env, m["id"]))
+    await asyncio.wait_for(asked.wait(), 30)
+    driver.cancel()
+    assert (await env.api("POST", f"/missions/{m['id']}/pause")).status_code == 200
+    release.set()  # the step in progress finishes; no further step may start
+    for _ in range(200):
+        if not env.c.workforce.is_live(m["id"]):
+            break
+        await asyncio.sleep(0.05)
+    assert not env.c.workforce.is_live(m["id"]) and len(script.prompts) == 1
+    assert (await env.api("POST", f"/missions/{m['id']}/resume")).status_code == 200
+    d = await drive(env, m["id"])
+    assert d["mission"]["status"] == "completed", d["mission"]["error"]
+    assert d["tasks"][0]["attempts"] == 1 and len(script.prompts) == 3  # step 1 was not asked again
+    assert "Step 1: list" in script.prompts[1]
+
+
+def test_restarting_again_and_again_without_progress_stops_resuming(tmp_path: Any) -> None:
+    store = Checkpoints(tmp_path)
+    store.save("m", "t", {"attempt": 1}, {"n": 2})
+    assert [store.take_resume("m", "t", 1) for _ in range(5)] == [True, True, True, False, False]
+    store.save("m", "t", {"attempt": 1}, {"n": 2})
+    assert store.take_resume("m", "t", 1)
+    store.save("m", "t", {"attempt": 1}, {"n": 3})  # a step was finished: the count starts again
+    assert [store.take_resume("m", "t", 1) for _ in range(3)] == [True] * 3
+    assert not store.take_resume("m", "t", 2)
+
+
+async def test_checks_waiting_their_turn_are_not_taken_for_a_stalled_worker(env: Env) -> None:
+    class Slow(Checker):
+        async def run(self, *a: Any) -> Any:
+            await asyncio.sleep(2.5)
+            return await super().run(*a)
+
+    script = Script([WRITE, act("run", commands=["python3 calc.py"]), "FINAL: ok"])
+    team = await make_team(env, coders=1, delay=5)
+    use(env, FuncConnection(script, 5))
+    env.c.workforce.d.verifier = Slow()
+    m = await new_mission(
+        env, team["team"]["id"], objective="Write an add function", limits={"worker_steps": 5, "stall_s": 2}
+    )
+    d = await drive(env, m["id"])
+    assert d["mission"]["status"] == "completed", d["mission"]["error"]
+    assert d["tasks"][0]["attempts"] == 1
+    evs = await events(env, d["mission"]["run_id"])
+    assert not [e for e in evs if e["event_type"] == "task.failed"]

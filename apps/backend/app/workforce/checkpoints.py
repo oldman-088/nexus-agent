@@ -15,6 +15,9 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
+# restarts in a row, without finishing a step, after which an attempt is counted like any other
+MAX_RESUMES = 3
+
 
 class Checkpoints:
     def __init__(self, root: Path) -> None:
@@ -48,6 +51,20 @@ class Checkpoints:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
+
+    def take_resume(self, mission_id: str, task_id: str, attempt: int) -> bool:
+        """After a restart: may this attempt continue from its saved session? Counts the try; the next saved step
+        resets the count."""
+        data = self.load(mission_id, task_id)
+        if data is None or data["ident"].get("attempt") != attempt:
+            return False
+        tries = int(data["state"].get("resumes", 0)) + 1
+        if tries > MAX_RESUMES:
+            self.drop(mission_id, task_id)
+            return False
+        data["state"]["resumes"] = tries
+        self.save(mission_id, task_id, data["ident"], data["state"])
+        return True
 
     def drop(self, mission_id: str, task_id: str) -> None:
         self._path(mission_id, task_id).unlink(missing_ok=True)

@@ -131,6 +131,7 @@ class MissionCtx:
     live: dict[str, tuple[str, asyncio.Task[None]]] = field(default_factory=dict)  # task id -> (agent id, asyncio task)
     stop_reason: dict[str, str] = field(default_factory=dict)  # task id -> why it was cancelled
     excluded_s: float = 0.0
+    pausing: bool = False  # a working session stops at its next step boundary (its state is saved)
     call_timeout_s: float = 180.0
     call_retries: int = 2  # resends after a link failure that gave no answer
     call_retry_wait_s: float = 30.0  # a dropped browser tab needs about this long to reconnect

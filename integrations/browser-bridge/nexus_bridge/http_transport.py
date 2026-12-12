@@ -12,7 +12,6 @@ preflight that the bridge refuses for any origin but the NEXUS app. Only a users
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import time
 import uuid
@@ -39,6 +38,7 @@ class VirtualSocket:
         self.inbox: asyncio.Queue[str | None] = asyncio.Queue()
         self.outbox: asyncio.Queue[str] = asyncio.Queue()
         self.closed: dict[str, Any] | None = None
+        self.ended = asyncio.Event()  # wakes a waiting poll: a close queues no message
         self.last_poll = time.monotonic()
 
     async def accept(self) -> None:
@@ -58,7 +58,19 @@ class VirtualSocket:
     async def close(self, code: int = 1000, reason: str = "") -> None:
         if self.closed is None:
             self.closed = {"code": code, "reason": reason}
+        self.ended.set()
         self.inbox.put_nowait(None)
+
+    async def next_message(self, wait_s: float) -> str | None:
+        """The next queued message, or None once the socket is closed or nothing came within ``wait_s``."""
+        message = asyncio.ensure_future(self.outbox.get())
+        ended = asyncio.ensure_future(self.ended.wait())
+        try:
+            await asyncio.wait({message, ended}, timeout=wait_s, return_when=asyncio.FIRST_COMPLETED)
+            return message.result() if message.done() else None
+        finally:
+            message.cancel()
+            ended.cancel()
 
 
 class HttpSessions:
@@ -93,6 +105,7 @@ def build_http_router(hub: Hub) -> APIRouter:
         finally:
             if sock.closed is None:
                 sock.closed = {"code": 1000, "reason": ""}
+            sock.ended.set()
             # leave the socket for one last poll to read the close code, then forget it
             await asyncio.sleep(POLL_WAIT_S + 5)
             sessions.drop(sid)
@@ -125,8 +138,9 @@ def build_http_router(hub: Hub) -> APIRouter:
         sock = get(sid)
         sock.last_poll = time.monotonic()
         messages: list[str] = []
-        with contextlib.suppress(TimeoutError):
-            messages.append(await asyncio.wait_for(sock.outbox.get(), timeout=POLL_WAIT_S))
+        first = await sock.next_message(POLL_WAIT_S)
+        if first is not None:
+            messages.append(first)
         while not sock.outbox.empty() and len(messages) < 200:
             messages.append(sock.outbox.get_nowait())
         closed = sock.closed if sock.outbox.empty() else None

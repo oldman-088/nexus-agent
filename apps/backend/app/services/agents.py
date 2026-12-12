@@ -291,9 +291,7 @@ async def diff_versions(session: AsyncSession, ctx: AuthContext, agent_id: str, 
     return out
 
 
-async def policy_view(
-    session: AsyncSession, ctx: AuthContext, agent_id: str, gateway: ToolGateway
-) -> dict[str, Any]:
+async def policy_view(session: AsyncSession, ctx: AuthContext, agent_id: str, gateway: ToolGateway) -> dict[str, Any]:
     """What this agent may do and how it retries, per team it works in: the role's maximum, what the agent's own
     settings narrow it to, and the retry policy after the team and system ceilings. Read-only; nothing here grants."""
     from app.db.models import Team, TeamMember

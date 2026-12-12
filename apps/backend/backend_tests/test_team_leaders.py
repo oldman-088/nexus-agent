@@ -205,9 +205,10 @@ async def test_the_squads_view_shows_leader_members_directives_support_and_the_r
         "p1",
         "p2",
     }
-    assert next(r["task_key"] for r in sq["support_requests"]) == "p2" and "different approach" in sq[
-        "support_requests"
-    ][0]["text"]
+    assert (
+        next(r["task_key"] for r in sq["support_requests"]) == "p2"
+        and "different approach" in sq["support_requests"][0]["text"]
+    )
     assert any(s["task_key"] == "p2" and s["status"] == "failed" for s in sq["stuck"])
 
 

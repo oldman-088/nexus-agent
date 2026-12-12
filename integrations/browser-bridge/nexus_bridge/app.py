@@ -27,7 +27,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     hub = Hub(settings)
     default_browser = ManagedBrowser(
-        settings.cdp_url, settings.chrome_path, settings.cdp_port, settings.state_dir / "profiles" / "default", "Default"
+        settings.cdp_url,
+        settings.chrome_path,
+        settings.cdp_port,
+        settings.state_dir / "profiles" / "default",
+        "Default",
     )
     browser = BrowserPool(default_browser, settings.state_dir, settings.chrome_path, settings.cdp_port)
     guard = ProfileGuard(hub, browser, float(os.environ.get("NEXUS_GUARD_INTERVAL_S", "30") or 0) or 0.0)

@@ -65,7 +65,9 @@ CREATE INDEX IF NOT EXISTS ix_operations_status_updated ON operations (status, u
 """
 
 
-def payload_digest(kind: str, text: str | None = None, command: str | None = None, args: dict[str, Any] | None = None) -> str:
+def payload_digest(
+    kind: str, text: str | None = None, command: str | None = None, args: dict[str, Any] | None = None
+) -> str:
     """Identifies WHAT was asked, not where: a retry after a refresh may reach a different tab id."""
     body = {"kind": kind, "text": text, "command": command, "args": args or {}}
     return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()

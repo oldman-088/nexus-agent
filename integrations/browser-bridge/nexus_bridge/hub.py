@@ -260,9 +260,7 @@ class Hub:
             grace = self.settings.resume_grace_s
             if current.kind == "prompt" and grace > 0:
                 self._cancel_resume_timer(tab)
-                tab.resume_timer = asyncio.get_running_loop().call_later(
-                    grace, self.expire_uncertain, tab, current
-                )
+                tab.resume_timer = asyncio.get_running_loop().call_later(grace, self.expire_uncertain, tab, current)
             else:
                 self.expire_uncertain(tab, current)
         for req in list(tab.side.values()):
@@ -296,7 +294,7 @@ class Hub:
         )
 
     def on_reconnect_inflight(self, tab: TabSession, request_id: str, resuming: bool) -> bool:
-        """A page that reloaded while working on ``request_id`` says hello. Returns True if the request keeps running."""
+        """A page that reloaded while working on ``request_id`` says hello. True if the request keeps running."""
         req = tab.current
         if req is None or req.request_id != request_id or req.final:
             return False
@@ -375,7 +373,9 @@ class Hub:
         if rec is None:  # pragma: no cover - the key vanished between two reads
             raise HubError("idempotency_unavailable", "The request could not be recorded.", 503)
         if rec.digest != digest:
-            raise HubError("idempotency_key_conflict", "This idempotency key was already used for a different request.", 409)
+            raise HubError(
+                "idempotency_key_conflict", "This idempotency key was already used for a different request.", 409
+            )
         return self._from_record(rec)
 
     def _from_record(self, rec: Record) -> BridgeRequest:

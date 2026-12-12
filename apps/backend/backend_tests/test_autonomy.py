@@ -169,7 +169,10 @@ async def test_a_link_failure_with_no_answer_is_sent_again_after_a_wait(env: Env
 def test_broken_worker_json_is_rescued_by_its_keys() -> None:
     from app.workforce.plan import extract_json, lenient_worker_json
 
-    broken = '{"summary":"adds greet","files":[{"path":"greet.py","content":"def greet(n):\\n    return "Hello, " + n"},{"path":"a/b.txt","content":"x\\ty"}]}'
+    broken = (
+        '{"summary":"adds greet","files":[{"path":"greet.py","content":"def greet(n):\\n    return "Hello, " + n"},'
+        '{"path":"a/b.txt","content":"x\\ty"}]}'
+    )
     try:
         extract_json(broken)
         raise AssertionError("should not be valid JSON")

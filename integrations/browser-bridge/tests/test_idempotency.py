@@ -34,9 +34,10 @@ def crash_copy(settings: Settings, name: str) -> Settings:
     """What is on disk at this very moment, as if the process had died here (no graceful shutdown ran)."""
     target = settings.state_dir.parent / name
     shutil.copytree(settings.state_dir, target, ignore=shutil.ignore_patterns("idempotency.sqlite3*"))
-    with sqlite3.connect(settings.state_dir / "idempotency.sqlite3") as src, sqlite3.connect(
-        target / "idempotency.sqlite3"
-    ) as dst:
+    with (
+        sqlite3.connect(settings.state_dir / "idempotency.sqlite3") as src,
+        sqlite3.connect(target / "idempotency.sqlite3") as dst,
+    ):
         src.backup(dst)
     return dataclasses.replace(settings, state_dir=target)
 
@@ -47,7 +48,7 @@ def post(client: TestClient, tab_id: str, text: str, key: str) -> Any:
 
 def test_the_same_key_with_a_different_payload_is_refused_and_nothing_is_queued(client: TestClient) -> None:
     device_id, credential = pair(client)
-    (ctx, ws), welcome = connect_tab(client, device_id, credential)
+    (ctx, _ws), welcome = connect_tab(client, device_id, credential)
     try:
         tab = welcome["tab_id"]
         first = post(client, tab, "write the report", "key-conflict-1")
@@ -84,7 +85,9 @@ def test_a_completed_request_is_answered_from_the_record_after_the_bridge_restar
         assert post(c2, "x", "something else", "key-done-1").status_code == 409  # still bound to its payload
 
 
-def test_a_request_the_page_had_received_becomes_uncertain_after_a_restart_and_is_never_resent(settings: Settings) -> None:
+def test_a_request_the_page_had_received_becomes_uncertain_after_a_restart_and_is_never_resent(
+    settings: Settings,
+) -> None:
     with running(settings) as c1:
         device_id, credential = pair(c1)
         (ctx, ws), welcome = connect_tab(c1, device_id, credential)
@@ -94,7 +97,9 @@ def test_a_request_the_page_had_received_becomes_uncertain_after_a_restart_and_i
         ctx.__exit__(None, None, None)
     with running(crashed) as c2:
         rec = hub_of(c2).idem.get("key-flight-1")
-        assert rec is not None and rec.status == "uncertain" and rec.error and rec.error["code"] == "UNCERTAIN_SUBMISSION"
+        assert (
+            rec is not None and rec.status == "uncertain" and rec.error and rec.error["code"] == "UNCERTAIN_SUBMISSION"
+        )
         dup = post(c2, "gone", "post this once", "key-flight-1").json()
         assert dup["duplicate"] is True and dup["request"]["request_id"] == rid
         assert dup["response"]["status"] == "uncertain"
@@ -143,15 +148,25 @@ def test_a_request_evicted_from_memory_is_still_recognised(client: TestClient) -
 
 def test_retention_removes_only_old_finished_records(tmp_path: Any) -> None:
     store = IdempotencyStore(tmp_path / "s", retention_s=100)
-    for key, status in (("done", "completed"), ("fail", "failed"), ("stop", "cancelled"), ("unsure", "uncertain"),
-                        ("queued", "queued"), ("busy", "running")):
+    for key, status in (
+        ("done", "completed"),
+        ("fail", "failed"),
+        ("stop", "cancelled"),
+        ("unsure", "uncertain"),
+        ("queued", "queued"),
+        ("busy", "running"),
+    ):
         assert store.create(key=key, request_id=f"r_{key}", kind="prompt", digest="d", tab_id="t", timeout_ms=1)
         if status not in ("queued",):
             store.update(f"r_{key}", status=status, dispatched=status in ("running", "uncertain"), finished=True)
     assert store.prune(now=time.time() + 50) == 0  # nothing is old enough yet
     removed = store.prune(now=time.time() + 1000)
     assert removed == 3
-    assert {k for k in ("done", "fail", "stop", "unsure", "queued", "busy") if store.get(k)} == {"unsure", "queued", "busy"}
+    assert {k for k in ("done", "fail", "stop", "unsure", "queued", "busy") if store.get(k)} == {
+        "unsure",
+        "queued",
+        "busy",
+    }
     # a late event never rewrites a final answer
     store.update("r_unsure", status="completed", content="late")
     rec = store.get("unsure")
@@ -160,7 +175,13 @@ def test_retention_removes_only_old_finished_records(tmp_path: Any) -> None:
 
 def test_concurrent_creation_of_one_key_has_one_winner(tmp_path: Any) -> None:
     store = IdempotencyStore(tmp_path / "s")
-    kw: dict[str, Any] = {"key": "k", "kind": "prompt", "digest": payload_digest("prompt", text="x"), "tab_id": "t", "timeout_ms": 1}
+    kw: dict[str, Any] = {
+        "key": "k",
+        "kind": "prompt",
+        "digest": payload_digest("prompt", text="x"),
+        "tab_id": "t",
+        "timeout_ms": 1,
+    }
     assert store.create(request_id="r1", **kw) is not None
     assert store.create(request_id="r2", **kw) is None
     rec = store.get("k")

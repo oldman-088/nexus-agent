@@ -18,7 +18,11 @@ def upgrade() -> None:
         "external_operations",
         sa.Column("id", sa.String(length=40), primary_key=True),
         sa.Column(
-            "organization_id", sa.String(length=40), sa.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+            "organization_id",
+            sa.String(length=40),
+            sa.ForeignKey("organizations.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
         ),
         sa.Column("op_key", sa.String(length=300), nullable=False),
         sa.Column("kind", sa.String(length=20), nullable=False),

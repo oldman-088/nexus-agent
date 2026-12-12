@@ -150,7 +150,7 @@ export function setText(el: HTMLElement, text: string): void {
     sel?.removeAllRanges();
     sel?.addRange(range);
   }
-  let ok = false;
+  let ok: boolean;
   try {
     ok = typeof document.execCommand === "function" && document.execCommand(text ? "insertText" : "delete", false, text || undefined);
   } catch {

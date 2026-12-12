@@ -65,7 +65,9 @@ class Settings:
             state_dir=Path(state_dir).expanduser() if state_dir else base.state_dir,
             adapters_dir=Path(adapters_dir).expanduser() if adapters_dir else base.adapters_dir,
             userscript_bundle=Path(bundle).expanduser() if bundle else base.userscript_bundle,
-            idempotency_retention_s=float(os.environ.get("NEXUS_IDEMPOTENCY_RETENTION_S", base.idempotency_retention_s)),
+            idempotency_retention_s=float(
+                os.environ.get("NEXUS_IDEMPOTENCY_RETENTION_S", base.idempotency_retention_s)
+            ),
             min_script_version=os.environ.get("NEXUS_MIN_SCRIPT_VERSION", base.min_script_version),
             app_origins=_env_list("NEXUS_APP_ORIGINS", base.app_origins),
             session_ttl_s=_env_int("NEXUS_SESSION_TTL_S", base.session_ttl_s),

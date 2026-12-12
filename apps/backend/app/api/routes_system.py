@@ -101,7 +101,8 @@ async def external_operations(
 
 @router.post("/external-operations/{op_id}/resolve")
 async def resolve_external_operation(op_id: str, body: ResolveBody, ctx: Ctx, session: Session) -> dict[str, Any]:
-    return ext_ops.view(await ext_ops.resolve(
+    return ext_ops.view(
+        await ext_ops.resolve(
             session, ctx, op_id, body.outcome, body.note, result=body.result, confirm_replay=body.confirm_replay
         )
     )

@@ -144,7 +144,7 @@ def build_http_router(hub: Hub) -> APIRouter:
         while True:
             await asyncio.sleep(15)
             now = time.monotonic()
-            for sid, sock in list(sessions.sockets.items()):
+            for sock in list(sessions.sockets.values()):
                 if sock.closed is None and now - sock.last_poll > IDLE_CLOSE_S:
                     logger.info("http userscript session idle, closing")
                     await sock.close(1001, "idle")

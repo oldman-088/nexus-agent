@@ -97,7 +97,9 @@ class BrowserPool:
                 self.default.name = str(raw["default_name"])[:MAX_NAME]
             for item in raw.get("profiles", []):
                 rec = ProfileRecord(
-                    id=str(item["id"]), name=str(item["name"])[:MAX_NAME], port=int(item["port"]),
+                    id=str(item["id"]),
+                    name=str(item["name"])[:MAX_NAME],
+                    port=int(item["port"]),
                     account=str(item.get("account") or "")[:MAX_ACCOUNT],
                 )
                 if _ID_RE.match(rec.id) and rec.id != DEFAULT_PROFILE_ID:
@@ -123,7 +125,11 @@ class BrowserPool:
     def _make(self, rec: ProfileRecord) -> ManagedBrowser:
         # The debugging URL is known up front, so a Chrome that survived a bridge restart is found again.
         return ManagedBrowser(
-            f"http://127.0.0.1:{rec.port}", self.chrome_path, rec.port, self.dir / "profiles" / rec.id, rec.name,
+            f"http://127.0.0.1:{rec.port}",
+            self.chrome_path,
+            rec.port,
+            self.dir / "profiles" / rec.id,
+            rec.name,
             self.user_data_dir,
         )
 

@@ -42,7 +42,7 @@ interface DeltaMsg {
 export function coalesceDeltas(messages: string[]): string[] {
   const out: Array<string | DeltaMsg> = [];
   for (const raw of messages) {
-    let msg: DeltaMsg | null = null;
+    let msg: DeltaMsg | null;
     try {
       msg = JSON.parse(raw) as DeltaMsg;
     } catch {

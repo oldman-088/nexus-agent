@@ -317,10 +317,12 @@ def test_reloaded_page_resumes_its_accepted_request(settings: Settings) -> None:
         ctx2 = open_page(client)
         ws2 = ctx2.__enter__()
         try:
-            ws2.send_json(hello("tabkey0001", device_id=device_id, credential=credential, inflight_request_id=rid, resuming=True))
+            ws2.send_json(
+                hello("tabkey0001", device_id=device_id, credential=credential, inflight_request_id=rid, resuming=True)
+            )
             assert ws2.receive_json()["type"] == "welcome"
             ws2.send_json({"type": "result", "request_id": rid, "ok": True, "content": "the answer"})
-            wait_for(lambda: request_status(client, rid) == "completed")
+            wait_for(lambda c=client, r=rid: request_status(c, r) == "completed")
             assert client.get(f"/v1/requests/{rid}").json()["response"]["content"] == "the answer"
         finally:
             ctx2.__exit__(None, None, None)
@@ -330,7 +332,9 @@ def test_reload_without_resuming_ends_the_request_as_uncertain(settings: Setting
     for client in _grace_client(settings):
         device_id, credential = pair(client)
         (ctx, ws), welcome = connect_tab(client, device_id, credential)
-        rid = client.post("/v1/requests", json={"tab_id": welcome["tab_id"], "text": "a"}).json()["request"]["request_id"]
+        rid = client.post("/v1/requests", json={"tab_id": welcome["tab_id"], "text": "a"}).json()["request"][
+            "request_id"
+        ]
         recv_until(ws, "prompt")
         ctx.__exit__(None, None, None)
         ctx2 = open_page(client)
@@ -338,7 +342,7 @@ def test_reload_without_resuming_ends_the_request_as_uncertain(settings: Setting
         try:
             ws2.send_json(hello("tabkey0001", device_id=device_id, credential=credential, inflight_request_id=rid))
             assert ws2.receive_json()["type"] == "welcome"
-            wait_for(lambda: request_status(client, rid) == "uncertain")
+            wait_for(lambda c=client, r=rid: request_status(c, r) == "uncertain")
         finally:
             ctx2.__exit__(None, None, None)
 

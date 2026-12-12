@@ -5,7 +5,9 @@ The model must answer with exactly one of::
     ACTION: {"tool": "<name>", "input": {...}}
     FINAL: <answer for the user>
 
-Parsing is strict. For chat-page connections (``plain_is_final``) a plain reply with no ACTION in it counts as the final answer. The runtime may ask the model to repair its answer a bounded number of times.
+Parsing is strict. For chat-page connections (``plain_is_final``) a plain reply with no ACTION in it counts as the
+final answer.
+The runtime may ask the model to repair its answer a bounded number of times.
 """
 
 from __future__ import annotations

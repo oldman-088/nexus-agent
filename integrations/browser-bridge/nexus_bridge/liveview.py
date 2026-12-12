@@ -164,7 +164,8 @@ class CdpSession:
 def write_chrome_profile_name(pdir: Path, name: str | None) -> None:
     """Write the profile's name into Chrome's own files, so the browser shows it (profile button, profile picker).
 
-    Chrome reads it from ``Local State`` (profile.info_cache) and ``Default/Preferences``. Cosmetic: never blocks a launch.
+    Chrome reads it from ``Local State`` (profile.info_cache) and ``Default/Preferences``. Cosmetic: never blocks
+    a launch.
     """
     if not name:
         return
@@ -311,12 +312,12 @@ class ManagedBrowser:
         if not self.name or not self.cdp_url:
             return
         script = (
-            "(()=>{const n=%s;if(window.__nxLabel===n)return;window.__nxLabel=n;"
+            "(()=>{const n=" + json.dumps(self.name) + ";if(window.__nxLabel===n)return;window.__nxLabel=n;"
             "if(window.__nxObs)window.__nxObs.disconnect();"
             "const fix=()=>{if(document.title!==n)document.title=n};"
             "window.__nxObs=new MutationObserver(fix);"
             "window.__nxObs.observe(document.documentElement,{subtree:true,childList:true,characterData:true});"
-            "fix()})()" % json.dumps(self.name)
+            "fix()})()"
         )
         try:
             targets = await self.targets()
@@ -418,13 +419,14 @@ class ManagedBrowser:
             "--disable-features=IntensiveWakeUpThrottling,CalculateNativeWinOcclusion",
         ]
         if url:
-            # A normal tabbed window (not --app): the desktop then groups every profile under the one Google Chrome icon.
+            # A normal tabbed window (not --app): the desktop then groups all profiles under the one Chrome icon.
             args.append(url)
         elif self.name:
-            # The window title follows the active page, so a start page titled with the profile's name labels the window.
-            page = f"<title>{html.escape(self.name)}</title><body style='font:24px sans-serif;padding:2em'>{html.escape(self.name)}"
+            # The window title follows the active page: a start page titled with the profile's name labels the window.
+            label = html.escape(self.name)
+            page = f"<title>{label}</title><body style='font:24px sans-serif;padding:2em'>{label}"
             args.append("data:text/html;charset=utf-8," + quote(page))
-        self.process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603, ASYNC220 - non-blocking spawn
+        self.process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603, ASYNC220
         self.cdp_url = f"http://127.0.0.1:{self.cdp_port}"
         for _ in range(40):
             if await self.reachable():

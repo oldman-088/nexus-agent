@@ -10,6 +10,7 @@
 // The proxy enforces the allowlist on every connection: pages, sub-resources, redirects and sockets alike. It reaches
 // only listed hosts at public addresses, connects to the very address it checked, and only reads (GET/HEAD). No
 // cookies or credentials are sent or kept; nothing survives the two containers.
+/* eslint-disable @typescript-eslint/no-require-imports -- a CommonJS script that node runs as it is, in the container */
 "use strict";
 
 const dns = require("node:dns").promises;

@@ -663,3 +663,9 @@ The new-mission dialog has a "required checks" field (one command per line, ar/e
 (Python only, at most 3). Test: `newMission.test.tsx`. Web unit tests 102 passed, mission browser tests 6 passed.
 Missions started from the manager chat have no such field.
 
+
+### Latest checkpoint
+`.nexus-recovery/checkpoint-20261212-213029.zip`
+SHA-256 `e425e683fe02196422f9e5e6697f3441f6b9dc9a80942f79740925bc118bdbe6`
+
+Next: the final validation (real Docker, providers, Browser Bridge), run with the owner.

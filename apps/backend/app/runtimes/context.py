@@ -53,6 +53,11 @@ class RunCtx:
     state: dict[str, Any] = field(default_factory=dict)
     excluded_s: float = 0.0  # time spent waiting for a person; not counted against the run's time limit
     started_mono: float = field(default_factory=time.monotonic)
+    # A mission worker borrows the tool layer inside a run it does not own: that run's status and state are the
+    # mission engine's, and events carry the task. An approval is waited for exactly as in a chat run.
+    owns_run: bool = True
+    task_id: str | None = None
+    event_prefix: str = ""
 
     @property
     def active_s(self) -> float:
@@ -91,6 +96,8 @@ async def tx(
         if run is None:
             return
         now = time.time()
+        if not ctx.owns_run:
+            status, save_state = None, False
         if status is not None:
             run.status = status
         if save_state:
@@ -101,10 +108,13 @@ async def tx(
             run.error = error
         if finished:
             run.finished_at = now
-        run.heartbeat_at = now
-        s.add(run)
+        if ctx.owns_run:
+            run.heartbeat_at = now
+            s.add(run)
         await s.flush()
         for event_type, payload in events or []:
+            if ctx.event_prefix and "tool" in payload:
+                payload = {**payload, "tool": ctx.event_prefix + str(payload["tool"])}
             await append_event(
                 s,
                 organization_id=ctx.organization_id,
@@ -112,6 +122,7 @@ async def tx(
                 payload=payload,
                 run_id=ctx.run_id,
                 agent_id=ctx.agent_id,
+                task_id=ctx.task_id,
             )
         if extra is not None:
             await extra(s)

@@ -180,7 +180,9 @@ async def run_tool_call(
     # can recognise it; an action that was really done and observed before gets the next number.
     what = ext.digest({"tool": name, "input": prepared.input})[:16]
     done = ctx.state.setdefault("op_done", {})
-    op_key = f"tool:{ctx.run_id}:{what}:{int(done.get(what, 0))}"
+    # (inside a mission, several tasks share one run: each task's actions are its own)
+    scope = "" if ctx.owns_run else f"{ctx.task_id}:{ctx.state.get('op_scope', '')}:"
+    op_key = f"tool:{ctx.run_id}:{scope}{what}:{int(done.get(what, 0))}"
 
     def observed() -> None:  # the result reached the agent: asking for the same thing again is a new action
         done[what] = int(done.get(what, 0)) + 1

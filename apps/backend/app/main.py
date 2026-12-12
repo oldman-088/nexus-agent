@@ -159,6 +159,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
             build_connection=build,
             repos_dir=repos_dir,
             verifier=SandboxVerifier(sandbox),
+            tools=deps,
         )
     )
 

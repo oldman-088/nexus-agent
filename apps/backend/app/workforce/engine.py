@@ -316,6 +316,7 @@ class WorkforceEngine:
             finished=True,
             events=[("run.failed", {"code": code, "message": message}, None, None)],
         )
+        self.d.checkpoints.drop_mission(ctx.mission_id)
         await mission_chat.post_report(self.d.db, ctx.mission_id)
 
     async def _finish_cancel(self, ctx: MissionCtx) -> None:
@@ -352,6 +353,7 @@ class WorkforceEngine:
             extra=upd,
             events=[("run.cancelled", {"reason": "cancelled by the owner"}, None, None)],
         )
+        self.d.checkpoints.drop_mission(ctx.mission_id)
         await mission_chat.post_report(self.d.db, ctx.mission_id)
 
     # ------------------------------------------------------------------ planning
@@ -1053,7 +1055,10 @@ class WorkforceEngine:
                 await recovery.resume_in_place(s, m, t, count_attempt=reason == "stalled")
             if reason == "agent_stop" and t.assigned_agent_id:
                 t.excluded_agents = [*(t.excluded_agents or []), t.assigned_agent_id]
-            t.status, t.assigned_agent_id = "pending", None
+            keep = reason not in ("stalled", "agent_stop") and self.d.checkpoints.load(ctx.mission_id, task_id)
+            t.status = "pending"
+            if not keep:  # a saved session belongs to its worker: keep it for them
+                t.assigned_agent_id = None
 
         async with self.d.db.session() as s:
             t = await s.get(Task, task_id)
@@ -1268,6 +1273,7 @@ class WorkforceEngine:
             finished=True,
             events=[("run.completed", {"output_chars": len(summary), "steps": len(results)}, None, None)],
         )
+        self.d.checkpoints.drop_mission(ctx.mission_id)
         await mission_chat.post_report(self.d.db, ctx.mission_id)
 
     # ------------------------------------------------------------------ restart recovery
@@ -1335,7 +1341,11 @@ class WorkforceEngine:
                     )
                 ).scalars():
                     if not await recovery.resume_in_place(s, m, t, count_attempt=True):
-                        t.assigned_agent_id = None
+                        saved = self.d.checkpoints.load(m.id, t.id)
+                        if saved is not None and saved["ident"].get("attempt") == t.attempts:
+                            t.attempts = max(0, t.attempts - 1)  # same attempt, same worker: the session continues
+                        else:
+                            t.assigned_agent_id = None
                     t.status = "pending"
                 if m.run_id:
                     for a in (

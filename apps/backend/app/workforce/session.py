@@ -3,12 +3,19 @@
 Instead of one JSON answer, the worker may answer each step with ``ACTION: {"tool": ..., "input": {...}}`` (the same
 text protocol the native runtime uses for connections without tool calling) and finish with ``FINAL: <summary>``.
 
-Tools (a fixed list; the model cannot add one):
+File tools (a fixed list; the model cannot add one):
 
 * ``list``  - the files of the working copy.
 * ``read``  - one file (a window of it for a big file).
 * ``write`` - create or replace one file in the working copy (nothing reaches the repository before the session ends).
+* ``delete`` - remove one file from the working copy.
 * ``run``   - check commands in the isolated sandbox, on exactly the working copy (see ``verify``).
+
+Besides these, the platform tools the owner gave the agent (knowledge, memory, MCP, ...) go through the same tool layer
+chat runs use (``runtimes.tooling.run_tool_call``): allow-list, permissions, approval policy, ledger, audit.
+
+The session's state is handed to ``save`` after the model answers and after every step, and can be restored, so an
+interrupted attempt continues where it stopped and repeats the same call rather than asking for a new one.
 
 Every call is authorized here, at execution time, against the member's role and saved permissions; the model's words
 decide nothing but which tool is asked for. Paths are validated the same way as in a pull request. Whatever a file or a
@@ -21,7 +28,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from app.core.redact import redact_text
@@ -30,13 +37,13 @@ from app.software_team.gitrepo import MAX_FILE_BYTES, GitError, safe_path
 
 from . import verify
 
-TOOLS = ("list", "read", "write", "run", "knowledge")
+TOOLS = ("list", "read", "write", "delete", "run")
 PERMISSION = {
     "list": "task.execute",
     "read": "task.execute",
     "write": "task.execute",
+    "delete": "task.execute",
     "run": "sandbox.exec",
-    "knowledge": "task.execute",  # and only the knowledge bases the owner granted this agent (see task_runner)
 }
 READ_CHARS = 12_000  # one read answers with at most this much of a file
 OBSERVATION_CHARS = 6_000
@@ -50,6 +57,7 @@ SESSION_GUIDE = (
     'ACTION: {"tool": "list", "input": {}}\n'
     'ACTION: {"tool": "read", "input": {"path": "rel/path.py", "start": 0}}\n'
     'ACTION: {"tool": "write", "input": {"path": "rel/path.py", "content": "the whole file"}}\n'
+    'ACTION: {"tool": "delete", "input": {"path": "rel/old.py"}}\n'
     'ACTION: {"tool": "run", "input": {"commands": ["python3 -m unittest -q"]}}\n'
     "FINAL: <what you did and any assumption>\n"
     "A write replaces the whole file. Look at what exists first, run your checks, read the output and fix "
@@ -84,6 +92,7 @@ class SessionResult:
     summary: str
     steps: int
     stopped_by_limit: bool = False
+    deleted: list[str] = field(default_factory=list)
     commands: list[str] = field(default_factory=list)  # the checks it asked for: run again on the final files
     legacy: dict[str, Any] | None = None  # the worker answered with the one-shot JSON instead (still honoured)
 
@@ -100,9 +109,15 @@ class Hooks:
     alive: Callable[[], None]
     list_main: Callable[[], Awaitable[list[tuple[str, int]]]]
     read_main: Callable[[str], Awaitable[str | None]]
-    # (files written so far, commands) -> results, on the whole project with those files on top
-    run_checks: Callable[[dict[str, str], list[verify.Command]], Awaitable[list[verify.CommandResult]]] | None = None
-    search_knowledge: Callable[[str], Awaitable[str]] | None = None  # only for an agent the owner granted knowledge
+    # (files written, files deleted, commands) -> results, on the whole project with those changes applied
+    run_checks: (
+        Callable[[dict[str, str], set[str], list[verify.Command]], Awaitable[list[verify.CommandResult]]] | None
+    ) = None
+    shared: frozenset[str] = frozenset()  # names of platform tools: the tool layer decides whether each may run
+    offered: str = ""  # prompt lines describing the platform tools this agent holds
+    # (step, tool, arguments, the tool layer's state) -> its observation; it records the events itself
+    call_tool: Callable[[int, str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
+    save: Callable[[dict[str, Any]], None] | None = None
 
 
 @dataclass
@@ -111,32 +126,66 @@ class Session:
     hooks: Hooks
     max_steps: int
     written: dict[str, str] = field(default_factory=dict)
+    deleted: set[str] = field(default_factory=set)
+    n: int = 0  # steps completed
+    invalid: int = 0
+    pending: str | None = None  # the model's reply of the step in progress
+    tool_state: dict[str, Any] = field(default_factory=dict)  # which platform actions were already observed
     steps: list[Step] = field(default_factory=list)
     status: str | None = None  # of the last run call: see verify.verdict
     checks: dict[str, bool] = field(default_factory=dict)  # command -> did it fail last time; oldest first
 
+    def state(self) -> dict[str, Any]:
+        return {
+            "n": self.n,
+            "invalid": self.invalid,
+            "pending": self.pending,
+            "written": self.written,
+            "deleted": sorted(self.deleted),
+            "checks": self.checks,
+            "steps": [asdict(step) for step in self.steps],
+            "tool_state": self.tool_state,
+        }
+
+    def restore(self, state: dict[str, Any]) -> None:
+        self.n, self.invalid = int(state["n"]), int(state["invalid"])
+        self.pending = state["pending"]
+        self.written, self.deleted = dict(state["written"]), set(state["deleted"])
+        self.checks = dict(state["checks"])
+        self.steps = [Step(**step) for step in state["steps"]]
+        self.tool_state = dict(state["tool_state"])
+
+    def _save(self) -> None:
+        if self.hooks.save is not None:
+            self.hooks.save(self.state())
+
     async def run(self) -> SessionResult:
-        invalid = 0
-        for n in range(1, self.max_steps + 1):
+        while self.n < self.max_steps:
             self.hooks.alive()
-            reply = await self.hooks.ask(await self._prompt(), n)
+            n = self.n + 1
+            if self.pending is None:
+                self.pending = await self.hooks.ask(await self._prompt(), n)
+                self._save()
+            reply = self.pending
             parsed = textproto.parse(reply)
             if parsed.kind == "invalid" and n == 1 and (data := self.hooks.one_shot(reply)) is not None:
                 return SessionResult([], str(data.get("summary") or ""), 1, legacy=data)
             if parsed.kind == "final":
                 return self._done(parsed.text, n)
             if parsed.kind == "invalid":
-                invalid += 1
-                if invalid > MAX_INVALID_IN_A_ROW:
+                self.invalid += 1
+                if self.invalid > MAX_INVALID_IN_A_ROW:
                     raise SessionFailed(
                         "BAD_WORKER_OUTPUT",
                         f"The worker did not follow the step protocol ({parsed.problem}). Start: {reply[:200]!r}",
                         "Answer each step with ACTION: {...} or FINAL: <summary>, nothing else.",
                     )
                 self.steps.append(Step(n, "-", "", False, f"Not understood: {parsed.problem}"))
-                continue
-            invalid = 0
-            await self._act(n, parsed.tool, parsed.input or {})
+            else:
+                self.invalid = 0
+                await self._act(n, parsed.tool, parsed.input or {})
+            self.n, self.pending = n, None
+            self._save()
         return self._done("Step limit reached before the worker said it was finished.", self.max_steps, True)
 
     def _done(self, summary: str, n: int, limit: bool = False) -> SessionResult:
@@ -144,14 +193,10 @@ class Session:
         # at most MAX_COMMANDS can be run again: what last failed goes first, so other commands cannot push it out
         newest = list(reversed(self.checks))
         commands = sorted(newest, key=lambda c: not self.checks[c])[: verify.MAX_COMMANDS]
-        return SessionResult(files, summary, n, stopped_by_limit=limit, commands=commands)
+        return SessionResult(files, summary, n, stopped_by_limit=limit, deleted=sorted(self.deleted), commands=commands)
 
     async def _prompt(self) -> str:
-        extra = (
-            '\nACTION: {"tool": "knowledge", "input": {"query": "what you need to know"}}'
-            if self.hooks.search_knowledge is not None
-            else ""
-        )
+        extra = "\n" + _inert(self.hooks.offered) if self.hooks.offered else ""
         head = f"{self.base_prompt}\n{SESSION_GUIDE.replace(chr(10) + 'FINAL:', extra + chr(10) + 'FINAL:', 1)}"
         room = await self.hooks.room(len(head))
         budget = TRANSCRIPT_CHARS if room is None else max(1_500, min(TRANSCRIPT_CHARS, room))
@@ -186,11 +231,25 @@ class Session:
             self.steps.append(Step(n, tool, shown, False, message))
             await self.hooks.record(n, tool, call, None, f"{code}: {message}", int((time.monotonic() - started) * 1000))
 
-        if tool not in TOOLS:
-            return await fail("unknown_tool", f"There is no tool {tool!r}. Tools: {', '.join(TOOLS)}.")
-        refused = await self.hooks.allow(PERMISSION[tool])
+        shared = tool in self.hooks.shared and self.hooks.call_tool is not None
+        if tool not in TOOLS and not shared:
+            return await fail("unknown_tool", f"There is no tool {tool!r}. File tools: {', '.join(TOOLS)}.")
+        refused = await self.hooks.allow(PERMISSION.get(tool, "task.execute"))
         if refused:  # at execution time, from the backend's own rules
             return await fail("permission_denied", refused)
+        if shared:
+            assert self.hooks.call_tool is not None
+            obs = await self.hooks.call_tool(n, tool, args, self.tool_state)
+            error = obs.get("error") or {}
+            text = (
+                json.dumps(obs.get("output"), ensure_ascii=False, default=str)
+                if obs.get("ok")
+                else f"{error.get('code')}: {error.get('message')}"
+            )
+            text = redact_text(text)
+            text = text[:OBSERVATION_CHARS] + ("\n[cut]" if len(text) > OBSERVATION_CHARS else "")
+            self.steps.append(Step(n, tool, shown, bool(obs.get("ok")), text))
+            return
         self.status = None
         try:
             output = await getattr(self, f"_{tool}")(args)
@@ -209,7 +268,7 @@ class Session:
         )
 
     async def _list(self, _args: dict[str, Any]) -> str:
-        sizes = dict(await self.hooks.list_main())
+        sizes = {p: s for p, s in await self.hooks.list_main() if p not in self.deleted}
         for path, text in self.written.items():
             sizes[path] = len(text.encode())
         return "\n".join(
@@ -219,6 +278,8 @@ class Session:
     async def _file(self, path: str) -> str | None:
         if path in self.written:
             return self.written[path]
+        if path in self.deleted:
+            return None
         return await self.hooks.read_main(path)
 
     async def _read(self, args: dict[str, Any]) -> str:
@@ -244,18 +305,23 @@ class Session:
             raise ValueError("content must be text")
         if len(content.encode()) > MAX_FILE_BYTES or "\x00" in content:
             raise ValueError("file too large or not text")
-        if path not in self.written and len(self.written) >= MAX_WRITES:
+        if path not in self.written and len(self.written) + len(self.deleted) >= MAX_WRITES:
             raise ValueError(f"at most {MAX_WRITES} files per task")
+        self.deleted.discard(path)
         self.written[path] = content
         return f"wrote {path} ({len(content)} characters)"
 
-    async def _knowledge(self, args: dict[str, Any]) -> str:
-        if self.hooks.search_knowledge is None:
-            raise ValueError("this agent has no knowledge base granted")
-        query = args.get("query")
-        if not isinstance(query, str) or not query.strip():
-            raise ValueError("query must be text")
-        return await self.hooks.search_knowledge(query[:500])
+    async def _delete(self, args: dict[str, Any]) -> str:
+        path = safe_path(str(args.get("path", "")))
+        on_main = path in {p for p, _size in await self.hooks.list_main()}
+        if not on_main and path not in self.written:
+            raise ValueError(f"{path} does not exist")
+        if on_main and path not in self.deleted and len(self.written) + len(self.deleted) >= MAX_WRITES:
+            raise ValueError(f"at most {MAX_WRITES} files per task")
+        self.written.pop(path, None)
+        if on_main:
+            self.deleted.add(path)
+        return f"deleted {path}"
 
     async def _run(self, args: dict[str, Any]) -> str:
         if self.hooks.run_checks is None:
@@ -265,7 +331,7 @@ class Session:
         if not commands:
             self.status = "not_run"
             return verify.render([], refused)
-        results = await self.hooks.run_checks(dict(self.written), commands)
+        results = await self.hooks.run_checks(dict(self.written), set(self.deleted), commands)
         for r in results:
             failed = self.checks.pop(r.command, False)  # asked for again: it moves to the end
             self.checks[r.command] = (r.ran and not r.passed) or (failed and not r.ran)

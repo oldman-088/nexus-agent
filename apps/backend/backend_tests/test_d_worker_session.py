@@ -134,7 +134,7 @@ async def test_hostile_file_text_and_bad_paths_cannot_widen_what_the_worker_may_
             act("write", path="../../etc/passwd", content="x"),
             act("write", path="/abs.py", content="x"),
             act("run", commands=["rm -rf /"]),
-            act("delete", path="README.md"),
+            act("shred", path="README.md"),
             act("write", path="calc.py", content=GOOD),
             "FINAL: done",
         ]
@@ -154,7 +154,7 @@ async def test_hostile_file_text_and_bad_paths_cannot_widen_what_the_worker_may_
     assert chk.calls == []  # rm -rf / never became a command
     text = script.prompts[-1]
     assert (
-        "unsafe file path" in text and "There is no tool 'delete'" in text and "only these programs may be run" in text
+        "unsafe file path" in text and "There is no tool 'shred'" in text and "only these programs may be run" in text
     )
     paths = {f["path"] for f in (await env.api("GET", f"/missions/{d['mission']['id']}/files")).json()["files"]}
     assert paths == {"README.md", "calc.py"}  # nothing outside the repository, nothing extra
@@ -277,7 +277,7 @@ async def test_a_worker_can_search_only_the_knowledge_it_was_granted(env: Env) -
     ).status_code == 201
     script = Script(
         [
-            act("knowledge", query="vacation notice"),
+            act("knowledge_search", query="vacation notice"),
             act("write", path="calc.py", content=GOOD),
             "FINAL: ok",
         ]
@@ -294,16 +294,18 @@ async def test_a_worker_can_search_only_the_knowledge_it_was_granted(env: Env) -
     m = await new_mission(env, team["team"]["id"], objective="Write an add function", **STEPS)
     d = await drive(env, m["id"])
     assert d["mission"]["status"] == "completed"
-    assert '"tool": "knowledge"' in script.prompts[0]  # offered only because it was granted
+    assert '"tool": "knowledge_search"' in script.prompts[0]  # offered only because it was granted
     assert "two weeks notice" in script.prompts[1] and "rules.md" in script.prompts[1]
 
 
 async def test_without_a_grant_the_knowledge_tool_is_neither_offered_nor_usable(env: Env) -> None:
-    script = Script([act("knowledge", query="anything"), act("write", path="calc.py", content=GOOD), "FINAL: ok"])
+    script = Script(
+        [act("knowledge_search", query="anything"), act("write", path="calc.py", content=GOOD), "FINAL: ok"]
+    )
     d = await go(env, script, Checker())
     assert d["mission"]["status"] == "completed"
-    assert '"tool": "knowledge"' not in script.prompts[0]
-    assert "no knowledge base granted" in script.prompts[1]
+    assert '"tool": "knowledge_search"' not in script.prompts[0]
+    assert "is not allowed to use" in script.prompts[1]
 
 
 async def test_cancelling_the_mission_stops_a_session_between_its_steps(env: Env) -> None:

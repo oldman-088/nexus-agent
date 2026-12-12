@@ -19,7 +19,8 @@ from app.connections.base import ConnectionFailure
 from app.core import retry_policy
 from app.core.ids import new_id
 from app.db.models import Agent, Approval, Mission, ProviderConnection, PullRequest, Review, Task, TaskDependency
-from app.knowledge import service as knowledge
+from app.runtimes.context import RunCtx
+from app.runtimes.tooling import run_tool_call
 from app.sandbox.manager import RunRef
 from app.services import external_ops as ext
 from app.services import policies
@@ -118,6 +119,12 @@ def parse_verdict(text: str) -> Verdict:
         str(data.get("summary") or "")[:2000],
         [str(c)[:500] for c in comments][:20] if isinstance(comments, list) else [],
     )
+
+
+# platform tools that read NEXUS's own data or act through the ledger; the file tools are the session's own
+PLATFORM_TOOLS = frozenset(
+    {"calculator", "current_time", "http_get", "knowledge_search", "memory_search", "memory_save"}
+)
 
 
 class TaskRunner:
@@ -396,6 +403,7 @@ class TaskRunner:
             try:
                 pr_number = await self._attempt(task, worker, attempt, limits)
             except AttemptFailed as f:
+                self.d.checkpoints.drop(self.c.mission_id, task.id)  # the next attempt starts afresh
                 tried.add(worker.agent_id)
                 await self._report(worker, task, attempt, f"FAILED ({f.code}): {f.message}")
                 stop, wait = self._retry_decision(
@@ -683,7 +691,8 @@ class TaskRunner:
             )
             files, summary, data = self._one_shot(text, task)
 
-        await repo.commit_branch(branch, files, f"{task.key}: {task.title}")
+        deleted = [str(p) for p in data.get("delete") or []] if steps > 0 else []
+        await repo.commit_branch(branch, files, f"{task.key}: {task.title}", deleted)
         stat = await repo.stat(branch)
         if not stat.files:
             raise AttemptFailed(
@@ -696,6 +705,7 @@ class TaskRunner:
             summary = f"{summary}\n\n{checked}"[:6000]
         await self._need(worker, "pr.open", task)
         pr = await self._open_pr(task, worker, branch, stat.additions, stat.deletions, stat.files, summary, attempt)
+        self.d.checkpoints.drop(self.c.mission_id, task.id)  # the work is in a pull request now
         if self.c.reviewer:
             await post_message(
                 self.d,
@@ -809,9 +819,11 @@ class TaskRunner:
 
         ref = RunRef(self.c.organization_id, self.c.run_id, worker.agent_id, "workforce")
 
-        async def run_checks(written: dict[str, str], commands: list[verify.Command]) -> list[verify.CommandResult]:
+        async def run_checks(
+            written: dict[str, str], deleted: set[str], commands: list[verify.Command]
+        ) -> list[verify.CommandResult]:
             assert self.d.verifier is not None
-            files, missing = await verify.snapshot(repo, "main", written)
+            files, missing = await verify.snapshot(repo, "main", written, deleted)
             return verify.not_checked(commands, files, missing) or await self.d.verifier.run(
                 ref, verify.workdir_for(task.key, attempt), files, commands
             )
@@ -819,19 +831,52 @@ class TaskRunner:
         def alive() -> None:
             self.c.activity[task.id] = time.monotonic()
 
-        spec = worker.spec
-        bases = (
-            [str(b) for b in (spec.get("tool_config") or {}).get("knowledge_search", {}).get("knowledge_bases", [])]
-            if "knowledge_search" in (spec.get("tools") or [])
-            else []
-        )
+        shared, offered = await self._shared_tools(worker)
+        identity = {
+            "attempt": attempt,
+            "generation": task.generation,
+            "restarts": task.restarts,
+            "agent": worker.agent_id,
+        }
+        store = self.d.checkpoints
 
-        async def search_knowledge(query: str) -> str:
-            async with self.d.db.session() as s:
-                found = await knowledge.search(s, self.c.organization_id, bases, query, 4)
-            if not found:
-                return "No matching passage was found."
-            return "\n\n".join(f"[{r['source']['document']} #{r['source']['chunk']}] {r['text']}" for r in found)
+        async def call_tool(n: int, tool: str, args: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
+            assert self.d.tools is not None
+            state["op_scope"] = f"{task.generation}.{task.restarts}"
+            ctx = RunCtx(
+                run_id=self.c.run_id,
+                organization_id=self.c.organization_id,
+                agent_id=worker.agent_id,
+                agent_name=worker.name,
+                spec=worker.spec,
+                conversation_id=None,  # no conversation and no user: their memory is not a worker's to read
+                user_id=None,
+                state=state,
+                owns_run=False,
+                task_id=task.id,
+                event_prefix="workforce.",
+            )
+
+            async def beat() -> None:  # waiting for the owner or for the tool is not a stalled worker
+                while True:
+                    alive()
+                    await asyncio.sleep(1)
+
+            ticker = asyncio.create_task(beat())
+            try:
+                return await run_tool_call(self.d.tools, ctx, tool, args, f"{call_id}:s{n}")
+            except asyncio.CancelledError:
+                asked = state.get("pending") or {}
+                if asked.get("kind") == "approval":  # nobody can answer it any more: the resumed step asks again
+                    await asyncio.shield(self._expire_approval(str(asked["approval_id"])))
+                raise
+            finally:
+                ticker.cancel()
+                self.c.excluded_s += ctx.excluded_s  # time spent waiting for the owner
+                state.pop("pending", None)
+
+        def save(state: dict[str, Any]) -> None:
+            store.save(self.c.mission_id, task.id, identity, state)
 
         hooks = session.Hooks(
             ask,
@@ -843,15 +888,22 @@ class TaskRunner:
             list_main,
             read_main,
             run_checks if self.d.verifier is not None else None,
-            search_knowledge if bases else None,
+            shared,
+            offered,
+            call_tool if self.d.tools is not None else None,
+            save,
         )
+        work = session.Session(base, hooks, steps)
+        saved = store.load(self.c.mission_id, task.id, identity)
+        if saved is not None:
+            work.restore(saved["state"])
         try:
-            result = await session.Session(base, hooks, steps).run()
+            result = await work.run()
         except session.SessionFailed as exc:
             raise AttemptFailed(exc.code, exc.message, feedback=exc.feedback) from exc
         if result.legacy is not None:  # the worker answered in the one-shot shape: honour it
             return self._one_shot(json.dumps(result.legacy), task)
-        if not result.files:
+        if not result.files and not result.deleted:
             raise AttemptFailed(
                 "EMPTY_CHANGE",
                 "The worker finished its session without writing any file.",
@@ -859,10 +911,37 @@ class TaskRunner:
             )
         note = " (the step limit was reached)" if result.stopped_by_limit else ""
         return (
-            validate_files([{"path": p, "content": c} for p, c in result.files]),
+            validate_files([{"path": p, "content": c} for p, c in result.files]) if result.files else [],
             f"{result.summary or task.title}{note} [{result.steps} steps]"[:500],
-            {"run": result.commands},  # what it checked while working decides again, on what it ships
+            {
+                "run": result.commands,
+                "delete": result.deleted,
+            },  # what it checked while working decides again, on what it ships
         )
+
+    async def _expire_approval(self, approval_id: str) -> None:
+        async with self.d.db.session() as s:
+            row = await s.get(Approval, approval_id)
+            if row is not None and row.status == "pending":
+                row.status = "expired"
+                await s.commit()
+
+    async def _shared_tools(self, worker: Member) -> tuple[frozenset[str], str]:
+        """The platform tools a worker may be routed to, and the prompt lines for those this agent holds. Sandbox
+        tools of the chat runtime are left out: they act on a workspace the whole mission would share."""
+        deps = self.d.tools
+        if deps is None:
+            return frozenset(), ""
+        extra = await deps.extra_tools(self.c.organization_id) if deps.extra_tools else {}
+        known = {t.name: t for t in deps.gateway.all(extra)}
+        names = frozenset(n for n in known if n in PLATFORM_TOOLS or n in extra)
+        lines = []
+        for name in sorted(names & set(worker.spec.get("tools") or [])):
+            tool = known[name]
+            keys = ", ".join(f'"{k}": ...' for k in (tool.input_schema.get("required") or []))
+            about = " ".join(tool.description.split())[:160]  # an MCP server wrote this text: one short line of it
+            lines.append(f'ACTION: {{"tool": "{name}", "input": {{{keys}}}}}  ({about})')
+        return names, "\n".join(lines)
 
     async def _check(self, task: Task, worker: Member, attempt: int, branch: str, wanted: Any) -> str:
         """Run the checks the worker asked for in the sandbox, on the files of its own branch. A check that fails sends

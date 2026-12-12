@@ -32,10 +32,12 @@ from app.db.models import (
     Run,
 )
 from app.events.store import EventBus, append_event, publish_ephemeral
+from app.runtimes.context import RuntimeDeps
 from app.services import external_ops as ext
 from app.services.approvals import ApprovalHub
 from app.services.audit import audit
 from app.software_team.gitrepo import Repo
+from app.workforce.checkpoints import Checkpoints
 
 if TYPE_CHECKING:
     from app.workforce.verify import Verifier
@@ -95,6 +97,11 @@ class WorkforceDeps:
     build_connection: ConnectionBuilder
     repos_dir: Path
     verifier: Verifier | None = None  # runs a worker's check commands in the sandbox (None: not available)
+    tools: RuntimeDeps | None = None  # the chat runtime's tool layer, for a worker's platform tools
+
+    @property
+    def checkpoints(self) -> Checkpoints:
+        return Checkpoints(self.repos_dir.parent / "sessions")
 
 
 @dataclass

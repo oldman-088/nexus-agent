@@ -201,8 +201,10 @@ class Repo:
         return (await self.git(["rev-parse", ref])).strip()
 
     # ------------------------------------------------------------------ branches
-    async def commit_branch(self, branch: str, files: list[tuple[str, str]], message: str) -> str:
-        """Create (or reset) ``branch`` from main in a private worktree, write the files, commit, clean up."""
+    async def commit_branch(
+        self, branch: str, files: list[tuple[str, str]], message: str, delete: list[str] | None = None
+    ) -> str:
+        """Create (or reset) ``branch`` from main in a private worktree, apply the changes, commit, clean up."""
         if not _BRANCH_OK.match(branch) or branch == "main":
             raise GitError("bad branch name")
         wt = Path(tempfile.mkdtemp(prefix="nexus-wt-"))
@@ -213,6 +215,8 @@ class Repo:
                 target = wt / safe_path(rel)  # safe_path already rules out absolute paths and ".."
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(content, encoding="utf-8")
+            for rel in delete or []:
+                (wt / safe_path(rel)).unlink(missing_ok=True)
             await self.git(["add", "--all"], cwd=wt)
             subject = message.strip().replace("\n", " ")[:120].lstrip("-") or "change"
             await self.git(["commit", "-q", "-m", subject], cwd=wt, ok=(0, 1))

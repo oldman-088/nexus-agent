@@ -120,13 +120,15 @@ def overflow(files: Files) -> str | None:
     return None
 
 
-async def snapshot(repo: Repo, ref: str, written: dict[str, str] | None = None) -> tuple[Files, list[str]]:
-    """Every file of ``ref`` (as bytes) with ``written`` on top, and the paths that could not be read."""
+async def snapshot(
+    repo: Repo, ref: str, written: dict[str, str] | None = None, deleted: set[str] | None = None
+) -> tuple[Files, list[str]]:
+    """Every file of ``ref`` (as bytes) with ``written`` on top and without ``deleted``, and the unreadable paths."""
     over = written or {}
     files: dict[str, str | bytes] = {}
     missing: list[str] = []
     for path, _size in await repo.tree(ref):
-        if path in over:
+        if path in over or path in (deleted or ()):
             continue
         if len(files) > MAX_FILES:  # already too many: the count is enough to refuse, no need to read the rest
             files[path] = b""

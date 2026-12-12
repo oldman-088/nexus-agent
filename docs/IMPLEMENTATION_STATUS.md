@@ -572,3 +572,11 @@ Next: P9, the execution-architecture document, then the shared interface behind 
 ### Checkpoint after P8
 `.nexus-recovery/checkpoint-20261212-145956.zip`
 SHA-256 `d09ec02d3e7f23a8429d6b0eb1ab4ab9f7009fc78f08a63a0b45e9c07faf5ddc`
+
+### Continuation (read `AUTONOMY_MANDATE.md`, then this)
+- Done: P7, P8. P9: `ARCHITECTURE_EXECUTION.md` written (recommends option C), nothing implemented.
+- **Next task:** add `app/runtimes/policy.py` (step, tool-call, time, token and repair limits, repeated-action
+  detection, no I/O) with its tests; use it in `workforce/session.py`; then in chat behind
+  `NEXUS_SHARED_LOOP_POLICY`, off by default; acceptance tests are listed in the document.
+- Run at phase end: the whole backend suite in one process (about 35-40 min).
+

@@ -301,3 +301,72 @@ Tested with the scripted demo model only. No real provider was asked anything fo
 - `npx tsc --noEmit -p tsconfig.json`: exit 0.
 - `npx eslint .`: exit 0.
 - `node scripts/check-i18n.mjs`: exit 0 (ar, en, fa, 1708 keys).
+
+## P2: context efficiency and per-connection concurrency (2026-12-12, after commit `7e99bb5`)
+
+Tested with scripted/mock providers and `httpx.MockTransport` only. No real provider was asked anything, Ollama was not
+started, no real team mission was run, the real database was not touched.
+
+### 1. Ollama `num_ctx` (`app/connections/ollama.py`, `app/connections/limits.py`)
+- **Done and tested.** Every request now carries `options.num_ctx` (default 8192, range 1024–131072, settable per
+  connection). `num_predict` is added when `max_tokens` is set.
+- Captured wire bytes (`httpx.MockTransport`, the exact serialized body):
+  - default: `{"model":"qwen3:4b","messages":[{"role":"user","content":"hello"}],"stream":true,"options":{"num_ctx":8192,"num_predict":300}}`
+  - `num_ctx` 16384 and `think` false: `{"model":"qwen3:4b","messages":[{"role":"user","content":"hello"}],"stream":true,"options":{"num_ctx":16384,"num_predict":300},"think":false}`
+- The connection reports `max_prompt_chars` = 60% of `num_ctx` (3 characters per token), and worker and reviewer
+  prompts are sized to it (item 4).
+- Settings: `num_ctx`, `think`, `max_concurrency` on a local connection, through the connections API (create and patch);
+  bad values give 422. No frontend field for them yet.
+
+### 2. `think:false`: NOT verified against the real Ollama
+- Testing it needs a real request to a running Ollama (client 0.34.3 is installed; the server was not started, by rule).
+- Therefore `think` is **opt-in per connection** and is never sent unless set. The serialized body is tested for absent,
+  `false` and `true`. If the server answers 400 mentioning `think`, the adapter raises a non-retryable
+  `think_unsupported` failure.
+- Whether `qwen3:4b` on this Ollama honours `think:false` is **unknown**. It needs a separate, approved probe.
+
+### 3. Task-relevant file selection (`app/workforce/briefing.py`)
+- A worker now sees: files delivered by its dependencies, files its title/description/feedback names (full path, file
+  name, or a whole-word stem of 4+ letters), and project manifests. Other files are not shown, and the prompt says so.
+- Before: every file of the repository, by path, up to the total limit.
+
+### 4. Explicit budgets (`app/workforce/task_runner.py`, `limits.py`)
+- The prompt room = the connection's window share, minus the fixed prompt, minus a 3000-character system reserve. The
+  whole context text (headers included) is bounded by it; below 600 characters no context is sent. For a reviewer the
+  diff may take half the room and is shortened otherwise.
+- Windows: Ollama = `num_ctx`; API connections 100k tokens; browser 30k tokens (conservative defaults, not the models'
+  real windows). Demo and custom connections have no limit.
+- Test: a mission on a `num_ctx` 4096 connection produces a prompt whose length plus the reserve fits the room.
+
+### 5. `max_concurrency` per connection (`app/connections/gate.py`)
+- **Done and tested.** One gate per connection id (FIFO). The slot is taken before the provider call, so waiting time is
+  never inside the provider's read timeout. The workflow node takes the slot before its own step timeout.
+- A waiting task keeps refreshing its heartbeat, so the stall watchdog does not kill it (tested).
+- Tests: limit 1 → two calls run one after the other; limit 3; configured limit; FIFO; a real slow request still times
+  out; a cancelled waiter frees its place; a failed request frees its slot; a workflow with a 2.6 s step timeout and two
+  2.0 s model calls succeeds on a limit-1 connection.
+
+### 6. Exact resend of an uncertain operation (`app/workforce/context.py`)
+- The ledger now stores the system message and the prompt together (`{"v":1,"system":…,"prompt":…}`). A recovery or retry
+  reuses both exactly as first sent, even after the repository files and the agent's instructions changed (tested with
+  the captured text compared byte for byte). A changed prompt for the same operation key is still refused as a conflict.
+- Compatibility: rows written before P2 hold plain text; they are read as prompt-only.
+
+### Evidence (commands and exit codes)
+- New files: `backend_tests/test_connection_limits.py` (27 passed), `backend_tests/test_context_budget.py` (13 passed).
+- Mutation checks (each fix removed in turn, the matching test fails, then the code restored and compared): system
+  message not pinned; prompt not pinned; gate limit forced high (7 failed); `num_ctx` not sent (2 failed); budget ignored
+  (2 failed); slot not taken before the timeout (workflow test fails); heartbeat removed (signs-of-life test fails).
+- Full backend regression, one pytest process per file (`../../.venv/bin/python3 -m pytest backend_tests/<file>`):
+  57 files, each exit 0, **714 passed, 10 skipped, 0 failed**.
+- `python -m mypy app`: exit 0 (118 files).
+- `python -m ruff check app backend_tests`: exit 1, only the two old long-line warnings (`app/runtimes/textproto.py:8`,
+  `backend_tests/test_autonomy.py:172`). `ruff format --check` on the changed files: exit 0.
+- Frontend not changed for P2.
+
+### Known limits
+- `think:false` real compatibility is unverified (above).
+- Ollama silently truncating a prompt is not detected after the fact (`prompt_eval_count` vs `num_ctx` is not compared).
+- A mission's prompt text changed in format (fewer files, new "not shown" notice); long-lived missions will see a
+  different prompt for new calls only.
+- Window sizes for API/browser connections are defaults, not read from the provider.

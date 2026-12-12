@@ -37,6 +37,7 @@ from .context import (
     WorkforceDeps,
     ack_messages,
     call_role,
+    current_spec,
     load_member_spec,
     mtx,
     post_message,
@@ -67,7 +68,7 @@ PERMANENT_CODES = (
     | frozenset({"EMPTY_MODEL_RESPONSE"})
 )  # the model finished with nothing: asking again is not done on its own
 QUALITY_CODES = frozenset(
-    {"BAD_WORKER_OUTPUT", "EMPTY_CHANGE", "CHANGES_REQUESTED", "CHECK_REFUSED", "SESSION_INCOMPLETE"}
+    {"BAD_WORKER_OUTPUT", "EMPTY_CHANGE", "CHANGES_REQUESTED", "CHECK_REFUSED", "SESSION_INCOMPLETE", "LOOP_DETECTED"}
 )
 
 
@@ -686,7 +687,7 @@ class TaskRunner:
         )
         data: dict[str, Any] = {}
         if steps > 0:
-            files, summary, data = await self._session(task, worker, attempt, args, context, steps)
+            files, summary, data = await self._session(task, worker, attempt, args, context, steps, limits)
         else:
             prompt = P.worker_prompt(*args, context, can_run=self.d.verifier is not None)
             text = await call_role(
@@ -753,6 +754,7 @@ class TaskRunner:
         args: tuple[str, str, str, str, int, list[str], str | None],
         context: str,
         steps: int,
+        limits: dict[str, Any],
     ) -> tuple[list[tuple[str, str]], str, dict[str, Any]]:
         """The worker works in several steps (see ``session``). Each tool call is authorized now and recorded."""
         repo = self.c.repo
@@ -848,6 +850,8 @@ class TaskRunner:
         }
         store = self.d.checkpoints
 
+        waited = [0.0]  # this session's time spent waiting for the owner
+
         async def call_tool(n: int, tool: str, args: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
             assert self.d.tools is not None
             state["op_scope"] = f"{task.generation}.{task.restarts}"
@@ -856,7 +860,7 @@ class TaskRunner:
                 organization_id=self.c.organization_id,
                 agent_id=worker.agent_id,
                 agent_name=worker.name,
-                spec=worker.spec,
+                spec=await current_spec(self.d, worker),  # a tool or permission taken away counts from now on
                 conversation_id=None,  # no conversation and no user: their memory is not a worker's to read
                 user_id=None,
                 state=state,
@@ -875,6 +879,7 @@ class TaskRunner:
                 raise
             finally:
                 self.c.excluded_s += ctx.excluded_s  # time spent waiting for the owner
+                waited[0] += ctx.excluded_s
                 state.pop("pending", None)
 
         def save(state: dict[str, Any]) -> None:
@@ -894,8 +899,15 @@ class TaskRunner:
             offered,
             call_tool if self.d.tools is not None else None,
             save,
+            lambda: waited[0],
         )
-        work = session.Session(base, hooks, steps)
+        work = session.Session(
+            base,
+            hooks,
+            steps,
+            timeout_s=float(limits["session_timeout_s"]),
+            max_tokens=int(limits["session_tokens"]),
+        )
         saved = store.load(self.c.mission_id, task.id, identity)
         if saved is not None:
             work.restore(saved["state"])
@@ -905,17 +917,22 @@ class TaskRunner:
             raise AttemptFailed(exc.code, exc.message, feedback=exc.feedback) from exc
         if result.legacy is not None:  # the worker answered in the one-shot shape: honour it
             return self._one_shot(json.dumps(result.legacy), task)
+        if result.stopped_by_limit:
+            why = {
+                "STEP_LIMIT": f"used all {steps} steps",
+                "RUN_TIMEOUT": f"used up its {limits['session_timeout_s']} seconds",
+                "TOKEN_LIMIT": f"used up its budget of about {limits['session_tokens']} tokens",
+            }[result.stop_reason]
+            raise AttemptFailed(
+                "SESSION_INCOMPLETE",
+                f"The worker {why} without saying it had finished; unfinished work is not accepted.",
+                feedback=f"The last attempt {why}. Do less per step, finish sooner and end with FINAL.",
+            )
         if not result.files and not result.deleted:
             raise AttemptFailed(
                 "EMPTY_CHANGE",
                 "The worker finished its session without writing any file.",
                 feedback="You wrote no file. Use the write tool for every file of your change, then FINAL.",
-            )
-        if result.stopped_by_limit:
-            raise AttemptFailed(
-                "SESSION_INCOMPLETE",
-                f"The worker used all {steps} steps without saying it had finished; unfinished work is not accepted.",
-                feedback=f"You have {steps} steps. Finish within them and end with FINAL.",
             )
         return (
             validate_files([{"path": p, "content": c} for p, c in result.files]) if result.files else [],

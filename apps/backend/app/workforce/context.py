@@ -62,6 +62,8 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "recovery_replan": 1,  # 1: the manager may free tasks that do not need an unknown result; 0: they all wait
     "require_real_model": 0,  # 1: an agent whose connection is only the built-in demo model is never given a task
     "worker_steps": 0,  # 0: a worker answers once with its files; n>0: it works in up to n steps with tools
+    "session_timeout_s": 1800,  # working time of one session; waiting for the owner is not counted
+    "session_tokens": 400_000,  # estimated tokens one session may send and receive
 }
 HARD_CAPS: dict[str, int] = {
     "max_workers": MAX_PARALLEL,
@@ -79,6 +81,8 @@ HARD_CAPS: dict[str, int] = {
     "recovery_backoff_max_s": 3600,
     "require_real_model": 1,
     "worker_steps": 30,
+    "session_timeout_s": 14_400,
+    "session_tokens": 2_000_000,
     "recovery_max_checks": 20,
     "recovery_replan": 1,
     "stall_s": 7200,
@@ -330,12 +334,25 @@ class PermissionDenied(Exception):
         self.permission, self.message = permission, message
 
 
+async def current_spec(deps: WorkforceDeps, member: Member) -> dict[str, Any]:
+    """The member's spec with what the owner has taken away since the mission began. Never more than it began with."""
+    async with deps.db.session() as s:
+        agent = await s.get(Agent, member.agent_id)
+        if agent is None or agent.deleted_at is not None:
+            return {**member.spec, "tools": [], "permissions": {"deny": sorted(agent_permissions.ALL_ACTIONS)}}
+        saved = await load_member_spec(s, agent)
+    tools = [t for t in member.spec.get("tools", []) if t in saved.get("tools", [])]
+    permissions = agent_permissions.narrowest(member.spec.get("permissions"), saved.get("permissions"))
+    return {**member.spec, "tools": tools, "permissions": permissions}
+
+
 async def require_permission(
     deps: WorkforceDeps, ctx: MissionCtx, member: Member, permission: str, *, task_id: str | None = None
 ) -> None:
     """The backend's check before an agent acts. A refusal is written to the audit log and raised; nothing the model
     wrote is consulted, only the member's role in this team and the permissions saved on the agent."""
-    if permission in agent_permissions.effective(member.role, member.spec.get("permissions")):
+    now = await current_spec(deps, member)
+    if permission in agent_permissions.effective(member.role, now.get("permissions")):
         return
     message = f"{member.name} ({member.role}) is not permitted to {permission}."
     async with deps.db.session() as s:

@@ -222,7 +222,7 @@ async def test_the_working_prompt_stays_inside_the_window_however_long_the_sessi
     big = "x" * 9000
     steps = (
         [act("write", path=f"f{i}.txt", content=big) for i in range(8)]
-        + [act("read", path="f0.txt")] * 5
+        + [act("read", path="f0.txt", start=i) for i in range(5)]  # five different reads: a repeat is a loop
         + ["FINAL: ok"]
     )
     script = Script(steps)

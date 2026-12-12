@@ -32,7 +32,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from app.core.redact import REDACTED, redact_text
-from app.runtimes import textproto
+from app.runtimes import policy, textproto
 from app.software_team.gitrepo import MAX_FILE_BYTES, GitError, safe_path
 
 from . import verify
@@ -92,6 +92,7 @@ class SessionResult:
     summary: str
     steps: int
     stopped_by_limit: bool = False
+    stop_reason: str = ""  # STEP_LIMIT, RUN_TIMEOUT or TOKEN_LIMIT
     deleted: list[str] = field(default_factory=list)
     commands: list[str] = field(default_factory=list)  # the checks it asked for: run again on the final files
     legacy: dict[str, Any] | None = None  # the worker answered with the one-shot JSON instead (still honoured)
@@ -118,6 +119,7 @@ class Hooks:
     # (step, tool, arguments, the tool layer's state) -> its observation; it records the events itself
     call_tool: Callable[[int, str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]] | None = None
     save: Callable[[dict[str, Any]], None] | None = None
+    waited: Callable[[], float] = lambda: 0.0  # seconds spent so far waiting for a person: not the worker's time
 
 
 @dataclass
@@ -134,6 +136,11 @@ class Session:
     steps: list[Step] = field(default_factory=list)
     status: str | None = None  # of the last run call: see verify.verdict
     checks: dict[str, bool] = field(default_factory=dict)  # command -> did it fail last time; oldest first
+    timeout_s: float | None = None
+    max_tokens: int | None = None
+    active_s: float = 0.0  # time spent working, kept across interruptions
+    tokens: int = 0  # estimated from the text sent and received: providers do not all report usage
+    recent: list[str] = field(default_factory=list)  # the latest calls, to notice a loop
 
     def state(self) -> dict[str, Any]:
         return {
@@ -145,6 +152,9 @@ class Session:
             "checks": self.checks,
             "steps": [asdict(step) for step in self.steps],
             "tool_state": self.tool_state,
+            "active_s": self.active_s,
+            "tokens": self.tokens,
+            "recent": self.recent,
         }
 
     def restore(self, state: dict[str, Any]) -> None:
@@ -154,17 +164,39 @@ class Session:
         self.checks = dict(state["checks"])
         self.steps = [Step(**step) for step in state["steps"]]
         self.tool_state = dict(state["tool_state"])
+        # absent in checkpoints written before these limits existed
+        self.active_s, self.tokens = float(state.get("active_s", 0.0)), int(state.get("tokens", 0))
+        self.recent = list(state.get("recent", []))
 
     def _save(self) -> None:
         if self.hooks.save is not None:
             self.hooks.save(self.state())
 
+    @property
+    def limits(self) -> policy.Limits:
+        return policy.Limits(self.max_steps, timeout_s=self.timeout_s, max_tokens=self.max_tokens)
+
     async def run(self) -> SessionResult:
-        while self.n < self.max_steps:
+        mark, waited = time.monotonic(), self.hooks.waited()
+
+        def clock() -> None:
+            nonlocal mark, waited
+            now, held = time.monotonic(), self.hooks.waited()
+            self.active_s += max(0.0, now - mark - (held - waited))
+            mark, waited = now, held
+
+        while True:
             self.hooks.alive()
+            clock()
             n = self.n + 1
-            if self.pending is None:
-                self.pending = await self.hooks.ask(await self._prompt(), n)
+            if self.pending is None:  # a reply already received is always acted on
+                stop = self.limits.stop(steps=self.n, active_s=self.active_s, tokens=self.tokens)
+                if stop is not None:
+                    return self._done(f"Stopped before the worker said it was finished ({stop}).", self.n, stop)
+                prompt = await self._prompt()
+                self.pending = await self.hooks.ask(prompt, n)
+                self.tokens += (len(prompt) + len(self.pending)) // 4
+                clock()
                 self._save()
             reply = self.pending
             parsed = textproto.parse(reply)
@@ -185,15 +217,15 @@ class Session:
                 self.invalid = 0
                 await self._act(n, parsed.tool, parsed.input or {})
             self.n, self.pending = n, None
+            clock()
             self._save()
-        return self._done("Step limit reached before the worker said it was finished.", self.max_steps, True)
 
-    def _done(self, summary: str, n: int, limit: bool = False) -> SessionResult:
+    def _done(self, summary: str, n: int, stop: str = "") -> SessionResult:
         files = [(p, c) for p, c in self.written.items()]
         # at most MAX_COMMANDS can be run again: what last failed goes first, so other commands cannot push it out
         newest = list(reversed(self.checks))
         commands = sorted(newest, key=lambda c: not self.checks[c])[: verify.MAX_COMMANDS]
-        return SessionResult(files, summary, n, stopped_by_limit=limit, deleted=sorted(self.deleted), commands=commands)
+        return SessionResult(files, summary, n, bool(stop), stop, deleted=sorted(self.deleted), commands=commands)
 
     async def _prompt(self) -> str:
         extra = "\n" + _inert(self.hooks.offered) if self.hooks.offered else ""
@@ -222,6 +254,23 @@ class Session:
         return f"{head}\nYour steps so far (oldest last):\n" + "\n".join(blocks)
 
     async def _act(self, n: int, tool: str, args: dict[str, Any]) -> None:
+        key = policy.call_key(tool, args)
+        if self.limits.refuse_call(calls=0, recent=self.recent, key=key) is not None:
+            raise SessionFailed(
+                "LOOP_DETECTED",
+                f"The worker asked for the same {tool!r} call again and again and was stopped.",
+                "Use the result of a call you already made instead of repeating it.",
+            )
+        repeated = key in self.recent
+        before = (dict(self.written), set(self.deleted))
+        await self._call(n, tool, args)
+        if (self.written, self.deleted) != before:  # the files changed: an earlier check or read may now differ
+            self.recent = []
+        self.recent = policy.remember(self.recent, key)
+        if repeated and self.steps and self.steps[-1].n == n:
+            self.steps[-1].observation += "\nYou already made this exact call. Use its result; do not repeat it."
+
+    async def _call(self, n: int, tool: str, args: dict[str, Any]) -> None:
         started = time.monotonic()
         brief = {k: (f"<{len(str(v))} chars>" if k == "content" else str(v)[:200]) for k, v in list(args.items())[:6]}
         shown = redact_text(json.dumps(brief))[:300]

@@ -67,6 +67,22 @@ def effective(role: str, setting: Any) -> frozenset[str]:
     return frozenset(granted - set(cfg.get("deny", [])))
 
 
+def narrowest(first: Any, second: Any) -> dict[str, Any]:
+    """The setting that permits only what both permit."""
+    a, b = clean(first), clean(second)
+    out: dict[str, Any] = {}
+    for key in ("deny", "deny_tools"):
+        if key in a or key in b:
+            out[key] = sorted({*a.get(key, []), *b.get(key, [])})
+    allows = [set(x["allow"]) for x in (a, b) if "allow" in x]
+    if allows:
+        out["allow"] = sorted(set.intersection(*allows))
+    caps = [x["max_tool_risk"] for x in (a, b) if "max_tool_risk" in x]
+    if caps:
+        out["max_tool_risk"] = min(caps, key=RISKS.index)
+    return out
+
+
 def tool_denied(setting: Any, tool: str, risk: str) -> str | None:
     """Why this agent may not use this tool, or None."""
     cfg = clean(setting)

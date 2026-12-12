@@ -55,8 +55,8 @@ def clean_limits(limits: dict[str, float]) -> dict[str, float]:
     for k, v in limits.items():
         if k not in HARD_CAPS:
             raise AppError("invalid_limit", f"Unknown limit: {k}", 422)
-        lowest = 1 if k in ("max_workers", "max_concurrency", "timeout_s") else 0
-        if not 0 <= v <= HARD_CAPS[k] or (k in ("max_workers", "max_concurrency", "timeout_s") and v < 1):
+        lowest = 1 if k in ("max_workers", "max_concurrency", "timeout_s", "session_timeout_s", "session_tokens") else 0
+        if not lowest <= v <= HARD_CAPS[k]:
             raise AppError(
                 "invalid_limit",
                 f"{k} must be between {lowest} and {HARD_CAPS[k]}.",

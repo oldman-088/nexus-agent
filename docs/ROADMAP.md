@@ -132,11 +132,13 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 
 | معيار القبول | الاختبار |
 |---|---|
-| تقرير تنفيذ كامل قابل للتنزيل | ⬜ `test_the_execution_report_lists_tasks_reviews_retries_and_failures` |
-| تمييز Mock من الحقيقي | ⬜ `test_a_mission_on_the_demo_model_is_labelled_mock` |
-| المزود والنموذج والتكلفة (الرموز) ظاهرة | ⬜ `test_the_report_names_each_provider_model_and_token_cost` |
-| لا اقتطاع صامت للأحداث | ⬜ vitest `loads every page of a long history` |
+| تقرير تنفيذ كامل قابل للتنزيل | ✅ `test_the_execution_report_lists_tasks_reviews_retries_and_failures` |
+| تمييز Mock من الحقيقي | ✅ `test_a_mission_on_the_demo_model_is_labelled_mock` |
+| المزود والنموذج والتكلفة (الرموز) ظاهرة | ✅ `test_the_report_names_each_provider_model_and_token_cost` |
+| لا اقتطاع صامت للأحداث | ✅ vitest `loads every page of a long history` |
 | RTL | ✅ e2e `what a worker did and how its work was reviewed (ar/fa)` |
+
+الحدود: التكلفة رموز يبلغها المزود فقط (لا أسعار). سجل التدقيق في الواجهة يعرض آخر 100 مدخل، وهذا لم يُعالج.
 
 ## P16 — الأمن والعزل
 

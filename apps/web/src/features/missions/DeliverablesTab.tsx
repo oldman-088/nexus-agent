@@ -36,6 +36,7 @@ export function DeliverablesView({
   file,
   onSelect,
   onDownload,
+  onReport,
   downloading = false,
   failed = false,
 }: {
@@ -44,6 +45,7 @@ export function DeliverablesView({
   file: DeliverableFile | null;
   onSelect: (path: string) => void;
   onDownload: () => void;
+  onReport?: () => void;
   downloading?: boolean;
   failed?: boolean;
 }) {
@@ -55,9 +57,16 @@ export function DeliverablesView({
           title={t("deliverables.title")}
           description={t("deliverables.help", { count: data.merged_changes })}
           actions={
-            <Button onClick={onDownload} disabled={downloading || data.files.length === 0} data-testid="deliverables-download">
-              {t("deliverables.download")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {onReport ? (
+                <Button onClick={onReport} data-testid="deliverables-report">
+                  {t("deliverables.report")}
+                </Button>
+              ) : null}
+              <Button onClick={onDownload} disabled={downloading || data.files.length === 0} data-testid="deliverables-download">
+                {t("deliverables.download")}
+              </Button>
+            </div>
           }
         />
         <CardBody>
@@ -116,15 +125,15 @@ export function DeliverablesTab({ missionId }: { missionId: string }) {
     queryFn: () => api(`/missions/${missionId}/files/${(selected ?? "").split("/").map(encodeURIComponent).join("/")}`, DeliverableFileSchema),
     enabled: signedIn && selected !== null,
   });
-  const download = async () => {
+  const download = async (path = "files.zip", name = `mission-${missionId}.zip`) => {
     setDownloading(true);
     setFailed(false);
     try {
-      const blob = await apiBlob(`/missions/${missionId}/files.zip`);
+      const blob = await apiBlob(`/missions/${missionId}/${path}`);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `mission-${missionId}.zip`;
+      a.download = name;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -141,6 +150,7 @@ export function DeliverablesTab({ missionId }: { missionId: string }) {
       file={file.data ?? null}
       onSelect={setSelected}
       onDownload={() => void download()}
+      onReport={() => void download("report.md", `report-${missionId}.md`)}
       downloading={downloading}
       failed={failed}
     />

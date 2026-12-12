@@ -10,6 +10,7 @@ from app.core.rbac import require
 from app.db.models import Agent, AgentVersion, Mission, ProviderConnection, Team
 from app.services import bus as bus_svc
 from app.services import missions as svc
+from app.services import report as report_svc
 from app.services import squads as squads_svc
 from app.services import teams as teams_svc
 
@@ -89,6 +90,21 @@ async def mission_detail(mission_id: str, ctx: Ctx, session: Session, request: R
     detail = await svc.mission_detail(session, ctx, mission_id)
     detail["live"] = request.app.state.c.workforce.is_live(mission_id)
     return detail
+
+
+@router.get("/missions/{mission_id}/report")
+async def mission_report(mission_id: str, ctx: Ctx, session: Session) -> dict[str, Any]:
+    return await report_svc.build(session, ctx, mission_id)
+
+
+@router.get("/missions/{mission_id}/report.md")
+async def mission_report_file(mission_id: str, ctx: Ctx, session: Session) -> Response:
+    text = report_svc.markdown(await report_svc.build(session, ctx, mission_id))
+    return Response(
+        content=text,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="report-{mission_id}.md"'},
+    )
 
 
 @router.get("/missions/{mission_id}/files")

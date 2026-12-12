@@ -544,6 +544,8 @@ async def _call_role(
     message_id = nid("msg")
     offset = 0
     parts: list[str] = []
+    usage: dict[str, int] | None = None  # what the provider reports; never invented
+    asked = time.monotonic()
     if task_id:
         ctx.activity[task_id] = time.monotonic()
     # What this provider really guarantees about a repeated request. Nothing is assumed: an unknown kind is "unsafe".
@@ -637,6 +639,8 @@ async def _call_role(
                         payload={"message_id": message_id, "offset": offset, "text": chunk.text},
                     )
                     offset += len(chunk.text)
+                if chunk.result is not None:
+                    usage = chunk.result.usage
             break
         except ConnectionFailure as exc:
             if ledger != "stateless":
@@ -693,6 +697,15 @@ async def _call_role(
             agent_id=member.agent_id,
             answered_by=used,
         )
+    answer = "".join(parts).strip()
+    received = {
+        "connection_id": used,
+        "kind": conn.kind,
+        "chars": len(answer),
+        "duration_ms": int((time.monotonic() - asked) * 1000),
+        "usage": usage,
+    }
+    await mtx(deps, ctx, events=[("provider.response.received", received, member.agent_id, task_id)])
     if used != primary_id:  # the answer came from a configured fallback: say so
         await mtx(
             deps,
@@ -706,4 +719,4 @@ async def _call_role(
                 )
             ],
         )
-    return "".join(parts).strip()
+    return answer

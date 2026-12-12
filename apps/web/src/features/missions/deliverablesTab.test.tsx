@@ -83,4 +83,11 @@ describe("the deliverables tab of a mission", () => {
     expect(DeliverableFilesSchema.parse(data)).toEqual(data);
     expect(DeliverableFileSchema.parse(file)).toEqual(file);
   });
+
+  it("offers the execution report beside the files", () => {
+    const onReport = vi.fn();
+    show({ onReport });
+    fireEvent.click(screen.getByTestId("deliverables-report"));
+    expect(onReport).toHaveBeenCalledOnce();
+  });
 });

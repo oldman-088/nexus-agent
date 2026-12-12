@@ -2082,6 +2082,7 @@
     "help_one": "The files on the main branch after {{count}} merged change. Unmerged work is not shown.",
     "help_other": "The files on the main branch after {{count}} merged changes. Unmerged work is not shown.",
     "download": "Download ZIP",
+    "report": "Download report",
     "files": "Files",
     "nothingMerged": "Nothing has been merged yet: only the starting files are here.",
     "downloadFailed": "The download failed. Try again.",

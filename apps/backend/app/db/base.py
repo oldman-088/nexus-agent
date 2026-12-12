@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import aiosqlite
 from sqlalchemy import MetaData, event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
@@ -16,6 +17,20 @@ NAMING = {
     "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
     "pk": "pk_%(table_name)s",
 }
+
+
+_stop_connection = aiosqlite.Connection.stop
+
+
+def _stop_once(self: aiosqlite.Connection) -> Any:
+    """aiosqlite's worker thread exits on the first ``stop()``; a second one returns a future nobody resolves.
+
+    SQLAlchemy does ask twice when a task is cancelled while its connection is being discarded (a forced stop next to
+    the shielded ``close()``), and the close then waits forever, as does everything that waits for it at shutdown."""
+    return _stop_connection(self) if self._running else None
+
+
+aiosqlite.Connection.stop = _stop_once  # type: ignore[method-assign]
 
 
 class Base(DeclarativeBase):

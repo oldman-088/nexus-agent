@@ -140,11 +140,12 @@ __all__ = ["Callable", "ConnectionFailure", "Env", "ScriptedConnection"]
 # ------------------------------------------------------------------------------- hang diagnostics (opt-in)
 def _install_hang_dump() -> None:
     """``NEXUS_TEST_HANG_DUMP=<seconds> pytest ...`` prints every pending asyncio task with its stack, and the
-    threads, once after that many seconds. Finds where an intermittent hang sits; inert unless the variable is set."""
+    threads, once after that many seconds, into ``NEXUS_TEST_HANG_FILE`` (pytest captures stderr, and a killed run loses
+    what was captured). Finds where an intermittent hang sits; inert unless the variable is set."""
     import asyncio.base_events as be
     import faulthandler
     import os
-    import sys
+    import tempfile
     import threading
     import time
 
@@ -163,7 +164,9 @@ def _install_hang_dump() -> None:
 
     def dump() -> None:
         time.sleep(delay)
-        faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+        path = os.environ.get("NEXUS_TEST_HANG_FILE") or f"{tempfile.gettempdir()}/nexus-hang-{os.getpid()}.txt"
+        out = open(path, "w", buffering=1)  # noqa: SIM115 - stays open for the callbacks on the loops
+        faulthandler.dump_traceback(file=out, all_threads=True)
         for loop in loops:
             if loop.is_closed():
                 continue
@@ -171,8 +174,8 @@ def _install_hang_dump() -> None:
             def show(loop: asyncio.AbstractEventLoop = loop) -> None:
                 for task in asyncio.all_tasks(loop):
                     if not task.done():
-                        print(f"PENDING {task.get_name()} cancelling={task.cancelling()}", file=sys.stderr)
-                        task.print_stack(limit=8, file=sys.stderr)
+                        print(f"PENDING {task.get_name()} cancelling={task.cancelling()}", file=out)
+                        task.print_stack(limit=8, file=out)
 
             loop.call_soon_threadsafe(show)
 

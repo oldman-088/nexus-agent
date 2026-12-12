@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import AuthContext, require
@@ -130,14 +130,18 @@ async def list_approvals(session: AsyncSession, ctx: AuthContext, status: str | 
     return list((await session.execute(stmt.order_by(Approval.requested_at.desc()).limit(200))).scalars())
 
 
-async def list_audit(session: AsyncSession, ctx: AuthContext, limit: int = 100) -> list[AuditLog]:
+async def list_audit(
+    session: AsyncSession, ctx: AuthContext, limit: int = 100, before: str | None = None
+) -> list[AuditLog]:
     require(ctx, "audit:read")
-    rows = await session.execute(
-        select(AuditLog)
-        .where(AuditLog.organization_id == ctx.organization_id)
-        .order_by(AuditLog.created_at.desc())
-        .limit(max(1, min(limit, 500)))
-    )
+    query = select(AuditLog).where(AuditLog.organization_id == ctx.organization_id)
+    if before is not None:
+        last = await session.get(AuditLog, before)
+        if last is None or last.organization_id != ctx.organization_id:
+            raise AppError("not_found", "No such audit entry.", 404)
+        # several entries may share a time: the id settles the order, so none is skipped or shown twice
+        query = query.where(tuple_(AuditLog.created_at, AuditLog.id) < (last.created_at, last.id))
+    rows = await session.execute(query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(max(1, limit)))
     return list(rows.scalars())
 
 

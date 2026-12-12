@@ -109,9 +109,13 @@ async def resolve_external_operation(op_id: str, body: ResolveBody, ctx: Ctx, se
 
 
 @router.get("/audit")
-async def audit_log(ctx: Ctx, session: Session, limit: int = 100) -> dict[str, Any]:
-    rows = await runs_svc.list_audit(session, ctx, limit)
+async def audit_log(ctx: Ctx, session: Session, limit: int = 100, before: str | None = None) -> dict[str, Any]:
+    """Newest first. ``next`` is what to pass as ``before`` for the older ones (null: nothing is older)."""
+    size = max(1, min(limit, 500))
+    rows = await runs_svc.list_audit(session, ctx, size + 1, before)
+    older, rows = len(rows) > size, rows[:size]
     return {
+        "next": rows[-1].id if older else None,
         "entries": [
             {
                 "id": a.id,
@@ -124,7 +128,7 @@ async def audit_log(ctx: Ctx, session: Session, limit: int = 100) -> dict[str, A
                 "created_at": a.created_at,
             }
             for a in rows
-        ]
+        ],
     }
 
 

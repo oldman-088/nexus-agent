@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Field";
 import { Ltr } from "@/components/ui/Ltr";
 import { PageHeader } from "@/components/ui/Page";
@@ -13,7 +14,8 @@ export function AuditPage() {
   const allowed = useSession((s) => s.can("audit:read"));
   const audit = useAudit();
   const [filter, setFilter] = useState("");
-  const rows = (audit.data ?? []).filter((e) => `${e.action} ${e.target_type} ${e.target_id}`.toLowerCase().includes(filter.toLowerCase()));
+  const loaded = audit.data?.pages.flatMap((p) => p.entries) ?? [];
+  const rows = loaded.filter((e) => `${e.action} ${e.target_type} ${e.target_id}`.toLowerCase().includes(filter.toLowerCase()));
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <PageHeader title={t("audit.title")} subtitle={t("audit.subtitle")} />
@@ -38,6 +40,14 @@ export function AuditPage() {
               </table>
             </div>
           )}
+          <div className="flex flex-wrap items-center gap-3 text-xs text-nx-muted" data-testid="audit-more">
+            <span>{t(audit.hasNextPage ? "audit.partial" : "audit.all", { count: loaded.length })}</span>
+            {audit.hasNextPage ? (
+              <Button variant="secondary" disabled={audit.isFetchingNextPage} onClick={() => void audit.fetchNextPage()} data-testid="audit-load-more">
+                {t("audit.more")}
+              </Button>
+            ) : null}
+          </div>
         </>
       )}
     </div>

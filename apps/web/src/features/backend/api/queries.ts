@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { z } from "zod";
 import { type TemplateCatalog, mergeCatalog } from "../../agents/templates";
@@ -121,8 +121,16 @@ export function useApprovals(status = "pending") {
 export function useDashboard() {
   return useQuery({ queryKey: keys.dashboard, queryFn: () => api("/dashboard", DashboardSchema), enabled: useSignedIn() });
 }
+const AuditPageSchema = z.object({ entries: z.array(AuditEntrySchema), next: z.string().nullable() });
+/** Newest first, a page at a time: ``hasNextPage`` says that older entries exist. */
 export function useAudit() {
-  return useQuery({ queryKey: keys.audit, queryFn: async () => (await api("/audit?limit=100", z.object({ entries: z.array(AuditEntrySchema) }))).entries, enabled: useSignedIn() });
+  return useInfiniteQuery({
+    queryKey: keys.audit,
+    queryFn: ({ pageParam }) => api(`/audit?limit=100${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ""}`, AuditPageSchema),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next ?? undefined,
+    enabled: useSignedIn(),
+  });
 }
 
 // ------------------------------------------------------------------------------------------ mutations

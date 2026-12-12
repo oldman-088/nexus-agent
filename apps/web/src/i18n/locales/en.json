@@ -1609,7 +1609,10 @@
   },
   "audit": {
     "title": "Audit log",
-    "subtitle": "Who changed or ran what (latest 100 entries).",
+    "subtitle": "Who changed or ran what.",
+    "partial": "Showing the newest {{count}}. Older entries exist; the filter searches only what is shown.",
+    "all": "All {{count}} entries are shown.",
+    "more": "Load older entries",
     "forbidden": "Your role cannot read the audit log.",
     "filter": "Filter by action or target",
     "empty": "No matching entries",

@@ -651,3 +651,9 @@ a fixed 0.5 s wait in `test_approval_policies.py`; the test now waits for the re
 `TEST_CHANGES_REVIEW.md`), its file passes 12/12, and the full suite was not repeated after that test-only change.
 Web unit tests 100 passed. The browser end-to-end tests were last run before the browser tool (47 passed, 2 skipped).
 
+
+### Latest checkpoint
+`.nexus-recovery/checkpoint-20261212-212045.zip`
+SHA-256 `2f460639ff06d8e37ddbcfd1a29ca3deb178f93e0092e9c139d05e6354e9b77b`
+
+Next: the owner builds the browser image (`BROWSER_TOOL.md`) at the final validation; web field for `required_checks`.

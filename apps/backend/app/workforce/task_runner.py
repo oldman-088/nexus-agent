@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
+import json
 import logging
 import time
 from dataclasses import dataclass
@@ -17,13 +19,14 @@ from app.connections.base import ConnectionFailure
 from app.core import retry_policy
 from app.core.ids import new_id
 from app.db.models import Agent, Approval, Mission, ProviderConnection, PullRequest, Review, Task, TaskDependency
+from app.knowledge import service as knowledge
 from app.sandbox.manager import RunRef
 from app.services import external_ops as ext
 from app.services import policies
 from app.services.audit import audit
 from app.software_team.gitrepo import GitError, MergeConflict, validate_files
 
-from . import briefing, recovery, verify
+from . import briefing, recovery, session, verify
 from . import prompts as P
 from .context import (
     Member,
@@ -656,40 +659,29 @@ class TaskRunner:
             feedback = f"{feedback or ''}\nYour team leader's directive: {lead}".strip()
         objective = await self._objective()
         args = (objective, task.key, task.title, task.description, attempt, files_now, feedback)
+        steps = int(limits.get("worker_steps") or 0)  # 0: one JSON answer; more: a working session of that many steps
         # The prompt must fit the worker's connection: a provider cuts a too-long prompt at its START, where the
         # instructions are. What is left after the fixed text and the system message is the room for file contents.
-        room = await self._prompt_room(worker, len(P.worker_prompt(*args, can_run=self.d.verifier is not None)))
+        room = await self._prompt_room(
+            worker, len(P.worker_prompt(*args, can_run=self.d.verifier is not None, session=steps > 0))
+        )
+        if room is not None and steps > 0:
+            room //= 2  # the other half is for the steps taken so far
         context = await briefing.worker_context(
             repo,
             await self._dependency_outputs(task),
             f"{task.title}\n{task.description}\n{feedback or ''}",
             total_limit=briefing.TOTAL_CHARS if room is None else min(briefing.TOTAL_CHARS, room),
         )
-        prompt = P.worker_prompt(*args, context, can_run=self.d.verifier is not None)
-        text = await call_role(
-            self.d, self.c, worker, prompt, task_id=task.id, purpose=f"{task.id}:{self._n(task, attempt)}"
-        )
-        try:
-            try:
-                data = extract_json(text)
-                if not isinstance(data, dict):
-                    raise ValueError("not an object")
-            except ValueError:
-                data = lenient_worker_json(text)  # broken JSON (e.g. unescaped quotes in code) is rescued by its keys
-                if data is None:
-                    raise
-            files = validate_files([f for f in data.get("files", []) if isinstance(f, dict)])
-        except (ValueError, GitError) as exc:
-            raise AttemptFailed(
-                "BAD_WORKER_OUTPUT",
-                f"The worker's answer could not be used: {exc}. Start of the reply: {text[:200]!r}",
-                feedback=(
-                    "Reply with ONLY the JSON object described, with valid relative file paths. "
-                    'Inside "content" escape every double quote as \\" and every line break as \\n '
-                    "(or use single quotes in the code)."
-                ),
-            ) from exc
-        summary = str(data.get("summary") or task.title)[:500]
+        data: dict[str, Any] = {}
+        if steps > 0:
+            files, summary = await self._session(task, worker, attempt, args, context, steps)
+        else:
+            prompt = P.worker_prompt(*args, context, can_run=self.d.verifier is not None)
+            text = await call_role(
+                self.d, self.c, worker, prompt, task_id=task.id, purpose=f"{task.id}:{self._n(task, attempt)}"
+            )
+            files, summary, data = self._one_shot(text, task)
 
         await repo.commit_branch(branch, files, f"{task.key}: {task.title}")
         stat = await repo.stat(branch)
@@ -714,6 +706,161 @@ class TaskRunner:
                 content=f"Please review PR #{pr.number}: {pr.title}",
             )
         return await self._review_and_merge(pr, task, worker, limits)
+
+    def _one_shot(self, text: str, task: Task) -> tuple[list[tuple[str, str]], str, dict[str, Any]]:
+        """The worker's single JSON answer: its files, its summary and the whole object (for the ``run`` list)."""
+        try:
+            try:
+                data = extract_json(text)
+                if not isinstance(data, dict):
+                    raise ValueError("not an object")
+            except ValueError:
+                data = lenient_worker_json(text)  # broken JSON (e.g. unescaped quotes in code) is rescued by its keys
+                if data is None:
+                    raise
+            files = validate_files([f for f in data.get("files", []) if isinstance(f, dict)])
+        except (ValueError, GitError) as exc:
+            raise AttemptFailed(
+                "BAD_WORKER_OUTPUT",
+                f"The worker's answer could not be used: {exc}. Start of the reply: {text[:200]!r}",
+                feedback=(
+                    "Reply with ONLY the JSON object described, with valid relative file paths. "
+                    'Inside "content" escape every double quote as \\" and every line break as \\n '
+                    "(or use single quotes in the code)."
+                ),
+            ) from exc
+        return files, str(data.get("summary") or task.title)[:500], data
+
+    async def _session(
+        self,
+        task: Task,
+        worker: Member,
+        attempt: int,
+        args: tuple[str, str, str, str, int, list[str], str | None],
+        context: str,
+        steps: int,
+    ) -> tuple[list[tuple[str, str]], str]:
+        """The worker works in several steps (see ``session``). Each tool call is authorized now and recorded."""
+        repo = self.c.repo
+        base = P.worker_prompt(*args, context, session=True)
+        call_id = f"{task.id}:{self._n(task, attempt)}"
+
+        async def ask(prompt: str, n: int) -> str:
+            # The step's identity includes its exact text: a repeat of the same request is recognised (and resent as it
+            # was), while a step that now reads differently (the sandbox printed something else) is a new request, not
+            # a "same identity, different content" conflict.
+            digest = hashlib.sha256(prompt.encode()).hexdigest()[:12]
+            return await call_role(self.d, self.c, worker, prompt, task_id=task.id, purpose=f"{call_id}:s{n}:{digest}")
+
+        async def allow(permission: str) -> str | None:
+            try:
+                await require_permission(self.d, self.c, worker, permission, task_id=task.id)
+            except PermissionDenied as exc:
+                return exc.message
+            return None
+
+        async def record(
+            n: int, tool: str, call: dict[str, Any], output: dict[str, Any] | None, error: str | None, ms: int
+        ) -> None:
+            cid = f"{call_id}:s{n}"
+            done: tuple[str, dict[str, Any]] = (
+                (
+                    "tool.execution.completed",
+                    {"call_id": cid, "tool": f"workforce.{tool}", "output": output, "duration_ms": ms},
+                )
+                if error is None
+                else (
+                    "tool.execution.failed",
+                    {
+                        "call_id": cid,
+                        "tool": f"workforce.{tool}",
+                        "code": error.split(":", 1)[0],
+                        "message": error[:500],
+                        "duration_ms": ms,
+                    },
+                )
+            )
+            events: list[tuple[str, dict[str, Any], str | None, str | None]] = [
+                (
+                    "tool.execution.started",
+                    {"call_id": cid, "tool": f"workforce.{tool}", "input": call.get("input", {})},
+                    worker.agent_id,
+                    task.id,
+                ),
+                (done[0], done[1], worker.agent_id, task.id),
+            ]
+            await mtx(self.d, self.c, events=events)
+
+        async def room(fixed: int) -> int | None:
+            return await self._prompt_room(worker, fixed)
+
+        def one_shot(reply: str) -> dict[str, Any] | None:
+            try:
+                data = extract_json(reply)
+            except ValueError:
+                data = lenient_worker_json(reply)
+            return data if isinstance(data, dict) and isinstance(data.get("files"), list) else None
+
+        async def list_main() -> list[tuple[str, int]]:
+            return await repo.tree("main")
+
+        async def read_main(path: str) -> str | None:
+            return await repo.read_text(path, "main")
+
+        ref = RunRef(self.c.organization_id, self.c.run_id, worker.agent_id, "workforce")
+
+        async def run_checks(
+            files: list[tuple[str, str]], commands: list[verify.Command]
+        ) -> list[verify.CommandResult]:
+            assert self.d.verifier is not None
+            return await self.d.verifier.run(ref, verify.workdir_for(task.key, attempt), files, commands)
+
+        def alive() -> None:
+            self.c.activity[task.id] = time.monotonic()
+
+        spec = worker.spec
+        bases = (
+            [str(b) for b in (spec.get("tool_config") or {}).get("knowledge_search", {}).get("knowledge_bases", [])]
+            if "knowledge_search" in (spec.get("tools") or [])
+            else []
+        )
+
+        async def search_knowledge(query: str) -> str:
+            async with self.d.db.session() as s:
+                found = await knowledge.search(s, self.c.organization_id, bases, query, 4)
+            if not found:
+                return "No matching passage was found."
+            return "\n\n".join(f"[{r['source']['document']} #{r['source']['chunk']}] {r['text']}" for r in found)
+
+        hooks = session.Hooks(
+            ask,
+            allow,
+            record,
+            room,
+            one_shot,
+            alive,
+            list_main,
+            read_main,
+            run_checks if self.d.verifier is not None else None,
+            search_knowledge if bases else None,
+        )
+        try:
+            result = await session.Session(base, hooks, steps).run()
+        except session.SessionFailed as exc:
+            raise AttemptFailed(exc.code, exc.message, feedback=exc.feedback) from exc
+        if result.legacy is not None:  # the worker answered in the one-shot shape: honour it
+            files, summary, _data = self._one_shot(json.dumps(result.legacy), task)
+            return files, summary
+        if not result.files:
+            raise AttemptFailed(
+                "EMPTY_CHANGE",
+                "The worker finished its session without writing any file.",
+                feedback="You wrote no file. Use the write tool for every file of your change, then FINAL.",
+            )
+        note = " (the step limit was reached)" if result.stopped_by_limit else ""
+        return validate_files([{"path": p, "content": c} for p, c in result.files]), (
+            f"{result.summary or task.title}{note} [{result.steps} steps]"[:500]
+        )
 
     async def _check(self, task: Task, worker: Member, attempt: int, branch: str, wanted: Any) -> str:
         """Run the checks the worker asked for in the sandbox, on the files of its own branch. A check that fails sends

@@ -171,6 +171,7 @@ def worker_prompt(
     feedback: str | None,
     context: str = "",
     can_run: bool = False,
+    session: bool = False,
 ) -> str:
     lines = [
         WORKER,
@@ -193,6 +194,8 @@ def worker_prompt(
     if feedback:
         lines.append(f"Review feedback: {feedback}")
     lines.append(WORKER_GUIDE)
+    if session:
+        return "\n".join(lines)  # the session adds its own tool protocol (see session.SESSION_GUIDE)
     if can_run:
         lines.append(RUN_GUIDE)
     lines.append(

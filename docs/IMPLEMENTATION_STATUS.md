@@ -683,3 +683,8 @@ Open: `test_a_provider_that_cannot_be_asked_is_never_sent_the_request_again` gav
 (t1 still "running"). Not reproduced in 56 runs under load nor in a later full run. Cause unknown; the wait now
 prints tasks, ledger, events and engine stacks if it recurs.
 
+
+## Final run (code at `4d5ead8`, one suite after another)
+Backend 892 passed, 14 skipped, 0 failed; Playwright 47 passed, 2 skipped; web 105, desktop 5, userscript 65,
+bridge 66 passed; ruff, format, mypy, ESLint, tsc and the web build clean. Full report: `FINAL_REPORT_AR.md`.
+**Development complete — operational validation pending.**

@@ -634,3 +634,9 @@ repository files reaching prompts.
 Not done: the browser tool (needs a decision, `BROWSER_TOOL.md`), a web field for `required_checks`, and everything the
 mandate defers to the final validation. So "Development complete" is **not** declared.
 
+
+### Latest checkpoint (after P17)
+`.nexus-recovery/checkpoint-20261212-195508.zip`
+SHA-256 `47a0d7f5db83e5898059e9f0807baed8438e4d0753ae552b4026936134cecca9`
+
+Next: wait for the decision on the browser tool; then the web field for `required_checks`.

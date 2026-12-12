@@ -14,13 +14,15 @@ import { ModeToggle } from "../ui-mode/ModeToggle";
 import { useUiMode } from "../ui-mode/uiMode";
 import { autoAssign, readiness } from "./readiness";
 
-const LIMITS = ["max_workers", "max_concurrency", "max_retries", "max_replans", "timeout_s"] as const;
+const LIMITS = ["max_workers", "max_concurrency", "max_retries", "max_replans", "timeout_s", "worker_steps"] as const;
 const DEFAULT_LIMITS: Record<string, number> = {
   max_workers: 64,
   max_concurrency: 64,
   max_retries: 2,
   max_replans: 1,
   timeout_s: 1800,
+  worker_steps: 0,
+  require_real_model: 0,
 };
 const ROLES = ["manager", "coder", "reviewer"];
 
@@ -222,7 +224,7 @@ export function TeamDialog({ team, onClose }: { team?: Team; onClose(): void }) 
         ) : null}
 
         {advanced ? (
-          <fieldset className="grid gap-3 md:grid-cols-5">
+          <fieldset className="grid gap-3 md:grid-cols-3">
             <legend className="mb-1 text-sm font-medium">{t("teams.limits")}</legend>
             {LIMITS.map((k) => (
               <Field key={k} label={t(`teams.limit.${k}`)}>
@@ -230,7 +232,8 @@ export function TeamDialog({ team, onClose }: { team?: Team; onClose(): void }) 
                   <Input
                     id={id}
                     type="number"
-                    min={k === "max_retries" || k === "max_replans" ? 0 : 1}
+                    min={k === "max_retries" || k === "max_replans" || k === "worker_steps" ? 0 : 1}
+                    max={k === "worker_steps" ? 30 : undefined}
                     value={limits[k] ?? 0}
                     onChange={(e) =>
                       setLimits((l) => ({
@@ -242,6 +245,20 @@ export function TeamDialog({ team, onClose }: { team?: Team; onClose(): void }) 
                 )}
               </Field>
             ))}
+            <p className="text-xs text-nx-muted md:col-span-3">{t("teams.limit.worker_steps_help")}</p>
+            <label className="flex items-start gap-2 text-sm md:col-span-3">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={(limits.require_real_model ?? 0) === 1}
+                onChange={(e) => setLimits((l) => ({ ...l, require_real_model: e.target.checked ? 1 : 0 }))}
+                data-testid="require-real-model"
+              />
+              <span>
+                {t("teams.limit.require_real_model")}
+                <span className="block text-xs text-nx-muted">{t("teams.limit.require_real_model_help")}</span>
+              </span>
+            </label>
           </fieldset>
         ) : null}
 

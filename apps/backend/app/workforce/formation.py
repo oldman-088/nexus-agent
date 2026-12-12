@@ -55,6 +55,8 @@ class Candidate:
     state: str = "untested"  # the last stored health check of its connection (connected, offline, error, ...)
     can_execute: bool = True  # its own permissions leave it the right to carry out tasks
     why_not: str = ""  # why it cannot be given work now ("" when it can): disabled, no_connection, offline, ...
+    provider: str = ""  # the kind of its connection (ollama, openai, custom, ...)
+    model: str = ""  # the model named in its connection ("" when none is named)
 
 
 @dataclass
@@ -263,6 +265,8 @@ async def load_pool(session: AsyncSession, organization_id: str, *, home_team_id
                 available=bool(agent.enabled and conn is not None and conn.enabled),
                 busy=busy,
                 mock=conn is not None and is_mock(conn),
+                provider=conn.kind if conn is not None else "",
+                model=str((conn.config or {}).get("model") or "") if conn is not None else "",
                 state=(conn.last_state if conn is not None else None) or "untested",
                 can_execute=True,
                 why_not=(

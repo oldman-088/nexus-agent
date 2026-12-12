@@ -1002,7 +1002,11 @@
       "max_concurrency": "Parallel tasks",
       "max_retries": "Retries per task",
       "max_replans": "Replans",
-      "timeout_s": "Time limit (s)"
+      "timeout_s": "Time limit (s)",
+      "worker_steps": "Worker steps (0 = one answer)",
+      "worker_steps_help": "With a number above 0 a worker works in steps: it lists, reads, writes and runs checks in the sandbox before it finishes. Each call is checked against its permissions and shown in the task's history.",
+      "require_real_model": "Real models only",
+      "require_real_model_help": "An agent whose connection is only the built-in demo model is never given a task. If no other agent fits, the mission says so instead of pretending."
     },
     "saved": "Team saved.",
     "errors": {
@@ -2083,5 +2087,40 @@
     "downloadFailed": "The download failed. Try again.",
     "tooLarge": "This file is too large to show here. Download the ZIP to get it.",
     "notText": "This file is not text, so it is not shown here. Download the ZIP to get it."
+  },
+
+  "work": {
+    "title": "Worker activity ({{count}} steps)",
+    "denied": "Not allowed",
+    "failed": "Failed",
+    "tool": {
+      "list": "List files",
+      "read": "Read",
+      "write": "Write",
+      "run": "Run checks (sandbox)"
+    },
+    "outcome": {
+      "pass": "PASS",
+      "fail": "FAIL",
+      "not_run": "NOT RUN"
+    }
+  },
+  "formation": {
+    "title": "Chosen team",
+    "real": "Real model",
+    "demo": "Demo model (a script)",
+    "demoWarning": "Some of this work is done by the built-in demo model, which is a script and not a real AI.",
+    "skipped": "Agents that fit but were not used",
+    "reason": {
+      "disabled": "Agent is disabled",
+      "no_connection": "No connection",
+      "connection_disabled": "Connection is disabled",
+      "unavailable": "Not available",
+      "mock_connection": "Only a demo model (real models required)",
+      "connection_offline": "Connection is offline",
+      "connection_error": "Connection has an error",
+      "connection_not_configured": "Connection is not configured",
+      "not_permitted": "Not permitted to carry out tasks"
+    }
   }
 }

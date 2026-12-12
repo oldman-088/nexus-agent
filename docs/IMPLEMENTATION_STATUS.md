@@ -427,6 +427,41 @@ no real team mission was run, the real database was not touched.** Real-provider
 - `mypy app`: exit 0 (119 files). `ruff check app backend_tests`: only the two old E501 lines.
 - Frontend untouched in this phase (new permission `sandbox.exec` and limit `require_real_model` have no UI).
 
+## Phase D and G (2026-12-12, after commit `0b72139`)
+
+### D: the worker's working session (`app/workforce/session.py`, `test_d_worker_session.py`, 17 tests)
+- New limit `worker_steps` (0..30, default 0). With 0 nothing changes: one JSON answer per attempt, as before. With n>0 the
+  worker works in up to n steps on its own copy of the repository, answering each step with `ACTION: {"tool","input"}`
+  (the text protocol of `runtimes/textproto.py`) and ending with `FINAL: <summary>`. A first reply in the old JSON shape is
+  still honoured.
+- Tools (fixed list): `list`, `read` (windowed), `write` (whole file, in the working copy only), `run` (the M3 sandbox
+  verifier, on exactly the working copy), `knowledge` (only when the owner granted the agent a knowledge base).
+- Authorized at execution time with `require_permission` (role + saved permissions; a refusal is audited and returned to the
+  worker as a tool failure, nothing runs). `run` needs `sandbox.exec`. Paths go through `safe_path`; commands through
+  `verify.parse_commands`. Observations are redacted, size-capped, and shown to the model inside a DATA block whose markers
+  a file cannot forge (`_inert`); the prompt tells the model never to follow instructions found there.
+- Recorded: each call is a `tool.execution.started/completed/failed` event of the mission with agent and task attached
+  (tool name `workforce.<tool>`; `run` carries `status` = pass | fail | not_run).
+- Budgets: context gets half of the connection's window, the step transcript the rest (newest steps first, older ones
+  summarized as "not shown"). Every step is a `call_role` call: heartbeat, provider concurrency gate, timeout, retries and
+  the external-operations ledger apply. A step's identity includes a digest of its exact text.
+- Cancellation: stops between steps (tested). A session that ends without a written file is sent back; one that hits the
+  step limit ships what it wrote and says so in the summary.
+- NOT done: NativeReActRuntime itself is not used by missions (it is bound to a chat run, messages and approvals); the
+  session reuses its text protocol, the permission model and the tool-event schema instead of adding a second runtime.
+  No `delete` tool, no memory tool, no browser-bridge or MCP tools for workers, no resume of a half-done session (an
+  interrupted attempt starts its session again). Verified only with a scripted model.
+
+### G: frontend (`apps/web`, vitest 95 passed, `tsc --noEmit` clean)
+- Team dialog (advanced): `worker_steps` and a "Real models only" switch (`require_real_model`), both saved through the
+  team limits the backend already validates.
+- Mission overview: "Chosen team" card (provider/model, Real vs Demo badge, skipped agents with the reason, demo warning).
+  `formed.workers[].connection` is new backend data for this.
+- Task drawer: the worker's recorded tool calls, with PASS / FAIL / NOT RUN as three distinct badges and a "not allowed"
+  badge for refused calls. The agent policy editor already lists `sandbox.exec` (it renders every backend action).
+- Not done: review-cycle view beyond the existing PR dialog; no browser/visual verification of the new components (unit
+  tests only); `worker_steps` is not offered in quick-team creation.
+
 ### Remaining before production
 Real-provider run of M2; start Docker and run the sandbox suite; Phase D tool loop for workers; UI for the new
 settings; end-to-end acceptance with one natural-language goal on a real model; Ollama `think:false` probe.

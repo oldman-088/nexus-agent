@@ -114,6 +114,8 @@ async def test_when_real_models_are_required_only_real_agents_get_tasks_and_the_
     formed = d["mission"]["formed"]
     assert [org["kinds"][w["agent_id"]] for w in formed["workers"]] == ["real"]
     assert {s["reason"] for s in formed["skipped"]} == {"mock_connection"} and len(formed["skipped"]) == 2
+    conn = formed["workers"][0]["connection"]  # what the owner is shown: the provider it really runs on
+    assert conn["mock"] is False and conn["provider"] and "model" in conn
     assert {org["kinds"].get(t["assigned_agent_id"]) for t in d["tasks"]} == {"real"}
 
 
@@ -134,6 +136,7 @@ async def test_an_unreachable_connection_is_passed_over_but_a_demo_run_without_t
     assert d["mission"]["status"] == "completed", d["mission"]["error"]
     formed = d["mission"]["formed"]
     assert [org["kinds"][w["agent_id"]] for w in formed["workers"]] == ["demo"]
+    assert [w["connection"]["mock"] for w in formed["workers"]] == [True]  # a demo model is labelled as one
     assert [s["reason"] for s in formed["skipped"]] == ["connection_offline"]
 
 

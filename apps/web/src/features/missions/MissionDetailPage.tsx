@@ -16,6 +16,7 @@ import { MessagesList } from "./MessagesList";
 import { DeliverablesTab } from "./DeliverablesTab";
 import { SquadsTab } from "./SquadsTab";
 import { MissionControls } from "./MissionControls";
+import { FormationCard } from "./FormationCard";
 import { RecoveryPanel } from "./RecoveryPanel";
 import { TaskDrawer } from "./TaskDrawer";
 import { TaskGraph } from "./TaskGraph";
@@ -55,6 +56,7 @@ export function MissionDetailPage() {
               </dl>
             </CardBody>
           </Card>
+          <FormationCard formed={mission.formed} />
           <RecoveryPanel records={detail.data.recovery ?? []} tasks={tasks} />
           <MissionControls mission={mission} />
         </div>
@@ -82,7 +84,7 @@ export function MissionDetailPage() {
         {mission.run_id ? <Link to={`/runs/${mission.run_id}`} className="text-sm text-nx-accent underline">{t("missions.timeline")}</Link> : null}
       </header>
       <Tabs tabs={tabs} value={tab} onValueChange={(v) => setParams({ tab: v })} label={t("missions.tabs")} />
-      {selected ? <TaskDrawer task={selected} missionId={mission.id} members={members} onClose={() => setTask(null)} /> : null}
+      {selected ? <TaskDrawer task={selected} missionId={mission.id} runId={mission.run_id ?? null} members={members} onClose={() => setTask(null)} /> : null}
       {pr ? <PrDialog id={pr} onClose={() => setPr(null)} /> : null}
     </div>
   );

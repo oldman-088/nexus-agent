@@ -521,8 +521,21 @@ class WorkforceEngine:
                 + (f" Agents that fit but cannot be used now: {blocked}." if blocked else ""),
             )
             return False
+        by_agent = {c.agent_id: c for c in pool}
         workers = [
-            {"agent_id": p.agent_id, "name": p.name, "role": p.role, "for": p.for_need, "capabilities": p.capabilities}
+            {
+                "agent_id": p.agent_id,
+                "name": p.name,
+                "role": p.role,
+                "for": p.for_need,
+                "capabilities": p.capabilities,
+                # what it will really run on: shown to the owner so a demo model is never taken for a real one
+                "connection": {
+                    "provider": by_agent[p.agent_id].provider,
+                    "model": by_agent[p.agent_id].model,
+                    "mock": by_agent[p.agent_id].mock,
+                },
+            }
             for p in selection.picks
         ]
         formed: dict[str, Any] = {

@@ -19,6 +19,10 @@ NAMING = {
 }
 
 
+# The guard below replaces a method of aiosqlite and reads its private ``_running`` flag, so it is valid for exactly
+# this release (pinned in apps/backend/pyproject.toml). Before moving the pin, read aiosqlite's ``Connection.stop`` and
+# ``close`` again and run test_db_close.py; test_the_guard_is_for_the_installed_aiosqlite fails until then.
+GUARDED_AIOSQLITE = "0.22.1"
 _stop_connection = aiosqlite.Connection.stop
 
 

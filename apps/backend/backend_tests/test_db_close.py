@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import tomllib
+from importlib.metadata import version
+from pathlib import Path
 
 import aiosqlite
-from app.db import base  # noqa: F401 - importing it installs the guard
+from app.db import base  # importing it installs the guard
 
 
 async def test_closing_a_connection_that_was_already_told_to_stop_returns() -> None:
@@ -24,3 +27,10 @@ async def test_closing_a_connection_that_was_already_told_to_stop_returns() -> N
     done, _ = await asyncio.wait({closing}, timeout=5)
     assert done, "close() is waiting for a worker thread that has exited"
     await asyncio.gather(closing, busy, return_exceptions=True)
+
+
+def test_the_guard_is_for_the_installed_aiosqlite() -> None:
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    assert f"aiosqlite=={base.GUARDED_AIOSQLITE}" in project["project"]["dependencies"]
+    assert version("aiosqlite") == base.GUARDED_AIOSQLITE
+    assert aiosqlite.Connection.stop is base._stop_once

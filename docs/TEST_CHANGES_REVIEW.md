@@ -32,3 +32,15 @@
 ## خلاصة
 
 ثلاثة تعديلات أضعفت التأكيد أو أخفت مشكلة (الجولة، الوكلاء القدامى، الموافقات)، وثلاثة تركت فجوة تغطية. صُححت كلها.
+
+## تغييرات P8 (سلوك تغيّر عمدًا بنص التكليف: `NOT RUN` و`INCOMPLETE` تحجبان)
+
+| الاختبار | كان يؤكد | صار يؤكد |
+|---|---|---|
+| `test_m3_verification.py` · when the sandbox cannot run… | المهمة تكتمل والمراجع يُخبر بـ`NOT RUN` | لا PR ولا مراجعة، ورمز `CHECKS_NOT_RUN` |
+| `test_m3_verification.py` · without a sandbox… | تكتمل مع «were not run» | تُحجب بـ`CHECKS_NOT_RUN` (أُعيدت تسمية الاختبار) |
+| `test_d_worker_session.py` · a tool the worker may not use… | تكتمل لأن باقي العمل مسموح | الفحص المطلوب لم يعمل، فتفشل بـ`PERMISSION_DENIED` |
+| `test_d_worker_session.py` · step limit | تكتمل بما كُتب | `test_a_session_cut_by_the_step_limit_is_not_accepted` |
+| `test_check_integrity.py` · project too big (اختباران) | تكتمل والمراجع يُخبر بـ`INCOMPLETE` | تُحجب بـ`CHECKS_INCOMPLETE`، ويبقى تسجيل `incomplete` مؤكدًا |
+| `scripted_backend.py` (اختبار المتصفح) | الفحص `NOT RUN` دائمًا | `NOT RUN` أول مرة ثم ينجح، لأن البوابة تشترط النجاح |
+

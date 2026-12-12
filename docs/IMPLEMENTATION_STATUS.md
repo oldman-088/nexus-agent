@@ -528,3 +528,43 @@ Backend (per file) and bridge: 875 passed, 0 failed, 12 skipped (no Docker daemo
 - A browser tool for workers; `worker_steps` in quick team creation.
 - Owner decisions: turn the tool loop on by default? should an `INCOMPLETE` check block the merge (today it is shown to
   the reviewer and does not block)?
+
+## P7 and P8 (2026-12-12, mandate in `AUTONOMY_MANDATE.md`, plan in `ROADMAP.md`)
+
+Verified with scripted and demo models only. No real provider, no Docker daemon, no real database.
+
+### P7: foundation stabilization
+- Review of every test changed in P0-P6: `TEST_CHANGES_REVIEW.md`. Three edits had hidden something and were undone:
+  the first-run tour was no longer offered on the home page; the team page kept a stale agent list; an approval
+  assertion had been loosened.
+- Reload recovery is tested directly: a page reload mid-answer finishes the same request with one submission.
+- The backend suite in one process: 806 passed, 14 skipped, 1 failed, no hang. The failure was a real race (a pause
+  was only noticed at the engine's next tick, so another model step could start); fixed in `d16250b` with the test
+  made deterministic.
+- `aiosqlite==0.22.1` is pinned and `test_the_guard_is_for_the_installed_aiosqlite` fails if it moves: the guard in
+  `app/db/base.py` replaces `Connection.stop` and reads a private flag.
+
+### P8: mandatory gates (`test_gates.py`)
+- Only a `pass` verdict lets a change that asked for checks be reviewed or merged. `NOT RUN` and `INCOMPLETE` fail
+  the task without a retry (the obstacle is the sandbox or the project size); a refused command sends it back.
+- A working session cut by its step limit is not accepted (`SESSION_INCOMPLETE`).
+- A reviewer cannot review their own change; only the reviewed commit is merged.
+- Behaviour change: on a machine without Docker, a task whose worker asks for a check now fails. Before, it was merged
+  with a note that nothing ran.
+- Limit: which checks are required is still decided by the worker that wrote the change; a worker that asks for none
+  is merged unchecked. Mission-level required checks are planned in P14.
+- Limit: the checks run on the branch, not on the result of merging it with a `main` that has moved since.
+
+### Verification of P7 and P8
+| Check | Result |
+|---|---|
+| Backend suite, one process, on the P8 code | 812 passed, 14 skipped, 2 failed, no hang (34 min) |
+| The 2 failures | tests that asserted an INCOMPLETE mission completes; updated to assert it is blocked; that file then 10/10. The whole suite was not run again after this test-only edit |
+| Browser tests touched by P7/P8 | all passed; the desktop test timed out once while the backend suite ran beside it, and passed alone |
+| Web vitest 97, tsc, ESLint, ruff, format, mypy | clean |
+| Skipped | 12 need Docker, 2 the optional AutoGen adapter |
+
+Bridge tests were not rerun (no bridge code changed in P7/P8).
+
+Next: P9, the execution-architecture document, then the shared interface behind a flag that is off by default.
+

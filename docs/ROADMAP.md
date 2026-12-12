@@ -41,17 +41,17 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 ## P8 — البوابات الإلزامية
 
 يُعاد استخدام: `verify.verdict/overflow`, `AttemptFailed`, `_pr_waiting_for_review`, `parse_verdict`.
-تغيير معماري: نتيجة الفحوص المطلوبة وcommit المُراجَع تُحفظ على الـ PR (ترحيل قاعدة بيانات).
+لم يلزم ترحيل قاعدة بيانات: البوابة قبل فتح الـ PR، وcommit المُراجَع يُمرَّر إلى الدمج.
 
 | معيار القبول | الاختبار |
 |---|---|
-| `NOT RUN` لا يفتح PR ولا يدمج، حتى مع `auto` | ⬜ `test_a_required_check_that_did_not_run_blocks_the_merge` |
-| `INCOMPLETE` كذلك | ⬜ `test_an_incomplete_check_blocks_the_merge` |
-| الأمر المرفوض يعيد المهمة للعامل | ⬜ `test_a_refused_check_sends_the_work_back` |
-| جلسة بلغت الحد دون FINAL لا تُقبل | ⬜ `test_a_session_cut_by_the_step_limit_is_not_accepted` |
-| موافقة المراجع بالنص لا تتجاوز البوابة | ⬜ `test_an_approving_review_cannot_override_a_blocked_check` |
-| المراجع لا يراجع عمله | ⬜ `test_an_author_can_never_review_their_own_change` |
-| لا يُدمج إلا commit الذي رُوجع | ⬜ `test_a_branch_changed_after_review_is_not_merged` |
+| `NOT RUN` لا يفتح PR ولا يدمج، حتى مع `auto` | ✅ `test_a_required_check_that_did_not_run_blocks_the_merge` |
+| `INCOMPLETE` كذلك | ✅ `test_an_incomplete_check_blocks_the_merge` |
+| الأمر المرفوض يعيد المهمة للعامل | ✅ `test_a_refused_check_sends_the_work_back` |
+| جلسة بلغت الحد دون FINAL لا تُقبل | ✅ `test_a_session_cut_by_the_step_limit_is_not_accepted` |
+| موافقة المراجع بالنص لا تتجاوز البوابة | ✅ `test_an_approving_review_cannot_override_a_blocked_check` |
+| المراجع لا يراجع عمله | ✅ `test_an_author_can_never_review_their_own_change` |
+| لا يُدمج إلا commit الذي رُوجع | ✅ `test_a_branch_changed_after_review_is_not_merged` |
 | السلوك دون فحوص مطلوبة كما هو | ✅ `test_conflicting_changes_are_detected_and_redone_on_top_of_main` وباقي `test_missions.py` |
 
 المخاطر: على جهاز دون Docker ستتوقف كل مهمة يطلب عاملها فحصًا. هذا مقصود، ويجب أن يظهر سببه بوضوح.
@@ -118,6 +118,7 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 
 | معيار القبول | الاختبار |
 |---|---|
+| فحوص مطلوبة على مستوى المهمة لا يقررها كاتب التغيير | ⬜ `test_a_mission_can_require_a_check_the_worker_did_not_ask_for` |
 | المراجع يستلم الملفات المتغيرة فعلًا | ⬜ `test_the_reviewer_receives_the_changed_files` |
 | طلب التعديل دون عيب محدد لا يُقبل | ⬜ `test_a_change_request_must_name_a_problem` |
 | حد الدورات | ⬜ `test_review_rounds_are_bounded` |

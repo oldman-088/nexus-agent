@@ -130,3 +130,26 @@ async def test_a_slow_permission_check_does_not_give_one_worker_all_the_tasks(
     assert d["mission"]["status"] == "completed"
     first = [t for t in d["tasks"] if not t["depends_on"]]
     assert len(first) >= 2 and len({t["assigned_agent_id"] for t in first}) == 2, first
+
+
+async def test_nothing_is_assigned_after_a_pause_was_answered(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pause arrives while a task is about to be given out."""
+    real, reached = task_runner.require_permission, asyncio.Event()
+
+    async def slow(deps: Any, ctx: Any, member: Any, permission: str, **kw: Any) -> None:
+        if permission == "task.delegate":
+            reached.set()
+            await asyncio.sleep(0.5)
+        await real(deps, ctx, member, permission, **kw)
+
+    monkeypatch.setattr(task_runner, "require_permission", slow)
+    team = await make_team(env, coders=2)
+    m = await new_mission(env, team["team"]["id"], auto_approve_plan=True)
+    await asyncio.wait_for(reached.wait(), 30)
+    assert (await env.api("POST", f"/missions/{m['id']}/pause")).status_code == 200
+    await asyncio.sleep(1.5)
+    run_id = (await env.api("GET", f"/missions/{m['id']}")).json()["mission"]["run_id"]
+    assert [e for e in await events(env, run_id) if e["event_type"] == "task.assigned"] == []
+    monkeypatch.setattr(task_runner, "require_permission", real)
+    assert (await env.api("POST", f"/missions/{m['id']}/resume")).status_code == 200
+    assert (await drive(env, m["id"]))["mission"]["status"] == "completed"

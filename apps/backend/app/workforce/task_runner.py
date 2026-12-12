@@ -96,6 +96,10 @@ def backoff_s(limits: dict[str, Any], attempt: int) -> float:
     return float(min(cap, base * (2 ** max(0, attempt - 1))))
 
 
+class _Held(Exception):
+    """The owner paused the mission: nothing further is given out."""
+
+
 class AttemptFailed(Exception):
     def __init__(
         self,
@@ -373,6 +377,10 @@ class TaskRunner:
             self.c.live[task_id] = (worker.agent_id, asyncio.current_task())  # type: ignore[assignment]
 
             async def start(s: AsyncSession, w: Member = worker, a: int = attempt) -> None:
+                # Looked at inside the assigning transaction: the engine may have read the mission before the pause.
+                status = await s.scalar(select(Mission.status).where(Mission.id == self.c.mission_id))
+                if status == "paused":
+                    raise _Held
                 t = await s.get(Task, task_id)
                 assert t is not None
                 t.status, t.assigned_agent_id, t.attempts, t.started_at = (
@@ -406,7 +414,13 @@ class TaskRunner:
                         task_id,
                     ),
                 )
-            await mtx(self.d, self.c, extra=start, events=events)
+            try:
+                await mtx(self.d, self.c, extra=start, events=events)
+            except _Held:
+                load[worker.agent_id] -= 1
+                used[worker.agent_id] -= 1
+                self.c.live.pop(task_id, None)
+                return  # the task stays as it is; resuming the mission starts it
             if manager:
                 await post_message(
                     self.d,

@@ -29,6 +29,7 @@ class RuntimeDeps:
     approvals: ApprovalHub
     resolve_connection: ConnectionResolver
     step_timeout_s: float = 180.0
+    shared_loop_policy: bool = False
     sandbox: SandboxManager | None = None
     # builds a connection by id; used for the agent's fallback connections
     resolve_by_id: Callable[..., Awaitable[Any]] | None = None

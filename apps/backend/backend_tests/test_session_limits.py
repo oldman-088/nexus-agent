@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from app.core import agent_permissions
 from app.runtimes import policy
+from app.workforce.context import DEFAULT_LIMITS
 
 from .conftest import Env
 from .team_helpers import events
@@ -97,6 +98,10 @@ async def test_a_permission_revoked_mid_session_stops_the_next_call(env: Env) ->
     failed = [e for e in await events(env, d["mission"]["run_id"]) if e["event_type"] == "tool.execution.failed"]
     assert any("not permitted to task.execute" in e["payload"]["message"] for e in failed)
     assert d["mission"]["status"] != "completed" and d["pull_requests"] == []
+
+
+def test_worker_steps_are_zero_by_default() -> None:
+    assert DEFAULT_LIMITS["worker_steps"] == 0
 
 
 def test_the_narrowest_setting_wins() -> None:

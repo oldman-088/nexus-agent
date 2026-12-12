@@ -137,6 +137,7 @@ def build_container(settings: Settings, *, bridge: BridgeClient | None = None) -
         resolve_by_id=factory.for_connection_id,
         step_timeout_s=settings.step_timeout_s,
         sandbox=sandbox,
+        shared_loop_policy=settings.shared_loop_policy,
     )
 
     async def extra_tools(organization_id: str) -> dict[str, ToolDef]:

@@ -1,6 +1,6 @@
 # معمارية التنفيذ: محرك المهمات و`NativeReActRuntime`
 
-مقترح للمرحلة P9، 2026-12-12. لم يُنفذ شيء منه بعد.
+المرحلة P9، 2026-12-12. **نُفذ الخيار ج**، ومفتاح المحادثة مطفأ.
 
 ## الواقع الحالي (من الشيفرة)
 
@@ -55,7 +55,7 @@
 
 ## اختبارات القبول
 
-`test_the_shared_execution_flag_is_off_by_default`،
-`test_chat_runs_behave_the_same_with_the_flag_off_and_on`،
-`test_a_worker_session_runs_through_the_shared_interface`،
-`test_turning_the_flag_off_resumes_a_saved_session`، و`test_runtime.py` كما هو.
+`test_shared_policy_flag.py` (الافتراضي مطفأ، السلوك نفسه بالمفتاحين، استئناف تشغيل محفوظ بعد إطفائه)،
+`test_session_limits.py` (جلسة العامل)، و`test_runtime.py` كما هو.
+
+ما لا يغطيه المفتاح: مسار AutoGen الاختياري يبقى على فحوصه الخاصة.

@@ -23,6 +23,7 @@ from app.core.ids import new_id
 from app.db.models import Agent, AgentVersion, Conversation, Message, Run
 from app.events.store import publish_ephemeral
 from app.memory.embeddings import normalise
+from app.runtimes import policy
 from app.runtimes.adapters import autogen
 from app.services import mission_chat
 
@@ -276,10 +277,11 @@ class NativeReActRuntime:
         while True:
             if ctx.run_id in self._cancelled:
                 raise asyncio.CancelledError
-            if ctx.state["step"] >= int(limits["max_steps"]) and not pending:
-                await self._fail(ctx, "STEP_LIMIT", f"The agent reached its limit of {limits['max_steps']} steps.")
-            if ctx.active_s > float(limits["timeout_s"]):
-                await self._fail(ctx, "RUN_TIMEOUT", "The run used up its time limit.")
+            stop = self._stop(ctx, limits, pending=bool(pending))
+            if stop == "STEP_LIMIT":
+                await self._fail(ctx, stop, f"The agent reached its limit of {limits['max_steps']} steps.")
+            if stop == "RUN_TIMEOUT":
+                await self._fail(ctx, stop, "The run used up its time limit.")
 
             if pending.get("kind") == "approval":
                 # Resumed while an approval was open: finish that tool call first.
@@ -539,18 +541,37 @@ class NativeReActRuntime:
             raise asyncio.CancelledError
         await self._fail(ctx, exc.code, exc.message)
 
+    @staticmethod
+    def _limits(limits: dict[str, Any]) -> policy.Limits:
+        return policy.Limits(int(limits["max_steps"]), int(limits["max_tool_calls"]), float(limits["timeout_s"]))
+
+    def _stop(self, ctx: RunCtx, limits: dict[str, Any], *, pending: bool) -> str | None:
+        """Why no further step may be started. A step left unfinished (``pending``) is not counted again."""
+        steps = 0 if pending else ctx.state["step"]
+        if self.deps.shared_loop_policy:
+            return self._limits(limits).stop(steps=steps, active_s=ctx.active_s)
+        if not pending and steps >= int(limits["max_steps"]):
+            return "STEP_LIMIT"
+        return "RUN_TIMEOUT" if ctx.active_s > float(limits["timeout_s"]) else None
+
     async def _handle_call(
         self, ctx: RunCtx, name: str, arguments: Any, call_id: str | None, limits: dict[str, Any], *, native: bool
     ) -> None:
-        if ctx.state["tool_calls"] >= int(limits["max_tool_calls"]):
-            await self._fail(
-                ctx, "TOOL_LIMIT", f"The agent reached its limit of {limits['max_tool_calls']} tool calls."
-            )
-        key = f"{name}:{json.dumps(arguments, sort_keys=True, default=str)}"
+        key = policy.call_key(name, arguments)
         repeats = ctx.state["recent"].count(key)
-        if repeats >= 2:
-            await self._fail(ctx, "LOOP_DETECTED", "The agent repeated the same action several times and was stopped.")
-        ctx.state["recent"] = [*ctx.state["recent"], key][-8:]
+        if self.deps.shared_loop_policy:
+            refused = self._limits(limits).refuse_call(
+                calls=ctx.state["tool_calls"], recent=ctx.state["recent"], key=key
+            )
+        elif ctx.state["tool_calls"] >= int(limits["max_tool_calls"]):
+            refused = "TOOL_LIMIT"
+        else:
+            refused = "LOOP_DETECTED" if repeats >= 2 else None
+        if refused == "TOOL_LIMIT":
+            await self._fail(ctx, refused, f"The agent reached its limit of {limits['max_tool_calls']} tool calls.")
+        if refused == "LOOP_DETECTED":
+            await self._fail(ctx, refused, "The agent repeated the same action several times and was stopped.")
+        ctx.state["recent"] = policy.remember(ctx.state["recent"], key)
         ctx.state["tool_calls"] += 1
         obs = await run_tool_call(self.deps, ctx, name, arguments, call_id)
         if repeats == 1:

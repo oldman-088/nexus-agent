@@ -44,3 +44,9 @@
 | `test_check_integrity.py` · project too big (اختباران) | تكتمل والمراجع يُخبر بـ`INCOMPLETE` | تُحجب بـ`CHECKS_INCOMPLETE`، ويبقى تسجيل `incomplete` مؤكدًا |
 | `scripted_backend.py` (اختبار المتصفح) | الفحص `NOT RUN` دائمًا | `NOT RUN` أول مرة ثم ينجح، لأن البوابة تشترط النجاح |
 
+## تغيير P10
+
+| الاختبار | كان | صار | السبب |
+|---|---|---|---|
+| `test_d_worker_session.py` · prompt stays inside the window | يملأ السجل بقراءة الملف نفسه 5 مرات | 5 قراءات مختلفة | التكرار المتطابق صار يوقف الجلسة (`LOOP_DETECTED`). التأكيدات نفسها |
+

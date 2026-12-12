@@ -62,10 +62,10 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 
 | معيار القبول | الاختبار |
 |---|---|
-| المفتاح مطفأ افتراضيًا | ⬜ `test_the_shared_execution_flag_is_off_by_default` |
-| المحادثة لا تتغير بالمفتاحين | ⬜ `test_chat_runs_behave_the_same_with_the_flag_off_and_on`, ✅ `test_runtime.py` |
-| العامل يعمل عبر الواجهة المشتركة عند التفعيل | ⬜ `test_a_worker_session_runs_through_the_shared_interface` |
-| التراجع بإطفاء المفتاح يكمل الجلسات المحفوظة | ⬜ `test_turning_the_flag_off_resumes_a_saved_session` |
+| المفتاح مطفأ افتراضيًا | ✅ `test_the_shared_execution_flag_is_off_by_default` |
+| المحادثة لا تتغير بالمفتاحين | ✅ `test_chat_runs_behave_the_same_with_the_flag_off_and_on`, ✅ `test_runtime.py` |
+| العامل يستخدم وحدة السياسة نفسها (بلا مفتاح: الجلسة كلها معطلة ما دام `worker_steps = 0`) | ✅ `test_a_worker_repeating_the_same_call_is_stopped`, `test_running_a_check_again_after_a_change_is_not_a_loop` |
+| التراجع بإطفاء المفتاح يكمل الجلسات المحفوظة | ✅ `test_turning_the_flag_off_resumes_a_saved_session` |
 
 ## P10 — حلقة الأدوات
 
@@ -74,11 +74,11 @@ P16 الأمن والعزل (بعد P10) ── P17 أداة المتصفح
 | معيار القبول | الاختبار |
 |---|---|
 | حد خطوات ومحاولات | ✅ `test_the_step_limit_cannot_be_set_outside_its_range_by_a_team_or_a_mission` |
-| مهلة للجلسة | ⬜ `test_a_session_that_runs_out_of_time_is_not_accepted` |
-| ميزانية رموز | ⬜ `test_a_session_stops_at_its_token_budget` |
-| صلاحية عند كل استدعاء | ✅ `test_a_tool_the_worker_may_not_use_is_refused_when_it_is_asked_for` ⬜ `test_a_permission_revoked_mid_session_stops_the_next_call` |
+| مهلة للجلسة | ✅ `test_a_session_that_runs_out_of_time_is_not_accepted` |
+| ميزانية رموز | ✅ `test_a_session_stops_at_its_token_budget` |
+| صلاحية عند كل استدعاء | ✅ `test_a_tool_the_worker_may_not_use_is_refused_when_it_is_asked_for` ✅ `test_a_permission_revoked_mid_session_stops_the_next_call` |
 | إلغاء | ✅ `test_cancelling_the_mission_stops_a_session_between_its_steps` |
-| `worker_steps = 0` افتراضيًا | ⬜ `test_worker_steps_are_zero_by_default` |
+| `worker_steps = 0` افتراضيًا | ✅ `test_worker_steps_are_zero_by_default` |
 
 ## P11 — الذاكرة والمعرفة
 

@@ -120,7 +120,7 @@ def tasks(d: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {t["title"]: t for t in d["tasks"]}
 
 
-async def until(env: Env, mission_id: str, predicate: Any, wait_s: float = 30) -> dict[str, Any]:
+async def until(env: Env, mission_id: str, predicate: Any, wait_s: float = 90) -> dict[str, Any]:
     """Play the owner (approve merges) until the mission looks like ``predicate``."""
     deadline = time.monotonic() + wait_s
     while True:

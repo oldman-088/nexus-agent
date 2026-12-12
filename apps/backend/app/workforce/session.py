@@ -236,6 +236,9 @@ class Session:
         if tool not in TOOLS and not shared:
             return await fail("unknown_tool", f"There is no tool {tool!r}. File tools: {', '.join(TOOLS)}.")
         refused = await self.hooks.allow(PERMISSION.get(tool, "task.execute"))
+        if tool == "run":  # asking for a check makes it required, whether or not it can be run now
+            for command in verify.parse_commands(args.get("commands"))[0]:
+                self.checks.setdefault(command.text, False)
         if refused:  # at execution time, from the backend's own rules
             return await fail("permission_denied", refused)
         if shared:

@@ -66,7 +66,9 @@ PERMANENT_CODES = (
     )
     | frozenset({"EMPTY_MODEL_RESPONSE"})
 )  # the model finished with nothing: asking again is not done on its own
-QUALITY_CODES = frozenset({"BAD_WORKER_OUTPUT", "EMPTY_CHANGE", "CHANGES_REQUESTED"})
+QUALITY_CODES = frozenset(
+    {"BAD_WORKER_OUTPUT", "EMPTY_CHANGE", "CHANGES_REQUESTED", "CHECK_REFUSED", "SESSION_INCOMPLETE"}
+)
 
 
 def failure_class(code: str, *, retry: bool = True, from_connection: bool = False) -> str:
@@ -909,10 +911,15 @@ class TaskRunner:
                 "The worker finished its session without writing any file.",
                 feedback="You wrote no file. Use the write tool for every file of your change, then FINAL.",
             )
-        note = " (the step limit was reached)" if result.stopped_by_limit else ""
+        if result.stopped_by_limit:
+            raise AttemptFailed(
+                "SESSION_INCOMPLETE",
+                f"The worker used all {steps} steps without saying it had finished; unfinished work is not accepted.",
+                feedback=f"You have {steps} steps. Finish within them and end with FINAL.",
+            )
         return (
             validate_files([{"path": p, "content": c} for p, c in result.files]) if result.files else [],
-            f"{result.summary or task.title}{note} [{result.steps} steps]"[:500],
+            f"{result.summary or task.title} [{result.steps} steps]"[:500],
             {
                 "run": result.commands,
                 "delete": result.deleted,
@@ -959,18 +966,19 @@ class TaskRunner:
         return names, "\n".join(lines)
 
     async def _check(self, task: Task, worker: Member, attempt: int, branch: str, wanted: Any) -> str:
-        """Run the checks the worker asked for in the sandbox, on the files of its own branch. A check that fails sends
-        the task back with the real output; a sandbox that cannot run is said so (never counted as passed or failed)."""
+        """The gate: the checks the worker asked for, run in the sandbox on the files of its own branch. Only a pass
+        lets the change on to review and merge; failed, refused, incomplete and not run all stop it here, so no reply
+        of a reviewer can wave it through."""
         if not wanted:
             return ""
         commands, refused = verify.parse_commands(wanted)
-        if self.d.verifier is None:
-            return "The checks the worker asked for were not run: no sandbox is configured."
-        await self._need(worker, "sandbox.exec", task)
         if not commands:
             raise AttemptFailed(
                 "CHECK_REFUSED", "None of the requested checks may run.", feedback=verify.render([], refused)
             )
+        await self._need(worker, "sandbox.exec", task)
+        if self.d.verifier is None:
+            raise AttemptFailed("CHECKS_NOT_RUN", "The checks did not run: no sandbox is configured.", retry=False)
         repo = self.c.repo
         files, missing = await verify.snapshot(repo, branch)
         ref = RunRef(self.c.organization_id, self.c.run_id, worker.agent_id, "workforce")
@@ -979,9 +987,19 @@ class TaskRunner:
                 ref, verify.workdir_for(task.key, attempt), files, commands
             )
         report = verify.render(results, refused)
-        if any(r.ran and not r.passed for r in results):
+        status = verify.verdict(results, refused)
+        if status == "pass":
+            return report
+        if status == "fail":
             raise AttemptFailed("CHECKS_FAILED", "A check the worker ran in the sandbox failed.", feedback=report)
-        return report
+        if all(r.ran for r in results):  # what ran passed, but a requested command was refused
+            raise AttemptFailed("CHECK_REFUSED", "A requested check may not run.", feedback=report)
+        # the sandbox or the project is the obstacle: another attempt by the worker cannot remove it
+        why = next((r.reason for r in results if not r.ran), "")
+        code, said = (
+            ("CHECKS_INCOMPLETE", "were incomplete") if status == "incomplete" else ("CHECKS_NOT_RUN", "did not run")
+        )
+        raise AttemptFailed(code, f"The checks {said}, so the change is not accepted: {why}", retry=False)
 
     async def _prompt_room(self, member: Member, fixed_chars: int) -> int | None:
         """How many characters of context fit beside ``fixed_chars`` of prompt in the member's connection (None: the
@@ -1033,6 +1051,7 @@ class TaskRunner:
             return pr
 
     async def _review_and_merge(self, pr: PullRequest, task: Task, worker: Member, limits: dict[str, Any]) -> int:
+        reviewed = await self.c.repo.head(pr.branch)  # what the reviewer is shown, and all that may be merged
         verdict = await self._review(pr, task, limits)
         if verdict.verdict == "request_changes":
             await self._close_pr(pr, "changes_requested")
@@ -1041,7 +1060,7 @@ class TaskRunner:
                 "The reviewer asked for changes.",
                 feedback="; ".join(verdict.comments) or verdict.summary or "Please address the review.",
             )
-        await self._merge(pr, task, worker)
+        await self._merge(pr, task, worker, reviewed)
         return pr.number
 
     async def _objective(self) -> str:
@@ -1142,6 +1161,8 @@ class TaskRunner:
         reviewer = self.c.reviewer
         if reviewer is None:
             raise AttemptFailed("NO_REVIEWER", "The team has no reviewer.", retry=False)
+        if reviewer.agent_id == pr.author_agent_id:
+            raise AttemptFailed("NO_INDEPENDENT_REVIEWER", "Nobody may review their own change.", retry=False)
         await self._need(reviewer, "pr.review", task)
         diff = await self.c.repo.diff(pr.branch)
         fixed = len(P.reviewer_prompt(pr.number, pr.title, pr.body, "", True, task.description))
@@ -1319,7 +1340,7 @@ class TaskRunner:
             assert row is not None
             return row
 
-    async def _merge(self, pr: PullRequest, task: Task, worker: Member) -> None:
+    async def _merge(self, pr: PullRequest, task: Task, worker: Member, reviewed: str) -> None:
         if self.c.manager is not None:  # the merge is the general manager's act (the approval policy still decides)
             try:
                 await self._need(self.c.manager, "pr.merge", task)
@@ -1396,6 +1417,9 @@ class TaskRunner:
             await self._close_pr(pr, "merge_rejected")
             raise AttemptFailed("MERGE_REJECTED", "The owner did not approve the merge.", retry=False)
         async with self.c.merge_lock:  # one merge at a time into the protected branch
+            if await self.c.repo.head(pr.branch) != reviewed:
+                await self._close_pr(pr, "changed_after_review")
+                raise AttemptFailed("CHANGED_AFTER_REVIEW", "The branch changed after it was reviewed.")
             try:
                 commit = await self.c.repo.merge(pr.branch, f"Merge PR #{pr.number}: {pr.title}")
             except MergeConflict as conflict:

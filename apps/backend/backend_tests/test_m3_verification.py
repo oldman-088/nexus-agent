@@ -261,17 +261,17 @@ async def test_a_command_that_may_not_run_is_never_run_and_the_worker_is_told(en
 async def test_when_the_sandbox_cannot_run_it_is_said_plainly_and_nothing_counts_as_passed(env: Env) -> None:
     model = Model(answer(GOOD, [UNITTEST]))
     d = await go(env, model, Checker(ran=False))
-    assert d["mission"]["status"] == "completed"
-    assert "NOT RUN" in model.reviews[0] and "Docker is not installed." in model.reviews[0]
-    assert "exit 0" not in model.reviews[0]
+    assert d["mission"]["status"] != "completed" and d["pull_requests"] == [] and model.reviews == []
+    error = d["tasks"][0]["error"]
+    assert error["code"] == "CHECKS_NOT_RUN" and "Docker is not installed." in error["message"]
 
 
-async def test_without_a_sandbox_the_worker_is_not_offered_checks_and_a_request_is_said_not_run(env: Env) -> None:
+async def test_without_a_sandbox_the_worker_is_not_offered_checks_and_a_request_blocks(env: Env) -> None:
     model = Model(answer(GOOD, [UNITTEST]))
     d = await go(env, model, None)
-    assert d["mission"]["status"] == "completed"
     assert 'may add "run"' not in model.prompts[0]
-    assert "were not run" in model.reviews[0]
+    assert d["mission"]["status"] != "completed" and d["pull_requests"] == []
+    assert d["tasks"][0]["error"]["code"] == "CHECKS_NOT_RUN"
 
 
 async def test_a_worker_without_the_permission_cannot_run_anything(env: Env) -> None:

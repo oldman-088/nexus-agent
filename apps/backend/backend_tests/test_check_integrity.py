@@ -75,15 +75,15 @@ async def test_the_snapshot_keeps_every_byte_and_names_what_it_cannot_read(tmp_p
     assert verify.verdict(stopped) == "incomplete" and "has space.py" in stopped[0].reason
 
 
-async def test_a_mission_on_a_project_too_big_to_check_says_incomplete_to_the_reviewer(
+async def test_a_mission_on_a_project_too_big_to_check_is_stopped_as_incomplete(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(verify, "MAX_FILES", 1)  # README.md and calc.py are already too many
     model, chk = Model(answer(GOOD, [UNITTEST])), Checker()
     d = await go_one_shot(env, model, chk)
-    assert d["mission"]["status"] == "completed" and chk.calls == []
-    assert "Overall check result: INCOMPLETE - this is NOT a pass" in model.reviews[0]
-    assert "exit 0" not in model.reviews[0]
+    assert d["mission"]["status"] != "completed" and chk.calls == []
+    assert d["pull_requests"] == [] and model.reviews == []
+    assert d["tasks"][0]["error"]["code"] == "CHECKS_INCOMPLETE"
 
 
 async def test_in_steps_an_incomplete_check_is_recorded_as_incomplete(
@@ -94,7 +94,9 @@ async def test_in_steps_an_incomplete_check_is_recorded_as_incomplete(
     d = await go(env, script, Checker())
     done = [e for e in await events(env, d["mission"]["run_id"]) if e["event_type"] == "tool.execution.completed"]
     assert done[-1]["payload"]["output"]["status"] == "incomplete"
-    assert "INCOMPLETE - this is NOT a pass" in script.reviews[0]
+    assert "INCOMPLETE - this is NOT a pass" in script.prompts[2]  # the worker was told while it worked
+    assert d["pull_requests"] == [] and script.reviews == []
+    assert d["tasks"][0]["error"]["code"] == "CHECKS_INCOMPLETE"
 
 
 async def test_a_worker_cannot_ship_past_its_own_failing_check(env: Env) -> None:

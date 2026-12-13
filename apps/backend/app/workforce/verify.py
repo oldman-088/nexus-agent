@@ -25,7 +25,7 @@ from app.sandbox.docker import SandboxError
 from app.sandbox.manager import RunRef, SandboxManager
 from app.software_team.gitrepo import GitError, Repo
 
-ALLOWED_PROGRAMS = frozenset({"python", "python3"})  # the sandbox image holds Python (no pytest, no network to add it)
+ALLOWED_PROGRAMS = frozenset({"python", "python3"})  # the image holds Python and pytest; no network to add more
 MAX_COMMANDS = 3
 MAX_COMMAND_CHARS = 300
 MAX_FILES = 300

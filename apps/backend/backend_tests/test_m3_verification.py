@@ -308,6 +308,18 @@ async def test_real_sandbox_runs_a_passing_and_a_failing_unittest_and_reports_bo
 
 
 @needs_docker
+async def test_real_sandbox_runs_pytest_as_a_check(box: Box) -> None:  # noqa: F811
+    mgr, ref = box
+    files = [("calc.py", GOOD), ("test_calc.py", "import calc\n\ndef test_add():\n    assert calc.add(2, 3) == 5\n")]
+    cmd = [Command("t", ["python3", "-m", "pytest", "-q"])]
+    ok = await SandboxVerifier(mgr).run(ref, "verify/t1-a1", files, cmd)
+    assert ok[0].passed and "1 passed" in ok[0].output, ok[0].output
+    files[0] = ("calc.py", BAD)
+    bad = await SandboxVerifier(mgr).run(ref, "verify/t1-a2", files, cmd)
+    assert bad[0].ran and not bad[0].passed and "1 failed" in bad[0].output
+
+
+@needs_docker
 async def test_real_sandbox_check_cannot_reach_the_network_or_the_host(box: Box, tmp_path: Any) -> None:  # noqa: F811
     mgr, ref = box
     secret = tmp_path / "host-secret.txt"

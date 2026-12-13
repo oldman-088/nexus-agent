@@ -139,6 +139,11 @@ class MissionCtx:
     live: dict[str, tuple[str, asyncio.Task[None]]] = field(default_factory=dict)  # task id -> (agent id, asyncio task)
     stop_reason: dict[str, str] = field(default_factory=dict)  # task id -> why it was cancelled
     excluded_s: float = 0.0
+    # calls of the manager and leaders that are not part of a task (planning, reports, summary): an emergency stop
+    # cancels them too. ``stops`` counts the stops, so a call about to start cannot slip past one.
+    manager_calls: set[asyncio.Task[str]] = field(default_factory=set)
+    stopped_calls: set[asyncio.Task[str]] = field(default_factory=set)
+    stops: int = 0
     pausing: bool = False  # a working session stops at its next step boundary (its state is saved)
     call_timeout_s: float = 180.0
     call_retries: int = 2  # resends after a link failure that gave no answer

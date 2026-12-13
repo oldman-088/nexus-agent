@@ -392,7 +392,8 @@ async def resume_mission(session: AsyncSession, ctx: AuthContext, mission_id: st
     has_tasks = (
         await session.execute(select(func.count()).select_from(Task).where(Task.mission_id == m.id))
     ).scalar_one() > 0
-    m.status, m.pause_reason = ("running" if has_tasks and m.plan_revision else "planning"), None
+    replanning = bool((m.state or {}).get("replan"))  # stopped while the failed part was being planned again
+    m.status, m.pause_reason = ("running" if has_tasks and m.plan_revision and not replanning else "planning"), None
     await _run_events(session, m, ctx.organization_id, "running", [("run.resumed", {"resend": False})])
     await session.commit()
     engine.hold(m.id, False)  # paused and resumed before the engine looked: the session goes on

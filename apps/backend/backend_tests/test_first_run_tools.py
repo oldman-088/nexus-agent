@@ -56,7 +56,8 @@ def source_repo(tmp_path: Path) -> Path:
     (src / "pricing.py").write_text(PRICING)
     (src / "test_pricing.py").write_text(TESTS)
     (src / "untracked.txt").write_text("private")
-    for args in (["init", "-q"], ["add", "pricing.py", "test_pricing.py"]):
+    (src / ".gitignore").write_text("__pycache__/\n")  # tracked, as in a real repository: left behind, not refused
+    for args in (["init", "-q"], ["add", ".gitignore", "pricing.py", "test_pricing.py"]):
         subprocess.run(["git", "-C", str(src), *args], check=True)  # noqa: S603, S607
     return src
 

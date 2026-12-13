@@ -38,7 +38,8 @@ def tracked_files(source: Path) -> dict[str, bytes]:
     )
     if p.returncode != 0:
         raise SeedError(f"{source} ليس مستودع git")
-    names = [n for n in p.stdout.decode().split("\0") if n]
+    # NEXUS refuses any path under .git* (.gitignore, .github): such files stay behind
+    names = [n for n in p.stdout.decode().split("\0") if n and not any(x.startswith(".git") for x in n.split("/"))]
     if not names or len(names) > MAX_FILES:
         raise SeedError(f"المستودع يجب أن يحوي من 1 إلى {MAX_FILES} ملفًا متتبعًا، وفيه {len(names)}")
     files: dict[str, bytes] = {}

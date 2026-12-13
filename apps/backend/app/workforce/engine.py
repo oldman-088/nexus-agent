@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections.abc import Coroutine
 from typing import Any
 
 from sqlalchemy import func, select
@@ -63,6 +64,10 @@ CANCEL_WAIT_S = 15.0
 
 def _same(title: str) -> str:
     return " ".join(title.lower().split())
+
+
+class EmergencyStopped(BaseException):
+    """A manager call was cut by the emergency stop. Not an Exception: no handler may take it for a model failure."""
 
 
 class WorkforceEngine:
@@ -123,9 +128,13 @@ class WorkforceEngine:
     def stop_all(self, organization_id: str) -> None:
         for ctx in self.live.values():
             if ctx.organization_id == organization_id:
+                ctx.stops += 1
                 for task_id, (_aid, at) in list(ctx.live.items()):
                     ctx.stop_reason[task_id] = "emergency_stop"
                     at.cancel()
+                for call in list(ctx.manager_calls):
+                    ctx.stopped_calls.add(call)
+                    call.cancel()
 
     async def shutdown(self) -> None:
         self._shutting_down = True
@@ -288,14 +297,37 @@ class WorkforceEngine:
             if await emergency_engaged(self.d, ctx.organization_id):
                 await self._pause(ctx, "emergency_stop")
                 return
-            if m.status == "planning":
-                await self._plan(ctx, m)
-            elif m.status in recovery.RUNNING:
-                await self._execute(ctx)
-            elif m.status == "aggregating":
-                await self._aggregate(ctx, m)
-            else:
+            try:
+                if m.status == "planning":
+                    await self._plan(ctx, m)
+                elif m.status in recovery.RUNNING:
+                    await self._execute(ctx)
+                elif m.status == "aggregating":
+                    await self._aggregate(ctx, m)
+                else:
+                    return
+            except EmergencyStopped:
+                await self._pause(ctx, "emergency_stop")
                 return
+
+    async def _stoppable(self, ctx: MissionCtx, call: Coroutine[Any, Any, str]) -> str:
+        """A model call outside any task. An emergency stop cancels it, and none starts while the stop is engaged."""
+        stops = ctx.stops
+        if await emergency_engaged(self.d, ctx.organization_id) or ctx.stops != stops:
+            call.close()
+            raise EmergencyStopped
+        task = asyncio.create_task(call)
+        ctx.manager_calls.add(task)
+        try:
+            return await task
+        except asyncio.CancelledError:
+            me = asyncio.current_task()
+            if task in ctx.stopped_calls and not (me and me.cancelling()):
+                raise EmergencyStopped from None
+            raise  # the mission itself is being cancelled or the process is shutting down
+        finally:
+            ctx.manager_calls.discard(task)
+            ctx.stopped_calls.discard(task)
 
     # ------------------------------------------------------------------ status helpers
     async def _pause(self, ctx: MissionCtx, reason: str) -> None:
@@ -629,7 +661,7 @@ class WorkforceEngine:
 
     async def _ask(self, ctx: MissionCtx, member: Member, prompt: str, mission_id: str, purpose: str) -> str | None:
         try:
-            return await call_role(self.d, ctx, member, prompt, purpose=purpose)
+            return await self._stoppable(ctx, call_role(self.d, ctx, member, prompt, purpose=purpose))
         except ConnectionFailure as exc:
             # nothing else can run before there is a plan: the mission waits for the reconciliation
             if (
@@ -938,21 +970,26 @@ class WorkforceEngine:
         if direct and manager is not None and int(m.limits.get("recovery_replan", 1)) > 0:
             try:
                 await require_permission(self.d, ctx, manager, "mission.plan")
-                reply = await call_role(
-                    self.d,
+                reply = await self._stoppable(
                     ctx,
-                    manager,
-                    P.reconsider_prompt(
-                        m.objective,
-                        f"{task.key}: {task.title}",
-                        [(t.key, t.title, t.description) for t in direct.values()],
+                    call_role(
+                        self.d,
+                        ctx,
+                        manager,
+                        P.reconsider_prompt(
+                            m.objective,
+                            f"{task.key}: {task.title}",
+                            [(t.key, t.title, t.description) for t in direct.values()],
+                        ),
+                        purpose=f"reconsider:{op_id}",
                     ),
-                    purpose=f"reconsider:{op_id}",
                 )
                 for item in extract_json(reply).get("unblock", []):
                     key, reason = str(item.get("task", "")), str(item.get("reason", "")).strip()
                     if key in direct and reason:  # only a task that is really waiting, and only with a reason
                         reasons[key] = reason[:300]
+            except EmergencyStopped:
+                return True  # back to the top of the loop, which sees the stop and drains the running work
             except (ConnectionFailure, PermissionDenied, ValueError, AttributeError, TypeError):
                 reasons = {}  # no usable answer: everything keeps waiting
         record = {
@@ -1174,12 +1211,15 @@ class WorkforceEngine:
             text = ""
             with contextlib.suppress(ConnectionFailure):
                 text = (
-                    await call_role(
-                        self.d,
+                    await self._stoppable(
                         ctx,
-                        leader,
-                        P.squad_report_prompt(m.objective, lines),
-                        purpose=f"squad:{leader.agent_id}",
+                        call_role(
+                            self.d,
+                            ctx,
+                            leader,
+                            P.squad_report_prompt(m.objective, lines),
+                            purpose=f"squad:{leader.agent_id}",
+                        ),
                     )
                 ).strip()
             text = (text or "; ".join(lines))[:2000]
@@ -1253,8 +1293,9 @@ class WorkforceEngine:
                 can_summarize = False  # refused and audited; the plain summary above is used
         if ctx.manager is not None and can_summarize:
             with contextlib.suppress(ConnectionFailure):  # otherwise the deterministic summary above is used
-                reply = await call_role(
-                    self.d, ctx, ctx.manager, P.aggregator_prompt(m.objective, results), purpose="aggregate"
+                reply = await self._stoppable(
+                    ctx,
+                    call_role(self.d, ctx, ctx.manager, P.aggregator_prompt(m.objective, results), purpose="aggregate"),
                 )
                 summary = reply or summary
         simulated = [t for t in tasks if t.status == "completed" and t.assigned_agent_id in ctx.mock_agents]

@@ -83,7 +83,7 @@ FAIL: لا شيء. NOT RUN: المزودون الحقيقيون، Ollama، ال�
   و`git log --all -- docs/DEVELOPER_OVERVIEW_AR.md` لا يعيد شيئًا.
 - معرفات الـ commits منذ `838d969` تغيرت. جدول المقابلة في `IMPLEMENTATION_STATUS.md`.
 - **ما زال المحتوى القديم موجودًا** في bundles وcheckpoints السابقة داخل `.nexus-recovery/`
-  (ومنها `pre-rewrite-5264ade.bundle`)، وقد يبقى في الـ reflog المحلي. لم أحذف شيئًا منها.
+  (ومنها `pre-rewrite-5264ade.bundle`)، وفي الـ reflog المحلي (4 commits). لم أحذف شيئًا منها.
   لا تشارك تلك الملفات إن كان المقصود ألا يخرج الملف من جهازك.
 
 ## 7. المخاطر الباقية

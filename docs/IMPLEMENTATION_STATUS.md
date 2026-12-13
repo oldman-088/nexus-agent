@@ -698,3 +698,27 @@ bridge 66 passed; ruff, format, mypy, ESLint, tsc and the web build clean. Full 
 Zip integrity and a clone of the bundle verified; no database and nothing matching a credential pattern inside.
 The zip keeps copies of the two untracked files; its older recovery notes are from earlier sessions (HEAD.txt and
 IMPLEMENTATION_STATUS.md in it are current).
+
+## History rewrite (2026-12-13, owner-approved, local `autonomy-next` only)
+`docs/DEVELOPER_OVERVIEW_AR.md` was removed from the commit that swept it in; the commit that untracked it became empty.
+The tree at the tip is byte-identical; the file on disk is unchanged; `git log --all` shows it in no commit.
+Hashes written above this line are the old ones:
+
+| old | new |
+|---|---|
+| 5264ade | 88cea59 |
+| 6d275d4 | 3c86d6c |
+| 4d5ead8 | 271e19b |
+| 76e0019 | e4bce70 |
+| d83ab6d | eca09c0 |
+| c4ba8d3 | 20abf38 |
+| fa2ac48 | 23e3342 |
+| e5805ef | de31edd |
+| 9ca4116 | 055089b |
+| c4c37ba | 5300095 |
+| a797bdf | ac395e0 |
+| 597ab2e | (dropped, empty) |
+| 0dc3dc9 | 22ff253 |
+| 838d969 | f3b434a |
+
+The bundles and checkpoints made before this rewrite still contain the old history.

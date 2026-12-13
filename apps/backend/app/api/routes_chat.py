@@ -77,6 +77,7 @@ class DecisionBody(BaseModel):
 
 class ResumeBody(BaseModel):
     resend: bool = False
+    recover: bool = False  # read the answer from the agent's page instead of sending the prompt again
 
 
 @router.post("/conversations", status_code=201)
@@ -265,7 +266,7 @@ async def resume(run_id: str, body: ResumeBody, ctx: Ctx, session: Session, requ
         c.workflows.kick(run.id)
         return {"resuming": True}
     try:
-        await c.runtime.resume(run.id, {"resend": body.resend})
+        await c.runtime.resume(run.id, {"resend": body.resend, "recover": body.recover})
     except UnsupportedOperation as exc:
         raise AppError("cannot_resume", exc.operation.removeprefix("resume: "), 409) from exc
     c.pool.enqueue(run.id, run.organization_id)

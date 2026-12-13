@@ -64,6 +64,17 @@ def _now() -> float:
     return time.time()
 
 
+def same_question(shown: str, sent: str) -> bool:
+    """Whether the question a page shows is the prompt that was sent.
+
+    A page renders markdown and re-wraps lines, so only letters and digits are compared: the ends must be equal (the
+    newest words of a conversation are at its end) and the lengths nearly so.
+    """
+    a = "".join(c for c in shown if c.isalnum())
+    b = "".join(c for c in sent if c.isalnum())
+    return bool(a) and abs(len(a) - len(b)) <= max(3, len(b) // 50) and a[-200:] == b[-200:]
+
+
 @dataclass
 class BridgeRequest:
     request_id: str
@@ -438,6 +449,38 @@ class Hub:
         self.publish_request(req)
         self.publish_tab(tab)
         return req, False
+
+    async def recover_reply(self, tab_id: str, text: str, idempotency_key: str) -> BridgeRequest:
+        """Finish an ``uncertain`` prompt with the answer the page shows. The prompt is never submitted again.
+
+        The answer is taken only when the newest question on the page is this prompt and the page has stopped writing.
+        """
+        rec = self.idem.get(idempotency_key)
+        if rec is None or rec.kind != "prompt" or rec.digest != payload_digest("prompt", text=text):
+            raise HubError("not_recoverable", "No request with this key and text is on record.", 409)
+        req = self._from_record(rec)
+        if req.status == "completed":
+            return req
+        if req.status != "uncertain":
+            raise HubError("not_recoverable", f"The request is {req.status}; there is nothing to recover.", 409)
+        read, _ = self.submit_command(tab_id, "read_last_reply", {}, None, None)
+        await read.done.wait()
+        page = read.data or {}
+        if read.status != "completed" or not same_question(str(page.get("question") or ""), text):
+            raise HubError("reply_not_found", "The page does not show this question as its newest one.", 409)
+        if page.get("generating"):
+            raise HubError("reply_not_finished", "The page is still writing the answer. Try again when it stops.", 409)
+        content = str(page.get("text") or "")[:MAX_RESPONSE_CHARS]
+        if not page.get("found") or not content:
+            raise HubError("reply_not_found", "The page shows no answer to this question.", 409)
+        if not self.idem.complete_uncertain(req.request_id, content):
+            raise HubError("not_recoverable", "The request changed meanwhile.", 409)
+        req.status, req.content, req.error, req.finished_at = "completed", content, None, _now()
+        self.requests[req.request_id] = req
+        req.done.set()
+        logger.info("reply recovered from the page request=%s chars=%d", req.request_id, len(content))
+        self.publish_request(req)
+        return req
 
     def submit_command(
         self, tab_id: str, name: str, args: dict[str, Any], idempotency_key: str | None, timeout_ms: int | None

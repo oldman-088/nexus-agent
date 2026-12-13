@@ -71,8 +71,12 @@ class NativeReActRuntime:
         raise UnsupportedOperation("pause")
 
     async def resume(self, run_id: str, input: dict[str, Any] | None = None) -> None:
-        """Mark a paused run as resumed. ``input={"resend": bool}``. The caller enqueues the run afterwards."""
+        """Mark a paused run as resumed. ``input={"resend": bool, "recover": bool}``; the caller enqueues it after.
+
+        ``recover`` asks a browser session for the answer the page already shows, under the same key: nothing is sent.
+        """
         resend = bool((input or {}).get("resend"))
+        recover = bool((input or {}).get("recover"))
         async with self.deps.db.session() as s:
             run = await s.get(Run, run_id)
             if run is None or run.status != "paused":
@@ -83,7 +87,11 @@ class NativeReActRuntime:
             ctx = self._ctx_from(run, None, None)
             ctx.state = {**DEFAULT_STATE, **(run.state or {})}
             pending = ctx.state.get("pending") or {}
-            if pending.get("kind") == "model" and pending.get("uncertain") and not resend:
+            if recover:
+                if not (pending.get("kind") == "model" and pending.get("uncertain") and pending.get("key")):
+                    raise UnsupportedOperation("resume: there is no unanswered prompt to recover")
+                ctx.state["recover"] = pending["key"]
+            elif pending.get("kind") == "model" and pending.get("uncertain") and not resend:
                 raise UnsupportedOperation(
                     "resume: the prompt may already have been delivered; confirm to send it again"
                 )
@@ -453,21 +461,28 @@ class NativeReActRuntime:
     ) -> tuple[GenerationResult, str, str]:
         d = self.deps
         message_id = new_id("msg")
+        # A repair says something else than the call it repairs, so it is a new request with its own key.
+        recover_key = ctx.state.pop("recover", None)
+        key = recover_key or (
+            f"{ctx.run_id}:{ctx.state['step']}:{ctx.state['attempt']}" + (f":r{repair}" if repair else "")
+        )
+        if recover_key and conn.kind != "browser_session":
+            await self._pause(ctx, "uncertain_submission")
         ctx.state["pending"] = {
             "kind": "model",
             "step": ctx.state["step"],
             "attempt": ctx.state["attempt"],
             "uncertain": conn.kind == "browser_session",
+            "key": key,
         }
         await tx(d, ctx)  # checkpoint: a model call is about to leave this process
         remaining = max(5.0, timeout_s - ctx.active_s)
-        # A repair says something else than the call it repairs, so it is a new request with its own key.
-        key = f"{ctx.run_id}:{ctx.state['step']}:{ctx.state['attempt']}" + (f":r{repair}" if repair else "")
         req = GenerationRequest(
             messages=messages,
             tools=tools,
             timeout_s=min(d.step_timeout_s, remaining),
             idempotency_key=key,
+            recover=bool(recover_key),
             model=(ctx.spec.get("model_settings") or {}).get("model"),
             max_tokens=(ctx.spec.get("model_settings") or {}).get("max_tokens"),
         )

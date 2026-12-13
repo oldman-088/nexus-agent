@@ -209,6 +209,17 @@ class IdempotencyStore:
                 args,
             )
 
+    def complete_uncertain(self, request_id: str, content: str) -> bool:
+        """The answer of an ``uncertain`` request was read from the page afterwards. The one way out of that state."""
+        now = time.time()
+        with self._db() as db:
+            done = db.execute(
+                "UPDATE operations SET status = 'completed', content = ?, error = NULL, updated_at = ?,"
+                " finished_at = ? WHERE request_id = ? AND status = 'uncertain'",
+                (content[:MAX_CONTENT], now, now, request_id),
+            )
+        return done.rowcount == 1
+
     def recover(self) -> dict[str, int]:
         """After a restart: nothing that was running can still be followed. Never silently dropped or retried."""
         now = time.time()

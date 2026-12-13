@@ -49,6 +49,10 @@ export function RunBlock({ run, user, answer }: { run: Run; user: Message | unde
     act.mutate({ id: run.id, action: "resume", resend }, { onError: () => toast("danger", t("chat.cannotResume")) });
   };
 
+  const recover = (): void => {
+    act.mutate({ id: run.id, action: "resume", recover: true }, { onError: () => toast("danger", t("chat.cannotResume")) });
+  };
+
   return (
     <article className="flex flex-col gap-3" data-testid="run-block" data-run-status={run.status} data-run-id={run.id}>
       <Bubble role="user" testId="user-message">
@@ -111,9 +115,14 @@ export function RunBlock({ run, user, answer }: { run: Run; user: Message | unde
           {canChat ? (
             <div className="flex flex-wrap gap-2">
               {uncertain ? (
-                <Button size="sm" variant="primary" onClick={() => resume(true)} data-testid="resend">
-                  {t("chat.sendAgain")}
-                </Button>
+                <>
+                  <Button size="sm" variant="primary" onClick={recover} data-testid="recover-reply">
+                    {t("chat.recoverReply")}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => resume(true)} data-testid="resend">
+                    {t("chat.sendAgain")}
+                  </Button>
+                </>
               ) : (
                 <Button size="sm" variant="primary" onClick={() => resume(false)} data-testid="resume-run">
                   <Play className="size-4 nx-flip-rtl" aria-hidden="true" />

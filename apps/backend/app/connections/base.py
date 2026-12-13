@@ -50,6 +50,8 @@ class GenerationRequest(BaseModel):
     timeout_s: float = 180.0
     idempotency_key: str | None = None
     model: str | None = None
+    # Browser sessions only: read the answer of this earlier, uncertain request from the page. Nothing is sent.
+    recover: bool = False
 
 
 class GenerationResult(BaseModel):

@@ -235,10 +235,10 @@ export function useConversationAction() {
 }
 export function useRunAction() {
   return useMutation({
-    mutationFn: (v: { id: string; action: "cancel" | "resume"; resend?: boolean }): Promise<unknown> =>
+    mutationFn: (v: { id: string; action: "cancel" | "resume"; resend?: boolean; recover?: boolean }): Promise<unknown> =>
       v.action === "cancel"
         ? api(`/runs/${v.id}/cancel`, z.unknown(), { method: "POST" })
-        : api(`/runs/${v.id}/resume`, z.unknown(), { method: "POST", body: { resend: v.resend ?? false } }),
+        : api(`/runs/${v.id}/resume`, z.unknown(), { method: "POST", body: { resend: v.resend ?? false, recover: v.recover ?? false } }),
   });
 }
 export function useDecide() {

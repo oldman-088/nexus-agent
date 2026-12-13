@@ -108,6 +108,11 @@ class BridgeClient:
             body["timeout_ms"] = timeout_ms
         return await self._json("POST", "/v1/requests", body)
 
+    async def recover(self, tab_id: str, text: str, idempotency_key: str) -> dict[str, Any]:
+        """Ask for the page's answer to an uncertain prompt. The bridge sends nothing to the page."""
+        body = {"tab_id": tab_id, "text": text, "idempotency_key": idempotency_key}
+        return await self._json("POST", "/v1/requests/recover", body)
+
     async def command(self, tab_id: str, name: str, args: dict[str, Any], wait: bool = True) -> dict[str, Any]:
         suffix = "?wait=true" if wait else ""
         return await self._json(

@@ -219,6 +219,9 @@ class BrowserSessionConnection:
             raise ConnectionFailure("prompt_too_large", "The prompt is longer than this connection accepts.")
         await self.ensure_tab(launch=True)
         key = request.idempotency_key or f"nx-{uuid.uuid4().hex}"
+        if request.recover:
+            yield GenerationChunk(result=await self._recover(prompt, key))
+            return
         try:
             sent = await self.bridge.submit(self.tab_id, prompt, key, int(request.timeout_s * 1000))
         except BridgeUnavailable as exc:
@@ -262,6 +265,15 @@ class BrowserSessionConnection:
             if not done:
                 # The consumer stopped (cancel/timeout): stop the page too, so it does not keep generating.
                 await asyncio.shield(self.bridge.cancel(request_id))
+
+    async def _recover(self, prompt: str, key: str) -> GenerationResult:
+        try:
+            found = await self.bridge.recover(self.tab_id, prompt, key)
+        except BridgeUnavailable as exc:
+            raise ConnectionFailure("bridge_unavailable", "The bridge connection was lost.", uncertain=True) from exc
+        except BridgeError as exc:  # still unknown: the run waits for the owner again, nothing was sent
+            raise ConnectionFailure(exc.code.upper(), exc.message, uncertain=True) from exc
+        return self._result(found["response"], "")
 
     def _result(self, final: dict[str, Any], streamed: str) -> GenerationResult:
         status = final.get("status")

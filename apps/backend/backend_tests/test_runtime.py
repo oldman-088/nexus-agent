@@ -394,3 +394,19 @@ async def test_secrets_never_reach_events(env: Env) -> None:
     await env.wait_run(run_id)
     blob = json.dumps(await env.events(run_id))
     assert env.token not in blob
+
+
+async def test_an_uncertain_prompt_can_be_recovered_under_the_same_key_without_sending_it_again(env: Env) -> None:
+    lost = ConnectionFailure("UNCERTAIN_SUBMISSION", "The tab disconnected.", uncertain=True)
+    fake = ScriptedConnection([lost, "the answer read from the page"], kind="browser_session")
+    agent = await setup_agent(env, fake, tools=[])
+    _, run_id = await run_chat(env, agent)
+    assert (await env.wait_run(run_id))["status"] == "paused"
+
+    r = await env.api("POST", f"/runs/{run_id}/resume", json={"recover": True})
+    assert r.status_code == 200, r.text
+    run = await env.wait_run(run_id)
+    assert run["status"] == "completed" and run["output"] == "the answer read from the page"
+    first, second = fake.requests
+    assert second.recover and not first.recover
+    assert second.idempotency_key == first.idempotency_key and second.messages == first.messages

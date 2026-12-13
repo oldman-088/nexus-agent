@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Any
 
@@ -447,5 +448,42 @@ def test_live_view_reports_unavailable_without_managed_browser(client: TestClien
             assert live.receive_json() == {"type": "unavailable", "reason": "no_managed_browser"}
         # Focus falls back to the in-page attention signal.
         assert client.post(f"/v1/tabs/{welcome['tab_id']}/focus").json()["method"] == "attention"
+    finally:
+        ctx.__exit__(None, None, None)
+
+
+def test_an_uncertain_answer_is_recovered_from_the_page_and_the_prompt_is_not_sent_again(client: TestClient) -> None:
+    device_id, credential = pair(client)
+    (ctx, ws), welcome = connect_tab(client, device_id, credential)
+    body = {"tab_id": welcome["tab_id"], "text": "Please plan the **news** app", "idempotency_key": "key-recover-1"}
+    first = client.post("/v1/requests", json=body).json()["request"]["request_id"]
+    recv_until(ws, "prompt")
+    ctx.__exit__(None, None, None)  # the tab goes away while the request is running
+    wait_for(lambda: request_status(client, first) == "uncertain")
+
+    (ctx, ws), welcome = connect_tab(client, device_id, credential)
+    ask = {**body, "tab_id": welcome["tab_id"]}
+    try:
+        for page, code in (
+            ({"found": True, "text": "about something else", "question": "another question"}, "reply_not_found"),
+            (
+                {"found": True, "text": "half", "question": "Please plan the news app", "generating": True},
+                "reply_not_finished",
+            ),
+            ({"found": True, "text": "the plan", "question": "Please plan the news app", "generating": False}, None),
+        ):
+            with ThreadPoolExecutor() as pool:
+                pending = pool.submit(client.post, "/v1/requests/recover", json=ask)
+                command = recv_until(ws, "command")
+                assert command["name"] == "read_last_reply"  # nothing is ever submitted to the page
+                ws.send_json({"type": "result", "request_id": command["request_id"], "ok": True, "data": page})
+                answer = pending.result(timeout=10)
+            if code:
+                assert answer.status_code == 409 and answer.json()["detail"]["code"] == code, answer.text
+                assert request_status(client, first) == "uncertain"
+        assert answer.json()["response"]["status"] == "completed" and answer.json()["response"]["content"] == "the plan"
+        # the same key now returns the recovered answer, still without reaching the page
+        again = client.post("/v1/requests", json=ask).json()
+        assert again["duplicate"] is True and again["request"]["status"] == "completed"
     finally:
         ctx.__exit__(None, None, None)

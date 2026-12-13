@@ -158,6 +158,17 @@ describe("agent commands", () => {
     await expect(runCommand(ctx, { requestId: "r", cancelled: false }, "read_last_reply", {}, hooks)).resolves.toMatchObject({ found: false });
   });
 
+  it("read_last_reply names the question it answers, and never reports an older answer", async () => {
+    agentPage();
+    const a = fastAdapter();
+    const read = (): Promise<unknown> => runCommand(context(a).ctx, { requestId: "r", cancelled: false }, "read_last_reply", {}, hooks);
+    const messages = document.getElementById("messages")!;
+    messages.innerHTML = `<div data-role="user">first question</div><div data-role="assistant">first answer</div>`;
+    await expect(read()).resolves.toMatchObject({ found: true, text: "first answer", question: "first question", generating: false });
+    messages.insertAdjacentHTML("beforeend", `<div data-role="user">second question</div>`);
+    await expect(read()).resolves.toMatchObject({ found: false, question: "second question" });
+  });
+
   it("select_repo, keep_working, create_pr and close_feedback through visible buttons", async () => {
     agentPage();
     const { ctx } = context(fastAdapter());

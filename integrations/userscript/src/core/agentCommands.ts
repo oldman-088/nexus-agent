@@ -3,7 +3,7 @@ import { click, firstVisible, isValidSelector, isVisible, lastVisible, queryAll,
 import { NexusError } from "./errors";
 import { highlightSelectors } from "./highlight";
 import { normalizeText } from "./normalizer";
-import { detectCondition } from "./pageState";
+import { detectCondition, isGenerating } from "./pageState";
 import { type ActiveRequest, type PageContext, submitText } from "./requestManager";
 
 export const READ_ONLY = new Set<CommandName>(["read_last_reply", "selector_test"]);
@@ -63,8 +63,17 @@ export async function runCommand(
   }
   switch (name) {
     case "read_last_reply": {
-      const el = lastVisible(s.reply_container);
-      return { found: !!el, text: el ? normalizeText(textOf(el, s.reply_exclude)) : "" };
+      // The question is returned with the reply, so the caller can tell whether this answers what it asked: a reply
+      // that stands before the newest question answers an older one and is not reported.
+      const asked = lastVisible(s.user_message);
+      const last = lastVisible(s.reply_container);
+      const el = last && (!asked || asked.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING) ? last : null;
+      return {
+        found: !!el,
+        text: el ? normalizeText(textOf(el, s.reply_exclude)) : "",
+        question: asked ? normalizeText(textOf(asked)) : "",
+        generating: isGenerating(adapter),
+      };
     }
     case "selector_test":
       return selectorReport(adapter, args.highlight !== false);

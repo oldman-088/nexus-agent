@@ -743,6 +743,7 @@
     "openLiveBrowser": "Open Connections",
     "paused": "This run is paused",
     "continueRun": "Continue",
+    "recoverReply": "Fetch the reply from the page",
     "sendAgain": "Send it again",
     "resendConfirm": "The previous message may already have reached the provider. Send it again?",
     "cannotResume": "This run cannot be resumed right now.",

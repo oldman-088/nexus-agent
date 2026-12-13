@@ -36,6 +36,12 @@ class PromptBody(_Body):
     timeout_ms: int | None = Field(default=None, ge=1000, le=3_600_000)
 
 
+class RecoverBody(_Body):
+    tab_id: str = Field(max_length=64)
+    text: str = Field(max_length=MAX_PROMPT_CHARS)
+    idempotency_key: str = Field(min_length=8, max_length=128)
+
+
 class CommandBody(_Body):
     name: str = Field(max_length=40)
     args: dict[str, Any] = Field(default_factory=dict)
@@ -232,6 +238,14 @@ def build_router(hub: Hub, browser: BrowserPool) -> APIRouter:
         raise HTTPException(status_code=409, detail={"code": "tab_offline", "message": "The tab is not connected."})
 
     # ---------------------------------------------------------------- requests
+    @r.post("/requests/recover")
+    async def recover(body: RecoverBody) -> dict[str, Any]:
+        try:
+            req = await hub.recover_reply(body.tab_id, body.text, body.idempotency_key)
+        except HubError as exc:
+            raise _http(exc) from exc
+        return {"request": req.summary(), "response": hub.normalized(req)}
+
     @r.post("/requests", status_code=202)
     async def send_prompt(body: PromptBody, wait: bool = False) -> dict[str, Any]:
         try:

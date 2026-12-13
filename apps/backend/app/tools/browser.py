@@ -40,6 +40,10 @@ def image_tag() -> str:
 
 PROXY_ALIAS = "nexus-proxy"
 PROXY_URL = f"http://{PROXY_ALIAS}:3128"
+# Without this, an --internal network still has an address of the HOST on it, and the browser could connect to it.
+INTERNAL = ["--internal", "--ipv6=false", "--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated"]
+MIN_DOCKER = 28  # an older daemon ignores the option without a word, so it is refused
+TOO_OLD = b"nexus: docker too old"
 _HARDENED = [
     "--pull=never", "--read-only", "--tmpfs", "/tmp:size=256m", "--env", "HOME=/tmp",  # noqa: S108
     "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user", "pwuser",
@@ -70,12 +74,18 @@ async def in_container(payload: bytes, timeout_s: float) -> tuple[int, bytes, by
     network, proxy, page = f"nexus-browser-net-{one}", f"nexus-browser-proxy-{one}", f"nexus-browser-{one}"
     request = json.loads(payload)
     steps = (
-        ["network", "create", "--internal", network],
+        ["network", "create", *INTERNAL, network],
         proxy_args(proxy, request["allowed"]),
         ["network", "connect", "--alias", PROXY_ALIAS, network, proxy],
     )
     try:
         async with asyncio.timeout(timeout_s):
+            code, out, err = await docker.run(["version", "--format", "{{.Server.Version}}"], timeout_s=timeout_s)
+            if code != 0:
+                return code, out, err
+            major = out.decode().strip().split(".")[0]
+            if not major.isdigit() or int(major) < MIN_DOCKER:
+                return 1, b"", TOO_OLD
             for step in steps:
                 code, out, err = await docker.run(step, timeout_s=timeout_s)
                 if code != 0:
@@ -131,6 +141,8 @@ async def browser_read(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]
     if code != 0:
         if b"No such image" in err:
             raise ToolError("unavailable", f"The browser image {image_tag()} has not been built.")
+        if TOO_OLD in err:
+            raise ToolError("unavailable", f"The browser needs Docker {MIN_DOCKER} or newer to keep it off the host.")
         raise ToolError("unavailable", "The browser could not run.")
     try:
         page = json.loads(out)

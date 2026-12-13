@@ -117,6 +117,8 @@ async def test_the_browser_has_no_way_out_but_the_proxy(monkeypatch: pytest.Monk
     asked: list[dict[str, Any]] = []
 
     async def fake(args: list[str], stdin: bytes | None = None, **_kw: Any) -> tuple[int, bytes, bytes]:
+        if args[0] == "version":
+            return 0, b"29.1.3\n", b""
         calls.append(args)
         if stdin:
             asked.append(json.loads(stdin))
@@ -128,6 +130,7 @@ async def test_the_browser_has_no_way_out_but_the_proxy(monkeypatch: pytest.Monk
     create, start_proxy, connect, page, remove, remove_net = calls
     network = create[-1]
     assert create[:3] == ["network", "create", "--internal"]
+    assert "com.docker.network.bridge.gateway_mode_ipv4=isolated" in create  # no address of the host on it
     assert "--network" not in start_proxy and start_proxy[-1] == "proxy"  # the proxy alone has the ordinary network
     assert connect[:2] == ["network", "connect"] and connect[-2] == network
     assert page[page.index("--network") + 1] == network and page.count("--network") == 1
@@ -141,6 +144,8 @@ async def test_a_cancelled_or_slow_browser_is_removed(monkeypatch: pytest.Monkey
     stuck = [True, False]
 
     async def fake(args: list[str], stdin: bytes | None = None, **_kw: Any) -> tuple[int, bytes, bytes]:
+        if args[0] == "version":
+            return 0, b"29.1.3\n", b""
         calls.append(args)
         if stdin:
             started.set()
@@ -168,6 +173,23 @@ async def test_a_missing_image_or_docker_is_said_plainly(monkeypatch: pytest.Mon
     with pytest.raises(ToolError) as caught:
         await read("https://docs.test/", "docs.test")
     assert caught.value.code == "unavailable" and "has not been built" in caught.value.message
+
+
+@pytest.mark.parametrize("version", [b"27.5.1\n", b"24.0.7\n", b"", b"unknown\n"])
+async def test_a_docker_that_would_leave_the_host_reachable_is_refused(
+    monkeypatch: pytest.MonkeyPatch, version: bytes
+) -> None:
+    calls: list[list[str]] = []
+
+    async def fake(args: list[str], **_kw: Any) -> tuple[int, bytes, bytes]:
+        calls.append(args)
+        return 0, version if args[0] == "version" else b"", b""
+
+    monkeypatch.setattr(docker, "run", fake)
+    with pytest.raises(ToolError) as caught:
+        await read("https://docs.test/", "docs.test")
+    assert caught.value.code == "unavailable" and "28 or newer" in caught.value.message
+    assert not [a for a in calls if a[0] == "run"]  # no container was ever started
 
 
 async def test_malicious_page_instructions_do_not_widen_permissions(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:

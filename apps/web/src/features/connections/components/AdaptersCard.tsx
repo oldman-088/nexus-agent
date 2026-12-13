@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Ltr } from "@/components/ui/Ltr";
-import { LoadingRows } from "@/components/ui/States";
+import { ErrorState, LoadingRows } from "@/components/ui/States";
 import { useAdapters } from "@/features/bridge/api/queries";
 import type { AdapterInfo } from "@/features/bridge/api/schemas";
 import { formatDateTime } from "@/lib/format";
@@ -24,6 +24,8 @@ export function AdaptersCard() {
       <CardBody>
         {adapters.isPending ? (
           <LoadingRows rows={2} />
+        ) : adapters.isError ? (
+          <ErrorState message={t("errors.bridgeUnreachable")} offline onRetry={() => void adapters.refetch()} />
         ) : (
           <ul className="flex flex-col divide-y divide-nx-border">
             {(adapters.data ?? []).map((a) => (

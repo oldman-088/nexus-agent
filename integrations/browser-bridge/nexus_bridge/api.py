@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import hmac
 import json
+import re
 import time
 import uuid
 from typing import Any
@@ -378,6 +379,13 @@ def build_router(hub: Hub, browser: BrowserPool) -> APIRouter:
         else:
             hub.store.state.terms.pop(adapter_id, None)
         hub.store.save()
+        # The app's button says "confirm and enable". Adapters such as arena ship switched off and confirming is the
+        # owner's decision to use them, so the switch goes on here; only that line of the file changes.
+        if body.confirmed and not adapter.enabled:
+            switched, found = re.subn(r"(?m)^enabled:[ \t]*false\b", "enabled: true", adapter.yaml_text, count=1)
+            if found:
+                hub.adapters.update(adapter_id, switched)
+                await hub.push_adapter(adapter_id)
         hub.publish("adapter.updated", {"adapter_id": adapter_id})
         return _adapter_out(adapter_id)
 

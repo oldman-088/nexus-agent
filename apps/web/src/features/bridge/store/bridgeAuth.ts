@@ -59,16 +59,32 @@ export function isLoopbackUrl(url: string): boolean {
   }
 }
 
-/** With no token yet, asks the backend (signed-in owner only) for the local bridge token and keeps it for this tab. */
-export async function autoLoadBridgeToken(): Promise<void> {
-  const { token, setToken } = useBridgeAuth.getState();
-  if (token) return;
+/** The bridge token this backend reads and the file it is in (signed-in owner only), or null. */
+export async function fetchBridgeSetup(): Promise<{ token: string | null; token_file?: string } | null> {
   try {
     const { api } = await import("@/features/backend/api/client");
     const { z } = await import("zod");
-    const res = await api("/connections/bridge/token", z.object({ token: z.string().nullable() }));
-    if (res.token && !useBridgeAuth.getState().token) setToken(res.token);
+    return await api("/connections/bridge/token", z.object({ token: z.string().nullable(), token_file: z.string().optional() }));
   } catch {
-    // not allowed or the bridge has not created its token yet: the manual field stays available
+    return null; // not signed in or not allowed: the manual field stays available
   }
+}
+
+/** With no token yet, asks the backend for the local bridge token and keeps it for this tab. */
+export async function autoLoadBridgeToken(): Promise<void> {
+  if (useBridgeAuth.getState().token) return;
+  const res = await fetchBridgeSetup();
+  if (res?.token && !useBridgeAuth.getState().token) useBridgeAuth.getState().setToken(res.token);
+}
+
+/** The bridge refused ``refused`` (kept in this tab from another bridge folder, say). True when a different token is
+ *  now in place, so the request is worth repeating once. */
+export async function replaceRefusedBridgeToken(refused: string): Promise<boolean> {
+  if (useBridgeAuth.getState().fromDesktop) return false;
+  const current = useBridgeAuth.getState().token;
+  if (current && current !== refused) return true; // another request already replaced it
+  const res = await fetchBridgeSetup();
+  if (!res?.token || res.token === refused) return false;
+  useBridgeAuth.getState().setToken(res.token);
+  return true;
 }

@@ -394,6 +394,24 @@ def test_real_provider_origin_needs_terms_confirmation(client: TestClient) -> No
     assert "https://chat.example.com" in client.get("/v1/diagnostics").json()["allowed_page_origins"]
 
 
+def test_confirming_the_terms_also_turns_a_shipped_off_adapter_on(client: TestClient) -> None:
+    """The app's button says "confirm and enable"; arena ships switched off and there is no other switch."""
+    before = client.get("/v1/adapters/arena").json()
+    assert before["enabled"] is False and before["usable"] is False
+    after = client.post("/v1/adapters/arena/terms", json={"confirmed": True}).json()
+    assert after["enabled"] is True and after["usable"] is True
+    assert "https://arena.ai" in client.get("/v1/diagnostics").json()["allowed_page_origins"]
+    # only the switch changed: the file keeps its comments and every other line
+    assert after["yaml"] == before["yaml"].replace("\nenabled: false\n", "\nenabled: true\n")
+
+
+def test_withdrawing_the_terms_leaves_the_adapter_unusable(client: TestClient) -> None:
+    client.post("/v1/adapters/arena/terms", json={"confirmed": True})
+    withdrawn = client.post("/v1/adapters/arena/terms", json={"confirmed": False}).json()
+    assert withdrawn["usable"] is False
+    assert "https://arena.ai" not in client.get("/v1/diagnostics").json()["allowed_page_origins"]
+
+
 def test_userscript_served_with_generated_metadata(client: TestClient) -> None:
     text = client.get("/userscript/nexus.user.js").text
     assert "// @version      0.3.0" in text

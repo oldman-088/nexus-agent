@@ -117,7 +117,9 @@ async def bridge_tabs(ctx: Ctx, request: Request) -> dict[str, Any]:
 async def bridge_token(ctx: Ctx, request: Request) -> dict[str, Any]:
     """The local bridge token, so the web app can connect without pasting it. Owner-level permission only."""
     require(ctx, "connections:write")
-    return {"token": request.app.state.c.bridge.api_token()}
+    c = request.app.state.c
+    # the file is named too: a backend started with its own bridge folder must not point the owner at the default one
+    return {"token": c.bridge.api_token(), "token_file": str(c.settings.bridge_state_dir / "api-token")}
 
 
 def _ollama(cid: str, model: str, base_url: str) -> OllamaConnection:

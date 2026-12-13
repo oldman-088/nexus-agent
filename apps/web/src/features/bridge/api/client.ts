@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { useBridgeAuth } from "../store/bridgeAuth";
+import { replaceRefusedBridgeToken, useBridgeAuth } from "../store/bridgeAuth";
 
 export class BridgeError extends Error {
   constructor(
@@ -21,17 +21,21 @@ export async function bridgeFetch<S extends z.ZodTypeAny>(
 ): Promise<z.infer<S>> {
   const { url, token } = useBridgeAuth.getState();
   if (!token) throw new BridgeError(401, "no_token", "No bridge token");
-  let resp: Response;
-  try {
-    resp = await fetch(url + path, {
-      method: init.method ?? "GET",
-      headers: { Authorization: `Bearer ${token}`, ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}) },
-      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      signal: init.signal,
-    });
-  } catch {
-    throw new BridgeError(0, "offline", "The bridge is not reachable");
-  }
+  const send = async (bearer: string): Promise<Response> => {
+    try {
+      return await fetch(url + path, {
+        method: init.method ?? "GET",
+        headers: { Authorization: `Bearer ${bearer}`, ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}) },
+        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+        signal: init.signal,
+      });
+    } catch {
+      throw new BridgeError(0, "offline", "The bridge is not reachable");
+    }
+  };
+  let resp = await send(token);
+  // a refused request changed nothing, so it is safe to repeat once with the right token
+  if (resp.status === 401 && (await replaceRefusedBridgeToken(token))) resp = await send(useBridgeAuth.getState().token ?? token);
   const data: unknown = await resp.json().catch(() => null);
   if (!resp.ok) {
     const detail = (data as { detail?: { code?: string; message?: string; errors?: unknown } } | null)?.detail;

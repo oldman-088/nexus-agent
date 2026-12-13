@@ -328,6 +328,12 @@ async def test_agent_mode_commands_go_through_the_bridge(fb: FakeBridge) -> None
     assert await conn.agent_state() == "offline"
 
 
+async def test_the_token_endpoint_says_which_token_file_this_backend_reads(env: Env) -> None:
+    """A backend with its own bridge folder (a trial, a test) must not send the owner to the default one."""
+    got = (await env.api("GET", "/connections/bridge/token")).json()
+    assert got["token_file"] == str(env.c.settings.bridge_state_dir / "api-token")
+
+
 def test_bridge_client_refuses_non_loopback_addresses() -> None:
     with pytest.raises(ValueError, match="loopback"):
         BridgeClient(Settings(bridge_url="http://10.0.0.5:4317"))

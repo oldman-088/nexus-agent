@@ -269,6 +269,16 @@ async def test_protocol_repair_is_bounded(env: Env) -> None:
     )  # 1 try + 2 repairs
 
 
+async def test_each_repair_is_a_new_request_with_its_own_key(env: Env) -> None:
+    # The bridge refuses a key it has seen with other words, so a repair sent under the first call's key failed the run.
+    fake = ScriptedConnection(["nope", "still nope", "FINAL: ok now"])
+    agent = await setup_agent(env, fake, tools=["calculator"])
+    _, run_id = await run_chat(env, agent)
+    assert (await env.wait_run(run_id))["status"] == "completed"
+    keys = [r.idempotency_key for r in fake.requests]
+    assert len(keys) == 3 and len(set(keys)) == 3, keys
+
+
 async def test_plain_chat_without_tools_uses_no_protocol(env: Env) -> None:
     fake = ScriptedConnection(["Hello there, no prefix needed."])
     agent = await setup_agent(env, fake, tools=[])

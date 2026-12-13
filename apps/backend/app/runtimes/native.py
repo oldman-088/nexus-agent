@@ -329,7 +329,7 @@ class NativeReActRuntime:
                     ]
                     scratch = [ChatMessage.model_validate(m) for m in ctx.state["scratch"]]
                     result, final_text, message_id = await self._model_turn(
-                        ctx, conn, [sys_msg, *history, *scratch], [], True, float(limits["timeout_s"])
+                        ctx, conn, [sys_msg, *history, *scratch], [], True, float(limits["timeout_s"]), repair=repairs
                     )
                     parsed = parse(final_text, plain_is_final=bool(getattr(conn, "plain_reply_is_final", False)))
                 if parsed.kind == "invalid":
@@ -449,6 +449,7 @@ class NativeReActRuntime:
         tools: list[ToolSpec],
         text_mode: bool,
         timeout_s: float,
+        repair: int = 0,
     ) -> tuple[GenerationResult, str, str]:
         d = self.deps
         message_id = new_id("msg")
@@ -460,11 +461,13 @@ class NativeReActRuntime:
         }
         await tx(d, ctx)  # checkpoint: a model call is about to leave this process
         remaining = max(5.0, timeout_s - ctx.active_s)
+        # A repair says something else than the call it repairs, so it is a new request with its own key.
+        key = f"{ctx.run_id}:{ctx.state['step']}:{ctx.state['attempt']}" + (f":r{repair}" if repair else "")
         req = GenerationRequest(
             messages=messages,
             tools=tools,
             timeout_s=min(d.step_timeout_s, remaining),
-            idempotency_key=f"{ctx.run_id}:{ctx.state['step']}:{ctx.state['attempt']}",
+            idempotency_key=key,
             model=(ctx.spec.get("model_settings") or {}).get("model"),
             max_tokens=(ctx.spec.get("model_settings") or {}).get("max_tokens"),
         )

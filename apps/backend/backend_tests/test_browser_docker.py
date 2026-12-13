@@ -80,7 +80,7 @@ async def site(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[str, str]
         await asyncio.sleep(0.5)
         yield name, address
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60, check=False)  # noqa: S603,S607
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60, check=False)  # noqa: S603,S607,ASYNC221
 
 
 def _leftovers() -> str:
@@ -125,7 +125,9 @@ const viaProxy = (url) => new Promise((done) => {
   req.on('error', (e) => done(e.code)); req.end();
 });
 (async () => {
-  for (let i = 0; i < 50 && (await tcp('nexus-proxy', 3128)) !== 'CONNECTED'; i++) await new Promise(r => setTimeout(r, 200));
+  for (let i = 0; i < 50 && (await tcp('nexus-proxy', 3128)) !== 'CONNECTED'; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
   const addresses = Object.values(os.networkInterfaces()).flat().filter((a) => !a.internal);
   const [SITE, BRIDGE] = process.argv.slice(1);
   process.stdout.write(JSON.stringify({

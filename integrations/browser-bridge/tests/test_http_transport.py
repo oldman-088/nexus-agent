@@ -22,3 +22,12 @@ def test_a_poll_learns_at_once_that_the_bridge_closed_the_session(client: TestCl
         closed = client.get(f"/v1/userscript/http/{sid}/poll", headers=MARK).json()["closed"]
     assert closed is not None and closed["code"] >= 4000
     assert time.monotonic() - started < 10
+
+
+def test_a_message_for_a_closed_session_is_refused_not_silently_dropped(client) -> None:  # type: ignore[no-untyped-def]
+    sid = client.post("/v1/userscript/http/open", headers=MARK).json()["sid"]
+    client.post(f"/v1/userscript/http/{sid}/close", headers=MARK)
+
+    answer = client.post(f"/v1/userscript/http/{sid}/send", headers=MARK, content="{}")
+
+    assert answer.status_code == 410

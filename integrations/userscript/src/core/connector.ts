@@ -41,20 +41,23 @@ export class Connector {
   }
 
   private send(msg: OutboundMessage): void {
-    // A finished answer must not be lost because the connection dropped a moment earlier: keep it, send it after reconnecting.
-    if (msg.type === "result" && !this.client.connected) {
-      storage.setPendingResults([...storage.pendingResults(), msg]);
-      logger.warn("result kept until the bridge connection is back", { request: msg.request_id });
+    if (msg.type !== "result") {
+      this.client.send(msg);
       return;
     }
-    this.client.send(msg);
+    // A finished answer must not be lost with the connection: it stays stored until the bridge has taken it.
+    storage.setPendingResults([...storage.pendingResults(), msg]);
+    if (this.client.connected) this.deliver(msg);
+    else logger.warn("result kept until the bridge connection is back", { request: msg.request_id });
+  }
+
+  private deliver(msg: OutboundMessage): void {
+    const same = JSON.stringify(msg);
+    this.client.send(msg, () => storage.setPendingResults(storage.pendingResults().filter((m) => JSON.stringify(m) !== same)));
   }
 
   private flushPendingResults(): void {
-    const list = storage.pendingResults() as OutboundMessage[];
-    if (list.length === 0) return;
-    storage.setPendingResults([]);
-    for (const msg of list) this.client.send(msg);
+    for (const msg of storage.pendingResults() as OutboundMessage[]) this.deliver(msg);
   }
 
   private sayHello(): void {

@@ -128,8 +128,10 @@ def build_http_router(hub: Hub) -> APIRouter:
         text = (await request.body()).decode("utf-8", errors="replace")
         if len(text) > 2_000_000:
             raise HTTPException(status_code=413, detail={"code": "too_large", "message": "Message too large."})
-        if sock.closed is None:
-            sock.inbox.put_nowait(text)
+        if sock.closed is not None:
+            # Saying "ok" would make the page forget a result that is never read.
+            raise HTTPException(status_code=410, detail={"code": "closed", "message": "Session closed."})
+        sock.inbox.put_nowait(text)
         return {"ok": True}
 
     @router.get("/{sid}/poll")

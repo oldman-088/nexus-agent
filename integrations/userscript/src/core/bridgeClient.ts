@@ -26,7 +26,8 @@ interface Socket {
   onopen: (() => void) | null;
   onmessage: ((ev: { data: string }) => void) | null;
   onclose: ((ev: { code: number }) => void) | null;
-  send(data: string): void;
+  /** ``delivered`` is called once the message has left for good; a socket that cannot tell calls it at once. */
+  send(data: string, delivered?: () => void): void;
   close(): void;
 }
 const OPEN = 1;
@@ -142,6 +143,7 @@ export class HttpSocket implements Socket {
   }
 
   private queue: string[] = [];
+  private readonly confirms = new Map<string, () => void>();
   private pumping = false;
 
   /**
@@ -149,8 +151,9 @@ export class HttpSocket implements Socket {
    * of deltas, so the final result used to wait minutes behind them. While a POST is in flight the queued deltas are
    * merged (a delta is "keep text[:offset], then this text", so consecutive ones of one request fold into one).
    */
-  send(data: string): void {
+  send(data: string, delivered?: () => void): void {
     if (this.readyState !== OPEN || !this.sid) return;
+    if (delivered) this.confirms.set(data, delivered);
     this.queue.push(data);
     void this.pump();
   }
@@ -162,12 +165,21 @@ export class HttpSocket implements Socket {
       while (this.queue.length > 0 && this.readyState === OPEN && this.sid) {
         const batch = coalesceDeltas(this.queue.splice(0));
         for (const msg of batch) {
-          await this.request("POST", `/${this.sid}/send`, msg, 10_000).catch(() => undefined);
+          await this.post(msg);
         }
       }
     } finally {
       this.pumping = false;
     }
+  }
+
+  private async post(msg: string): Promise<void> {
+    const delivered = this.confirms.get(msg);
+    this.confirms.delete(msg);
+    const r = await this.request("POST", `/${this.sid}/send`, msg, 10_000).catch(() => null);
+    if (!delivered) return; // a lost delta or heartbeat costs nothing: later messages replace it
+    if (r?.status === 200) delivered();
+    else this.finish(1006); // the caller still holds the message and sends it again on a new connection
   }
 
   close(): void {
@@ -302,8 +314,14 @@ export class BridgeClient {
     this.heartbeat = null;
   }
 
-  send(msg: OutboundMessage): void {
-    if (this.ws && this.ws.readyState === OPEN) this.ws.send(JSON.stringify(msg));
+  send(msg: OutboundMessage, delivered?: () => void): void {
+    if (!this.ws || this.ws.readyState !== OPEN) return;
+    if (this.ws instanceof HttpSocket) {
+      this.ws.send(JSON.stringify(msg), delivered);
+      return;
+    }
+    this.ws.send(JSON.stringify(msg));
+    delivered?.();
   }
 
   get connected(): boolean {

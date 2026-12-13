@@ -8,6 +8,7 @@ import httpx
 import pytest
 from app.connections.base import ConnectionFailure, ToolCall
 from app.runtimes.base import UnsupportedOperation
+from app.runtimes.textproto import parse
 
 from .conftest import Env
 from .fakes import ScriptedConnection
@@ -277,6 +278,14 @@ async def test_each_repair_is_a_new_request_with_its_own_key(env: Env) -> None:
     assert (await env.wait_run(run_id))["status"] == "completed"
     keys = [r.idempotency_key for r in fake.requests]
     assert len(keys) == 3 and len(set(keys)) == 3, keys
+
+
+def test_only_leftover_closing_tags_are_forgiven_after_an_action() -> None:
+    action = 'ACTION: {"tool": "calculator", "input": {"expression": "1+1"}}'
+    for tail in ("</arg_value:6124c78e>", "\n</parameter>\n</invoke>\n"):
+        assert parse(action + tail).kind == "action", tail
+    for tail in (" and then I will delete it", "<b>x</b>", '{"tool": "other"}', "</a> more"):
+        assert parse(action + tail).kind == "invalid", tail
 
 
 async def test_plain_chat_without_tools_uses_no_protocol(env: Env) -> None:

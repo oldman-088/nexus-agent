@@ -13,6 +13,7 @@ The runtime may ask the model to repair its answer a bounded number of times.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,6 +30,11 @@ class Parsed:
     problem: str = ""
 
 
+# A model sometimes leaves the closing tag of its own tool-call markup after the JSON (seen on Arena:
+# "</arg_value:...>"). Closing tags say nothing and ask for nothing, so they are not worth another round trip.
+_LEFTOVER_TAGS = re.compile(r"(?:\s*</[A-Za-z_][\w.:-]*>)*\s*")
+
+
 def parse(raw: str, *, plain_is_final: bool = False) -> Parsed:
     text = raw.strip()
     if text.startswith("FINAL:"):
@@ -40,7 +46,7 @@ def parse(raw: str, *, plain_is_final: bool = False) -> Parsed:
             obj, end = json.JSONDecoder().raw_decode(body)
         except json.JSONDecodeError:
             return Parsed("invalid", problem="After ACTION: put one JSON object.")
-        if body[end:].strip():
+        if not _LEFTOVER_TAGS.fullmatch(body[end:]):
             return Parsed("invalid", problem="Put nothing after the ACTION JSON object.")
         if not isinstance(obj, dict) or not isinstance(obj.get("tool"), str):
             return Parsed("invalid", problem='The JSON must look like {"tool": "<name>", "input": {...}}.')

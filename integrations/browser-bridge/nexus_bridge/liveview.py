@@ -186,6 +186,15 @@ def write_chrome_profile_name(pdir: Path, name: str | None) -> None:
         logging.getLogger(__name__).warning("Could not write the Chrome profile name for %s: %s", pdir, exc)
 
 
+def label_script(name: str) -> str:
+    """The page script that titles a window with its profile's name: one write, and only if the title differs.
+
+    No observer: a site that puts its own title back would answer every write, the two would rewrite it without pause,
+    and the flood of title changes freezes the whole browser. The bridge runs this every few seconds, which is enough.
+    """
+    return "(()=>{const n=" + json.dumps(name) + ";if(document.title!==n)document.title=n})()"
+
+
 class ManagedBrowser:
     def __init__(
         self,
@@ -305,20 +314,12 @@ class ManagedBrowser:
     async def label_pages(self) -> None:
         """Make the title of every web page exactly the profile's name, so the window title shows only that name.
 
-        Only the title text is written (an idempotent observer, installed once per document; after a rename it replaces
-        its own observer); nothing else of the page is read or touched. A page that loads again is labelled again on
-        the next pass.
+        Only the title text is written, once per pass and only when it differs; nothing else of the page is read or
+        touched. A page that loads again, or sets its own title, is labelled again on the next pass.
         """
         if not self.name or not self.cdp_url:
             return
-        script = (
-            "(()=>{const n=" + json.dumps(self.name) + ";if(window.__nxLabel===n)return;window.__nxLabel=n;"
-            "if(window.__nxObs)window.__nxObs.disconnect();"
-            "const fix=()=>{if(document.title!==n)document.title=n};"
-            "window.__nxObs=new MutationObserver(fix);"
-            "window.__nxObs.observe(document.documentElement,{subtree:true,childList:true,characterData:true});"
-            "fix()})()"
-        )
+        script = label_script(self.name)
         try:
             targets = await self.targets()
         except (httpx.HTTPError, ValueError):

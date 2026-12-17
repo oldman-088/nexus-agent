@@ -722,3 +722,14 @@ Hashes written above this line are the old ones:
 | 838d969 | f3b434a |
 
 The bundles and checkpoints made before this rewrite still contain the old history.
+
+## Fixes from the full-suite pass (2026-12-17, branch `fix/recovery-park-race`)
+
+- `3330936`: a mission parked while the last recovery check was being recorded stayed `recovering` for good. Seen as
+  an intermittent test failure under load (4 of 25 runs); `test_recovery_park_race.py` forces the order; 25 of 25
+  runs pass under load with the fix.
+- `8cbe7b0`: the parallel-workers isolation test depended on machine speed. No unmerged file leaked: the list showed
+  a file that had already been merged. The test now holds both workers at the list.
+- **Open:** `test_after_a_crash_the_session_continues_from_its_last_step` failed once (`attempts == 0`, expected 1)
+  while the disk was saturated by an unrelated copy. Not reproduced in 25 runs under CPU load; cause unknown.
+- A checkpoint bundle made after this push has its SHA-256 in `.nexus-recovery/SHA256SUMS` (not tracked).

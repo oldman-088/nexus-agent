@@ -150,14 +150,31 @@ async def test_a_committed_symlink_cannot_lead_a_write_or_delete_outside(tmp_pat
     assert (outside / "keep.txt").read_text() == "mine"
 
 
-async def test_two_parallel_workers_do_not_see_each_others_unmerged_files(env: Env) -> None:
+async def test_two_parallel_workers_do_not_see_each_others_unmerged_files(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from app.workforce import prompts as P
+    from app.workforce.session import Session
 
     from .fakes_team import FuncConnection
     from .team_helpers import drive, make_team, new_mission
     from .test_parallel_execution import plan
 
     seen: dict[str, list[str]] = {"p1": [], "p2": []}
+    # Both have written and both read the list before either may go on: neither change can be merged at that moment.
+    # Without this a slow machine merges one worker's file first, and the other rightly sees it on main.
+    before, after = asyncio.Barrier(2), asyncio.Barrier(2)
+    on_main: list[set[str]] = []
+    original = Session._list
+
+    async def together(self: Any, args: dict[str, Any]) -> str:
+        await asyncio.wait_for(before.wait(), 30)
+        on_main.append({path for path, _size in await self.hooks.list_main()})
+        out = await original(self, args)
+        await asyncio.wait_for(after.wait(), 30)
+        return out
+
+    monkeypatch.setattr(Session, "_list", together)
 
     def model(user: str, _system: str) -> str | None:
         head = user.splitlines()[0]
@@ -182,6 +199,7 @@ async def test_two_parallel_workers_do_not_see_each_others_unmerged_files(env: E
     m = await new_mission(env, team["team"]["id"], objective="Two files", limits={"worker_steps": 5})
     d = await drive(env, m["id"])
     assert d["mission"]["status"] == "completed", d["mission"]["error"]
+    assert len(on_main) == 2 and not any({"p1_private.py", "p2_private.py"} & files for files in on_main)
     # the third prompt of each holds the output of "list": its own file, never the other's
     assert "p1_private.py" in seen["p1"][2] and "p2_private.py" not in seen["p1"][2]
     assert "p2_private.py" in seen["p2"][2] and "p1_private.py" not in seen["p2"][2]

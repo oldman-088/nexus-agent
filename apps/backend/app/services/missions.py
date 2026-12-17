@@ -358,7 +358,7 @@ async def reject_plan(
         {
             "question": "The owner rejected the previous plan",
             "answer": reason,
-            **({"rejected_plan": True} if replanned else {}),
+            **({"rejected_plan": "yes"} if replanned else {}),
         },
     ]
     m.status = "planning"

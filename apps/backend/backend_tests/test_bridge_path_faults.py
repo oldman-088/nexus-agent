@@ -213,6 +213,7 @@ async def test_when_one_task_breaks_the_mission_no_other_worker_goes_on(env: Env
     from app.workforce import task_runner
 
     started: list[str] = []
+    in_call = asyncio.Event()
     after_failure: list[str] = []
     failed_at: list[float] = []
 
@@ -231,6 +232,7 @@ async def test_when_one_task_breaks_the_mission_no_other_worker_goes_on(env: Env
         text = request.messages[-1].content
         if text.startswith(P.WORKER) and "Take time" in text:
             started.append("slow")
+            in_call.set()
             await asyncio.sleep(1.5)
             if failed_at:
                 after_failure.append("slow answered after the mission failed")
@@ -242,8 +244,7 @@ async def test_when_one_task_breaks_the_mission_no_other_worker_goes_on(env: Env
 
     async def attempt(self: Any, task: Any, *a: Any, **kw: Any) -> int:
         if task.key == "bad":
-            while not started:  # the other worker is in the middle of its (paid) call
-                await asyncio.sleep(0.02)
+            await in_call.wait()  # the other worker is in the middle of its (paid) call
             raise RuntimeError("an unexpected fault in the engine")
         return await real(self, task, *a, **kw)
 

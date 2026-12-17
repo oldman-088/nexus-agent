@@ -479,6 +479,10 @@ class RecoveryScheduler:
             rec.lease_owner = rec.lease_until = None
             rec.last_checked_at = now
             rec.checks += 1 if counted else 0
+            # Read the mission again: the engine may have parked it since it was loaded. The flush holds the write
+            # lock (the row lock below on PostgreSQL), so it cannot change again before this decision is committed.
+            await s.flush()
+            await s.refresh(m, with_for_update=True)
             if decision.action in ("reuse", "retry"):
                 rec.state = RELEASED
                 await self._release(s, m, rec, decision.action)

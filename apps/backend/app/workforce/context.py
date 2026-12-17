@@ -651,6 +651,7 @@ async def _call_role(
             # with the first, failed request). After an UNCERTAIN delivery the SAME key is the only safe resend: the
             # provider then answers with the original request instead of delivering a second copy.
             idempotency_key=current,
+            new_conversation=True,  # every mission prompt carries all it needs; one task never reads another's chat
         )
         try:
             async for chunk in conn.stream(request):

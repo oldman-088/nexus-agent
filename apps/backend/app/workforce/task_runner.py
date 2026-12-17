@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import time
+from collections import Counter
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -46,6 +47,7 @@ from .context import (
     require_permission,
 )
 from .plan import extract_json, lenient_worker_json
+from .reply import ReplyError, check_ownership, looks_like_blocks, parse_file_reply
 
 SOURCE_ERRORS = {"no_connection": "NO_CONNECTION"}
 
@@ -286,10 +288,15 @@ class TaskRunner:
             except (ConnectionFailure, ValueError, AttributeError):
                 pass  # fall back to the rule below
         doubt = self.c.doubtful_connections
+        # A connection serves one request at a time: two agents on the same one only queue behind each other.
+        busy: Counter[str] = Counter()
+        for other in self.c.workers:
+            busy[str(other.spec.get("connection_id"))] += load.get(other.agent_id, 0)
         return min(
             eligible,
             key=lambda m: (
                 str(m.spec.get("connection_id")) in doubt,
+                busy[str(m.spec.get("connection_id"))],
                 load.get(m.agent_id, 0),
                 self.c.workers.index(m),
             ),
@@ -706,18 +713,25 @@ class TaskRunner:
             feedback = f"{feedback or ''}\nYour team leader's directive: {lead}".strip()
         objective = await self._objective()
         args = (objective, task.key, task.title, task.description, attempt, files_now, feedback)
+        spec = await self._spec_of_task(task.id)
+        named = {
+            "owns": [str(p) for p in spec.get("owns") or []],
+            "acceptance": [str(a) for a in spec.get("acceptance") or []],
+            "edits_tests": bool(spec.get("edits_tests")),
+        }
+        reads = [str(p) for p in spec.get("reads") or []]
         steps = int(limits.get("worker_steps") or 0)  # 0: one JSON answer; more: a working session of that many steps
         # The prompt must fit the worker's connection: a provider cuts a too-long prompt at its START, where the
         # instructions are. What is left after the fixed text and the system message is the room for file contents.
         room = await self._prompt_room(
-            worker, len(P.worker_prompt(*args, can_run=self.d.verifier is not None, session=steps > 0))
+            worker, len(P.worker_prompt(*args, can_run=self.d.verifier is not None, session=steps > 0, **named))
         )
         if room is not None and steps > 0:
             room //= 2  # the other half is for the steps taken so far
         context = await briefing.worker_context(
             repo,
             await self._dependency_outputs(task),
-            f"{task.title}\n{task.description}\n{feedback or ''}",
+            "\n".join([task.title, task.description, feedback or "", *named["owns"], *reads]),
             total_limit=briefing.TOTAL_CHARS if room is None else min(briefing.TOTAL_CHARS, room),
         )
         notes = await recall.relevant(
@@ -733,14 +747,11 @@ class TaskRunner:
         data: dict[str, Any] = {}
         if steps > 0:
             files, summary, data = await self._session(task, worker, attempt, args, context, steps, limits)
+            deleted = [str(p) for p in data.get("delete") or []]
         else:
-            prompt = P.worker_prompt(*args, context, can_run=self.d.verifier is not None)
-            text = await call_role(
-                self.d, self.c, worker, prompt, task_id=task.id, purpose=f"{task.id}:{self._n(task, attempt)}"
-            )
-            files, summary, data = self._one_shot(text, task)
-
-        deleted = [str(p) for p in data.get("delete") or []] if steps > 0 else []
+            prompt = P.worker_prompt(*args, context, can_run=self.d.verifier is not None, **named)
+            files, summary, data = await self._ask_worker(task, worker, attempt, prompt, named, files_now)
+            deleted = [str(p) for p in data.get("delete") or []]
         fake = (await self._quality()).fake_secrets
         for path, content in files:
             before = await repo.read_text(path, "main") or ""
@@ -785,6 +796,51 @@ class TaskRunner:
                 content=f"Please review PR #{pr.number}: {pr.title}",
             )
         return await self._review_and_merge(pr, task, worker, limits)
+
+    async def _spec_of_task(self, task_id: str) -> dict[str, Any]:
+        async with self.d.db.session() as s:
+            m = await s.get(Mission, self.c.mission_id)
+            assert m is not None
+            return dict(((m.state or {}).get("specs") or {}).get(task_id) or {})
+
+    async def _from_page(self, member: Member) -> bool:
+        """Whether this member's answers are read from a chat page (the browser bridge)."""
+        async with self.d.db.session() as s:
+            row = await s.get(ProviderConnection, str(member.spec.get("connection_id") or ""))
+            return row is not None and row.kind == "browser_session"
+
+    async def _ask_worker(
+        self, task: Task, worker: Member, attempt: int, prompt: str, named: dict[str, Any], existing: list[str]
+    ) -> tuple[list[tuple[str, str]], str, dict[str, Any]]:
+        """One question, and at most one more when the answer's format cannot be read; then the task fails."""
+        purpose = f"{task.id}:{self._n(task, attempt)}"
+        from_page = await self._from_page(worker)
+        asked = prompt
+        for again in (False, True):
+            text = await call_role(
+                self.d, self.c, worker, asked, task_id=task.id, purpose=f"{purpose}:format" if again else purpose
+            )
+            if not from_page and not looks_like_blocks(text):
+                return self._one_shot(text, task)  # a model reached without a page may still answer in JSON
+            try:
+                reply = parse_file_reply(text, from_page=from_page)
+                check_ownership(reply, named["owns"], named["edits_tests"], set(existing))
+                files = validate_files(reply.files) if reply.files else []
+            except ReplyError as exc:
+                code, message = exc.code, exc.message
+            except GitError as exc:
+                code, message = "UNSAFE_PATH", str(exc)
+            else:
+                data = {"delete": reply.delete, "run": reply.run}
+                return files, (reply.summary or task.title)[:500], data
+            if again:
+                break
+            asked = prompt + P.correction(code, message)
+        raise AttemptFailed(
+            "BAD_WORKER_OUTPUT",
+            f"The worker's answer could not be used twice in a row. {code}: {message}",
+            retry=False,
+        )
 
     def _one_shot(self, text: str, task: Task) -> tuple[list[tuple[str, str]], str, dict[str, Any]]:
         """The worker's single JSON answer: its files, its summary and the whole object (for the ``run`` list)."""

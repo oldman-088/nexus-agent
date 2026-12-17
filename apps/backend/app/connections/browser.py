@@ -30,6 +30,7 @@ from .bridge_client import BridgeClient, BridgeError, BridgeUnavailable
 _BLOCKED = {"WAITING_FOR_USER", "RATE_LIMITED", "SESSION_EXPIRED"}
 _POLL_S = 1.0
 PROFILE_WAIT_S = 90.0  # how long to wait for an opened profile to show its tab
+NEW_CHAT_WAIT_S = 20.0
 _SUPPORT_VALUES = ("supported", "partial", "unsupported", "not_verified")
 
 
@@ -64,6 +65,10 @@ class BrowserSessionConnection:
         self.adapter_id = adapter_id
         self.on_state = on_state
         self.profile_id = profile_id
+
+    @property
+    def slot_key(self) -> str:
+        return f"profile:{self.profile_id}" if self.profile_id else self.id
 
     # ---- the profile this connection lives in
     async def _find_profile_tab(self) -> str | None:
@@ -222,6 +227,10 @@ class BrowserSessionConnection:
         if request.recover:
             yield GenerationChunk(result=await self._recover(prompt, key))
             return
+        # A key the bridge already knows is answered from its record: leave the page as it is, the answer on it may
+        # still be wanted. Only a prompt that is really going to be typed gets an empty conversation first.
+        if request.new_conversation and (await self.lookup(key)).state in ("absent", "unsupported"):
+            await self._fresh_conversation(request.timeout_s)
         try:
             sent = await self.bridge.submit(self.tab_id, prompt, key, int(request.timeout_s * 1000))
         except BridgeUnavailable as exc:
@@ -265,6 +274,62 @@ class BrowserSessionConnection:
             if not done:
                 # The consumer stopped (cancel/timeout): stop the page too, so it does not keep generating.
                 await asyncio.shield(self.bridge.cancel(request_id))
+
+    async def _page_is_empty(self) -> bool:
+        """True when the page shows no question and no reply. Read only."""
+        seen = await self.command(AgentCommand(name="read_last_reply"))
+        if not seen.ok or seen.data is None:
+            raise self._no_new_chat(seen.error, "the page could not be read")
+        return not seen.data.get("found") and not seen.data.get("question")
+
+    async def _wait_for_owner(self, limit_s: float) -> None:
+        """A page that needs a person (captcha, sign-in, daily limit) is left alone until they have dealt with it."""
+        waited, told = 0.0, False
+        while True:
+            try:
+                tab = await self.bridge.tab(self.tab_id)
+            except (BridgeUnavailable, BridgeError):
+                return  # the send that follows reports what is wrong
+            state = str(tab.get("state"))
+            if state not in _BLOCKED:
+                if told and self.on_state:
+                    await self.on_state("resumed", None)
+                return
+            if not told and self.on_state:
+                await self.on_state("waiting_for_user", tab.get("waiting_reason") or state)
+            told = True
+            if waited >= limit_s:
+                raise ConnectionFailure("USER_ACTION_REQUIRED", f"The page needs the owner first ({state}).")
+            await asyncio.sleep(_POLL_S)
+            waited += _POLL_S
+
+    def _no_new_chat(self, error: dict[str, str] | None, why: str) -> ConnectionFailure:
+        code = (error or {}).get("code", "")
+        if code == "USER_ACTION_REQUIRED":
+            return ConnectionFailure(code, (error or {}).get("message") or "The page needs the owner first.")
+        detail = (error or {}).get("message") or why
+        return ConnectionFailure(
+            "new_chat_failed", f"A new chat could not be opened ({detail}). Nothing was sent.", retryable=True
+        )
+
+    async def _fresh_conversation(self, limit_s: float) -> None:
+        await self._wait_for_owner(limit_s)
+        if await self._page_is_empty():
+            return
+        clicked = await self.command(AgentCommand(name="new_session"))
+        waited = 0.0
+        while True:
+            # The page draws the new chat on its own time (and may reload): look until it is really empty.
+            try:
+                if await self._page_is_empty():
+                    return
+            except ConnectionFailure as exc:
+                if exc.code == "USER_ACTION_REQUIRED" or waited >= NEW_CHAT_WAIT_S:
+                    raise
+            if waited >= NEW_CHAT_WAIT_S:
+                raise self._no_new_chat(clicked.error, "the old conversation is still on the page")
+            await asyncio.sleep(_POLL_S)
+            waited += _POLL_S
 
     async def _recover(self, prompt: str, key: str) -> GenerationResult:
         try:

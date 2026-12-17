@@ -1,0 +1,22 @@
+text<<<SUMMARY>>>
+ملخص قصير # مع __init__
+<<<END SUMMARY>>>
+<<<FILE path="README.md">>>
+# Title
+
+- item one
+
+```bash
+pip install x
+```
+
+The end.
+<<<END FILE>>>
+<<<FILE path="pkg/__init__.py">>>
+def f(a):
+    return "<b>" + a + "</b>"  # __name__
+
+if __name__ == "__main__":
+    print(f("x"))
+<<<END FILE>>>
+<<<END REPLY>>>

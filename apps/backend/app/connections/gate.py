@@ -117,6 +117,8 @@ class GatedConnection:
         self.inner = inner
         self.gate = gate
         self.id = inner.id
+        # What is really shared: two browser connections on one profile type into one tab, so they take turns too.
+        self.key = str(getattr(inner, "slot_key", None) or inner.id)
         self.kind: ConnectionKind = inner.kind
         self._configured = configured_limit
         self._limit: int | None = None
@@ -161,7 +163,7 @@ class _LazySlot:
         self._cm: contextlib.AbstractAsyncContextManager[None] | None = None
 
     async def __aenter__(self) -> None:
-        self._cm = self.conn.gate.slot(self.conn.id, await self.conn.limit())
+        self._cm = self.conn.gate.slot(self.conn.key, await self.conn.limit())
         await self._cm.__aenter__()
 
     async def __aexit__(self, *exc: Any) -> None:

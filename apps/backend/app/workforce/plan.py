@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.software_team.gitrepo import UnsafePath, safe_path
+
 MAX_TASKS = 20
 KEY_OK = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,19}$")
 _FRONT = re.compile(r"\b(frontend|front-end|ui|react|css|web page|component|screen)\b", re.I)
@@ -37,6 +39,9 @@ class PlanTask:
     depends_on: list[str] = field(default_factory=list)
     # Short, checkable "done when" statements. Optional; carried by the plan, not yet stored (needs a DB migration).
     acceptance: list[str] = field(default_factory=list)
+    owns: list[str] = field(default_factory=list)  # the only files the task writes (empty: not limited)
+    reads: list[str] = field(default_factory=list)  # files its worker has to see
+    edits_tests: bool = False
 
 
 def _first_value(text: str) -> Any:
@@ -189,13 +194,35 @@ def validate_tasks(
             problems.append(f"{key}: acceptance must be a list of short statements")
             continue
         acceptance = [a.strip()[:300] for a in acc_raw if a.strip()][:8]
+        paths: dict[str, list[str]] = {}
+        for name in ("owns", "reads"):
+            raw_paths = item.get(name) or []
+            if not isinstance(raw_paths, list) or not all(isinstance(p, str) for p in raw_paths):
+                problems.append(f"{key}: {name} must be a list of file paths")
+                raw_paths = []
+            paths[name] = list(dict.fromkeys(p.strip() for p in raw_paths if p.strip()))[:30]
+            for p in paths[name]:
+                try:
+                    safe_path(p)
+                except UnsafePath:
+                    problems.append(f"{key}: {name}: {p!r} is not an allowed relative file path")
         if role not in roles:
             problems.append(
                 f"{key}: no team member has the role or capability {role!r} (available: {', '.join(sorted(roles))})"
             )
         keys.add(key)
         tasks.append(
-            PlanTask(key, title, str(item.get("description") or "")[:4000], role, list(dict.fromkeys(deps)), acceptance)
+            PlanTask(
+                key,
+                title,
+                str(item.get("description") or "")[:4000],
+                role,
+                list(dict.fromkeys(deps)),
+                acceptance,
+                paths["owns"],
+                paths["reads"],
+                item.get("edits_tests") is True,
+            )
         )
     for t in tasks:
         for d in t.depends_on:
@@ -207,6 +234,16 @@ def validate_tasks(
         cycle = find_cycle({t.key: [d for d in t.depends_on if d in keys] for t in tasks})
         if cycle:
             problems.append(f"the task graph has a cycle involving: {', '.join(cycle)}")
+    if not problems:
+        order = {t.key: t.depends_on for t in tasks}
+        for i, a in enumerate(tasks):
+            for b in tasks[i + 1 :]:
+                shared = sorted(set(a.owns) & set(b.owns))
+                if shared and b.key not in _reachable(order, a.key) and a.key not in _reachable(order, b.key):
+                    problems.append(
+                        f"{a.key} and {b.key} can run at the same time but both own {', '.join(shared)}: "
+                        "give it to one of them, or make one depend on the other"
+                    )
     if problems:
         raise PlanError(problems)
     warnings = ["missing_shared_contract"] if is_software_team(roles) and contract_warning(tasks) else []

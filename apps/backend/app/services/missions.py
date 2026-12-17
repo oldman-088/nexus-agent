@@ -28,7 +28,7 @@ from app.db.models import (
 )
 from app.events.store import append_event
 from app.software_team.gitrepo import GitError, Repo, UnsafePath, safe_path
-from app.workforce import recovery, verify
+from app.workforce import readiness, recovery, verify
 from app.workforce.context import DEFAULT_LIMITS, TERMINAL
 from app.workforce.engine import WorkforceEngine
 
@@ -299,6 +299,13 @@ async def approve_plan(session: AsyncSession, ctx: AuthContext, mission_id: str,
     m = await _mission(session, ctx, mission_id)
     if m.status != "awaiting_plan_approval":
         raise AppError("not_awaiting_plan", "This mission is not waiting for a plan approval.", 409)
+    waiting = await readiness.not_ready(engine.d, ctx.organization_id, m.team_id)
+    if waiting:
+        raise AppError(
+            "profiles_not_ready",
+            "These browser profiles are not ready: " + "; ".join(waiting) + ". Sign in or open them, then approve.",
+            409,
+        )
     m.status, m.pause_reason = "running", None
     await _run_events(
         session,

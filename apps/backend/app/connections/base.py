@@ -52,6 +52,9 @@ class GenerationRequest(BaseModel):
     model: str | None = None
     # Browser sessions only: read the answer of this earlier, uncertain request from the page. Nothing is sent.
     recover: bool = False
+    # Browser sessions only: the prompt is complete in itself and goes into an empty conversation, so nothing said
+    # about another task is in front of the model. Other connections send only ``messages`` and ignore this.
+    new_conversation: bool = False
 
 
 class GenerationResult(BaseModel):

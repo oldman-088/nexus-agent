@@ -39,7 +39,7 @@ from app.services.provider_status import is_mock
 
 from . import formation as F
 from . import prompts as P
-from . import recovery
+from . import readiness, recovery
 from .context import (
     NON_WORKERS,
     TERMINAL,
@@ -457,7 +457,9 @@ class WorkforceEngine:
             )
         else:
             missing = [str(x.get("role", "")) for x in ((m.state or {}).get("formed") or {}).get("missing", [])]
-            prompt = P.planner_prompt(m.objective, list(m.clarifications or []), ctx.team_roster(), 12, missing)
+            prompt = P.planner_prompt(
+                m.objective, list(m.clarifications or []), ctx.team_roster(), 12, missing, await ctx.repo.files("main")
+            )
         tasks: list[PlanTask] = []
         warnings: list[str] = []
         question: str | None = None
@@ -811,7 +813,23 @@ class WorkforceEngine:
         async with self.d.db.session() as s:
             plan_policy = await policies.policy_of(s, ctx.organization_id, "plan")
         auto = m.auto_approve_plan or plan_policy == policies.AUTO
+        waiting = await readiness.not_ready(self.d, ctx.organization_id, m.team_id) if auto else []
+        if waiting:  # nothing starts on half a team: the plan waits for the owner, who is told what to open
+            auto = False
+            warnings.append("Browser profiles not ready: " + "; ".join(waiting))
         new_state = {k: v for k, v in (m.state or {}).items() if k not in ("replan", "replanned")}
+        new_state["specs"] = {  # what the Task row has no column for: each task's files and acceptance criteria
+            **(new_state.get("specs") or {}),
+            **{
+                ids[t.key]: {
+                    "owns": t.owns,
+                    "reads": t.reads,
+                    "edits_tests": t.edits_tests,
+                    "acceptance": t.acceptance,
+                }
+                for t in tasks
+            },
+        }
         if replan:  # kept until the owner decides: a rejected replacement plan is planned again as a replan
             new_state["replanned"] = {**replan, "revision": revision, "task_ids": list(ids.values())}
         if auto:

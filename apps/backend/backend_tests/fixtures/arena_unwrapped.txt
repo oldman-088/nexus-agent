@@ -1,0 +1,13 @@
+<<<SUMMARY>>>
+ملخص قصير # مع init
+<<<END SUMMARY>>>
+<<<FILE path="README.md">>>Title
+item one
+Bashpip install x  The end.
+<<<END FILE>>>
+<<<FILE path="pkg/__init__.py">>>
+def f(a):
+return "<b>" + a + "</b>"  # nameif name == "main":
+print(f("x"))
+<<<END FILE>>>
+<<<END REPLY>>>

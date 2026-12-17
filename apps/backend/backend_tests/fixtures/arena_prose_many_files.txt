@@ -1,0 +1,56 @@
+Here is the block exactly as requested, with the summary and file sections unchanged.text<<<SUMMARY>>>
+ثمانية ملفات
+<<<END SUMMARY>>>
+<<<FILE path="pkg/mod1.py">>>
+"""Module 1."""
+
+def value() -> int:
+    return 1
+<<<END FILE>>>
+<<<FILE path="pkg/mod2.py">>>
+"""Module 2."""
+
+def value() -> int:
+    return 2
+<<<END FILE>>>
+<<<FILE path="pkg/mod3.py">>>
+"""Module 3."""
+
+def value() -> int:
+    return 3
+<<<END FILE>>>
+<<<FILE path="pkg/mod4.py">>>
+"""Module 4."""
+
+def value() -> int:
+    return 4
+<<<END FILE>>>
+<<<FILE path="pkg/mod5.py">>>
+"""Module 5."""
+
+def value() -> int:
+    return 5
+<<<END FILE>>>
+<<<FILE path="pkg/mod6.py">>>
+"""Module 6."""
+
+def value() -> int:
+    return 6
+<<<END FILE>>>
+<<<FILE path="pkg/mod7.py">>>
+"""Module 7."""
+
+def value() -> int:
+    return 7
+<<<END FILE>>>
+<<<FILE path="pkg/mod8.py">>>
+"""Module 8."""
+
+def value() -> int:
+    return 8
+<<<END FILE>>>
+<<<DELETE path="pkg/old.py">>>
+<<<RUN>>>
+python3 -m unittest -q
+<<<END RUN>>>
+<<<END REPLY>>>  Let me know if the framing lines came through intact.

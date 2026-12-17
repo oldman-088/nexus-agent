@@ -33,6 +33,10 @@ class UnsafePath(GitError):
     pass
 
 
+class PathConflict(GitError):
+    """The change cannot be laid out on disk: a file where a folder is needed, or a folder where a file is."""
+
+
 class MergeConflict(GitError):
     def __init__(self, files: list[str]) -> None:
         super().__init__("merge conflict")
@@ -220,14 +224,23 @@ class Repo:
             raise GitError("bad branch name")
         wt = Path(tempfile.mkdtemp(prefix="nexus-wt-"))
         shutil.rmtree(wt)  # git wants to create it
+        await self._release_branch(branch)
         try:
             await self.git(["worktree", "add", "-q", "-B", branch, str(wt), "main"])
             for rel, content in files:
-                target = _inside(wt, rel)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(content, encoding="utf-8")
+                try:
+                    target = _inside(wt, rel)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content, encoding="utf-8")
+                except (NotADirectoryError, IsADirectoryError, FileExistsError) as exc:
+                    raise PathConflict(
+                        f"{rel}: a file and a folder would have the same name (in the repository or in this change)"
+                    ) from exc
             for rel in delete or []:
-                _inside(wt, rel).unlink(missing_ok=True)
+                try:
+                    _inside(wt, rel).unlink(missing_ok=True)
+                except (NotADirectoryError, IsADirectoryError) as exc:
+                    raise PathConflict(f"{rel}: cannot be deleted, it is a folder or lies under a file") from exc
             await self.git(["add", "--all"], cwd=wt)
             subject = message.strip().replace("\n", " ")[:120].lstrip("-") or "change"
             await self.git(["commit", "-q", "-m", subject], cwd=wt, ok=(0, 1))
@@ -235,6 +248,19 @@ class Repo:
         finally:
             await self.git(["worktree", "remove", "--force", str(wt)], ok=(0, 128))
             shutil.rmtree(wt, ignore_errors=True)
+
+    async def _release_branch(self, branch: str) -> None:
+        """A process killed in the middle of ``commit_branch`` leaves its worktree registered, and git then refuses to
+        check the branch out again. Only NEXUS makes worktrees in this repository, so such a leftover is removed."""
+        await self.git(["worktree", "prune"])
+        out = await self.git(["worktree", "list", "--porcelain"])
+        main = str(self.path.resolve())
+        for block in out.split("\n\n"):
+            lines = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
+            where = lines.get("worktree")
+            if where and where != main and lines.get("branch") == f"refs/heads/{branch}":
+                await self.git(["worktree", "remove", "--force", where], ok=(0, 128))
+        await self.git(["worktree", "prune"])
 
     async def stat(self, branch: str, base: str = "main") -> DiffStat:
         out = await self.git(["diff", "--numstat", f"{base}...{branch}"])

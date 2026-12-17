@@ -92,6 +92,12 @@ HARD_CAPS: dict[str, int] = {
     "stall_s": 7200,
 }
 TERMINAL = {"completed", "completed_with_warnings", "failed", "cancelled"}
+
+
+class MissionHeld(Exception):
+    """Raised inside an ``mtx`` write to drop it: the mission was paused or ended while the engine worked."""
+
+
 WAITING_FOR_OWNER = {"awaiting_clarification", "awaiting_plan_approval", "paused"}
 
 ConnectionBuilder = Callable[[AsyncSession, ProviderConnection], Awaitable[ModelConnection]]
@@ -213,11 +219,24 @@ async def mtx(
     error: dict[str, Any] | None = None,
     finished: bool = False,
 ) -> None:
-    """One transaction: mission columns, the mirrored run row, events (agent id, task id) and extra writes."""
+    """One transaction: mission columns, the mirrored run row, events (agent id, task id) and extra writes.
+
+    The engine's status never overrides the owner's pause or a mission that has ended: the engine may have read the
+    mission before the owner paused it (a planner answer that arrives after a pause, for example). A pause only gives
+    way to an ending (failed, cancelled). ``extra`` sees the status that stands and can stop the write
+    (``MissionHeld``)."""
     async with deps.db.session() as s:
         m = await s.get(Mission, ctx.mission_id)
         if m is None:
             return
+        wanted = (mission or {}).get("status")
+        if (
+            wanted is not None
+            and wanted != m.status
+            and (m.status in TERMINAL or (m.status == "paused" and wanted not in TERMINAL))
+        ):
+            mission = {k: v for k, v in (mission or {}).items() if k != "status"}
+            run_status = None
         for k, v in (mission or {}).items():
             setattr(m, k, v)
         run = await s.get(Run, ctx.run_id)

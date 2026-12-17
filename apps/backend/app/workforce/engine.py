@@ -45,6 +45,7 @@ from .context import (
     TERMINAL,
     Member,
     MissionCtx,
+    MissionHeld,
     PermissionDenied,
     WorkforceDeps,
     call_role,
@@ -76,19 +77,31 @@ class WorkforceEngine:
         self.live: dict[str, MissionCtx] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._cancel_requested: set[str] = set()
+        self._again: set[str] = set()  # kicked while running: look again when the current run ends
         self._shutting_down = False
 
     # ------------------------------------------------------------------ public control
     def kick(self, mission_id: str) -> None:
-        """Start (or continue) the engine for a mission unless it is already running."""
+        """Start (or continue) the engine for a mission unless it is already running.
+
+        A kick while the engine runs is remembered, not dropped: the engine may already have read the mission and be
+        on its way out (it saw "waiting for the owner" a moment before the owner answered). It looks again once more
+        when it ends."""
         t = self._tasks.get(mission_id)
         if t is not None and not t.done():
+            self._again.add(mission_id)
             return
+        self._again.discard(mission_id)
         task = asyncio.create_task(self._guard(mission_id))
         self._tasks[mission_id] = task
-        task.add_done_callback(
-            lambda _t: self._tasks.pop(mission_id, None) if self._tasks.get(mission_id) is task else None
-        )
+
+        def ended(_t: asyncio.Task[None]) -> None:
+            if self._tasks.get(mission_id) is task:
+                self._tasks.pop(mission_id, None)
+            if mission_id in self._again and not self._shutting_down:
+                self.kick(mission_id)
+
+        task.add_done_callback(ended)
 
     def hold(self, mission_id: str, on: bool = True) -> None:
         """The owner paused (or resumed): working sessions must know before their next step, not at the next tick."""
@@ -234,7 +247,7 @@ class WorkforceEngine:
                     .join(Task, Task.id == PullRequest.task_id)
                     .where(
                         PullRequest.mission_id == ctx.mission_id,
-                        PullRequest.status.in_(("open", "merged")),
+                        PullRequest.status.in_(("open", "approved", "merged")),
                         Task.status.in_(("pending", "running", "assigned")),
                     )
                 )
@@ -242,7 +255,7 @@ class WorkforceEngine:
             stale = [
                 (pr.id, pr.number, pr.branch, pr.task_id, pr.author_agent_id, pr.status)
                 for pr, _t in rows
-                if pr.status == "merged" or not await recovery.pending_review(s, ctx.mission_id, pr.id)
+                if pr.status in ("merged", "approved") or not await recovery.pending_review(s, ctx.mission_id, pr.id)
             ]
         for pr_id, number, branch, task_id, author, pr_status in stale:
             try:
@@ -251,6 +264,8 @@ class WorkforceEngine:
             except Exception:
                 log.exception("could not check a branch", extra={"run_id": ctx.mission_id})
                 continue
+            if pr_status == "approved" and not merged:
+                continue  # reviewed and approved, not merged yet: the task resumes at its merge (TaskRunner)
 
             async def fix(
                 s: AsyncSession, pr_id: str = pr_id, task_id: str = task_id, merged: bool = merged, commit: str = commit
@@ -349,9 +364,20 @@ class WorkforceEngine:
         )
 
     async def _fail(self, ctx: MissionCtx, code: str, message: str) -> None:
+        async def stop_work(s: AsyncSession) -> None:
+            # A task still marked as being worked on in a failed mission would never move again.
+            for t in (
+                await s.execute(
+                    select(Task).where(Task.mission_id == ctx.mission_id, Task.status.in_(("running", "assigned")))
+                )
+            ).scalars():
+                t.status, t.finished_at = "failed", time.time()
+                t.error = t.error or {"code": "MISSION_FAILED", "message": "The mission failed while this task ran."}
+
         await mtx(
             self.d,
             ctx,
+            extra=stop_work,
             mission={"status": "failed", "error": {"code": code, "message": message}, "finished_at": time.time()},
             run_status="failed",
             error={"code": code, "message": message},
@@ -427,6 +453,7 @@ class WorkforceEngine:
                 done_keys,
                 ctx.team_roster(),
                 str(replan.get("leader_note") or ""),
+                [str(c.get("answer", "")) for c in m.clarifications or [] if c.get("rejected_plan")],
             )
         else:
             missing = [str(x.get("role", "")) for x in ((m.state or {}).get("formed") or {}).get("missing", [])]
@@ -697,6 +724,11 @@ class WorkforceEngine:
         events: list[tuple[str, dict[str, Any], str | None, str | None]] = []
 
         async def save(s: AsyncSession) -> None:
+            now = await s.scalar(select(Mission.status).where(Mission.id == ctx.mission_id))
+            if now == "paused" or now in TERMINAL:
+                # Paused (or ended) while the planner was answering: nothing is stored. Resuming plans again, and the
+                # planner's answer, already recorded under the same identity, is used again instead of asked anew.
+                raise MissionHeld
             existing = {
                 t.key: t.id for t in (await s.execute(select(Task).where(Task.mission_id == ctx.mission_id))).scalars()
             }
@@ -779,23 +811,28 @@ class WorkforceEngine:
         async with self.d.db.session() as s:
             plan_policy = await policies.policy_of(s, ctx.organization_id, "plan")
         auto = m.auto_approve_plan or plan_policy == policies.AUTO
-        new_state = {k: v for k, v in (m.state or {}).items() if k != "replan"}
+        new_state = {k: v for k, v in (m.state or {}).items() if k not in ("replan", "replanned")}
+        if replan:  # kept until the owner decides: a rejected replacement plan is planned again as a replan
+            new_state["replanned"] = {**replan, "revision": revision, "task_ids": list(ids.values())}
         if auto:
             events.append(
                 ("plan.approved", {"mission_id": ctx.mission_id, "auto": True, "revision": revision}, None, None)
             )
-        await mtx(
-            self.d,
-            ctx,
-            extra=save,
-            events=events,
-            mission={
-                "status": "running" if auto else "awaiting_plan_approval",
-                "state": new_state,
-                "pause_reason": None,
-            },
-            run_status="running" if auto else "waiting_approval",
-        )
+        try:
+            await mtx(
+                self.d,
+                ctx,
+                extra=save,
+                events=events,
+                mission={
+                    "status": "running" if auto else "awaiting_plan_approval",
+                    "state": new_state,
+                    "pause_reason": None,
+                },
+                run_status="running" if auto else "waiting_approval",
+            )
+        except MissionHeld:
+            return
 
     # ------------------------------------------------------------------ execution
     async def _tasks_of(self, ctx: MissionCtx) -> list[Task]:
@@ -906,8 +943,15 @@ class WorkforceEngine:
                         list(running.values()), timeout=TICK_S, return_when=asyncio.FIRST_COMPLETED
                     )
                     for tid in [k for k, v in running.items() if v in done]:
-                        exc = running.pop(tid).exception()
+                        finished = running.pop(tid)
+                        exc = finished.exception()
                         if exc is not None and not isinstance(exc, asyncio.CancelledError):
+                            # The mission is about to fail: no other worker may go on spending or opening pull
+                            # requests after it. They are stopped and waited for before the failure is recorded.
+                            for other in running.values():
+                                other.cancel()
+                            await asyncio.gather(*running.values(), return_exceptions=True)
+                            running.clear()
                             raise exc
                 else:
                     await asyncio.sleep(TICK_S)

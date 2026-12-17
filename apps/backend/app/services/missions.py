@@ -323,7 +323,9 @@ async def reject_plan(
     if m.status != "awaiting_plan_approval":
         raise AppError("not_awaiting_plan", "This mission is not waiting for a plan approval.", 409)
     reason = reason.strip()[:1000] or "The owner rejected the plan."
-    replan = (m.state or {}).get("replan")
+    replanned = (m.state or {}).get("replanned")
+    if not (isinstance(replanned, dict) and replanned.get("revision") == m.plan_revision):
+        replanned = None
     latest = m.plan_revision - 1
     ids = [
         t.id
@@ -333,16 +335,45 @@ async def reject_plan(
             )
         ).scalars()
     ]
+    waiting: set[str] = set()
+    if ids and replanned:
+        # Tasks that waited for the failed task were moved onto its replacements. Removing the replacements would
+        # drop that edge with them, and those tasks would run at once: they go back to waiting for the failed task
+        # (whose own replacement is planned again below).
+        waiting = set(
+            (
+                await session.execute(
+                    select(TaskDependency.task_id).where(
+                        TaskDependency.depends_on_task_id.in_(ids), TaskDependency.task_id.not_in(ids)
+                    )
+                )
+            ).scalars()
+        )
     if ids:
         await session.execute(delete(TaskDependency).where(TaskDependency.task_id.in_(ids)))
+        await session.execute(delete(TaskDependency).where(TaskDependency.depends_on_task_id.in_(ids)))
         await session.execute(delete(Task).where(Task.id.in_(ids)))
     m.clarifications = [
         *(m.clarifications or []),
-        {"question": "The owner rejected the previous plan", "answer": reason},
+        {
+            "question": "The owner rejected the previous plan",
+            "answer": reason,
+            **({"rejected_plan": True} if replanned else {}),
+        },
     ]
     m.status = "planning"
-    if replan:
-        m.state = dict(m.state or {})
+    if replanned:
+        failed_id = str(replanned["task_id"])
+        for task_id in sorted(waiting):
+            session.add(
+                TaskDependency(task_id=task_id, depends_on_task_id=failed_id, organization_id=ctx.organization_id)
+            )
+        failed = await session.get(Task, failed_id)
+        if failed is not None and failed.status == "replaced":
+            failed.status = "failed"
+        state = {k: v for k, v in (m.state or {}).items() if k != "replanned"}
+        state["replan"] = {"task_id": failed_id, "leader_note": str(replanned.get("leader_note") or "")}
+        m.state = state
     await _run_events(
         session, m, ctx.organization_id, "running", [("plan.rejected", {"mission_id": m.id, "reason": reason})]
     )

@@ -28,7 +28,7 @@ from app.services import external_ops as ext
 from app.services import policies
 from app.services.audit import audit
 from app.services.quality import Quality, get_quality
-from app.software_team.gitrepo import GitError, MergeConflict, validate_files
+from app.software_team.gitrepo import GitError, MergeConflict, PathConflict, UnsafePath, validate_files
 
 from . import briefing, recall, recovery, session, verify
 from . import prompts as P
@@ -353,8 +353,8 @@ class TaskRunner:
         used: dict[str, int] = {}  # attempts each worker has made at this task
         while True:
             task = await self._task(task_id)
-            if task.attempts >= max_attempts:
-                break
+            if task.attempts >= max_attempts and await self._pr_approved(task_id) is None:
+                break  # (a change already reviewed and approved only waits for its merge: that never runs out)
             attempt = task.attempts + 1
             manager = self.c.manager
             if manager is not None:
@@ -689,6 +689,10 @@ class TaskRunner:
         await self._need(worker, "task.execute", task)
         repo = self.c.repo
         branch = f"task/{self.c.mission_id[-8:]}-{task.key}-g{task.generation}-a{attempt}"
+        approved = await self._pr_approved(task.id)
+        if approved is not None:  # reviewed and approved before an interruption: only the merge is left to do
+            await self._merge(approved, task, worker, await repo.head(approved.branch))
+            return approved.number
         waiting = await self._pr_waiting_for_review(task.id, branch)
         if waiting is not None:  # the work is done and was in review when the outcome got lost
             return await self._review_and_merge(waiting, task, worker, limits)
@@ -749,7 +753,14 @@ class TaskRunner:
                     + (f" SHA-256: {named}" if named else ""),
                     feedback=f"Do not put keys or tokens in {path}; leave a file whose value is hidden unchanged.",
                 )
-        await repo.commit_branch(branch, files, f"{task.key}: {task.title}", deleted)
+        try:
+            await repo.commit_branch(branch, files, f"{task.key}: {task.title}", deleted)
+        except (PathConflict, UnsafePath) as exc:  # the worker's file layout, not a fault of the engine
+            raise AttemptFailed(
+                "PATH_CONFLICT",
+                f"The worker's files could not be written: {exc}",
+                feedback=f"{exc}. Use paths that do not turn an existing file into a folder, or a folder into a file.",
+            ) from exc
         stat = await repo.stat(branch)
         if not stat.files:
             raise AttemptFailed(
@@ -1142,6 +1153,29 @@ class TaskRunner:
             briefing.DependencyOutput(key=t.key, title=t.title, summary=pr.body or "", files=list(pr.files or []))
             for t, pr in rows
         ]
+
+    async def _pr_approved(self, task_id: str) -> PullRequest | None:
+        """A pull request of this task the reviewer approved and nobody merged or closed: NEXUS stopped while the merge
+        waited (for the owner, for the merge lock, for the checks). Its work and its review are not bought again."""
+        async with self.d.db.session() as s:
+            pr = (
+                (
+                    await s.execute(
+                        select(PullRequest)
+                        .where(PullRequest.task_id == task_id, PullRequest.status == "approved")
+                        .order_by(PullRequest.number.desc())
+                    )
+                )
+                .scalars()
+                .first()
+            )
+        if pr is None:
+            return None
+        try:
+            await self.c.repo.head(pr.branch)
+        except GitError:  # the branch is gone: there is nothing left to merge
+            return None
+        return pr
 
     async def _pr_waiting_for_review(self, task_id: str, branch: str) -> PullRequest | None:
         async with self.d.db.session() as s:

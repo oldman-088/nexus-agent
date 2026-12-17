@@ -39,17 +39,32 @@ class PlanTask:
     acceptance: list[str] = field(default_factory=list)
 
 
-def extract_json(text: str) -> Any:
-    """First JSON value in a model reply (tolerates code fences and surrounding prose)."""
-    body = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", body, re.S | re.I)
-    if fence:
-        body = fence.group(1).strip()
-    start = min((i for i in (body.find("{"), body.find("[")) if i != -1), default=-1)
+def _first_value(text: str) -> Any:
+    start = min((i for i in (text.find("{"), text.find("[")) if i != -1), default=-1)
     if start == -1:
         raise ValueError("no JSON found")
-    value, _end = json.JSONDecoder().raw_decode(body[start:])
+    value, _end = json.JSONDecoder().raw_decode(text[start:])
     return value
+
+
+def extract_json(text: str) -> Any:
+    """First JSON value in a model reply (tolerates code fences and surrounding prose).
+
+    The reply itself is read first: a JSON string may hold a ``` (a README with a code block), and taking the text
+    between the first two fences would cut the value there. The fenced part is only a fallback for prose with braces
+    before the fence. Only the first value of each candidate is taken, never a fragment found further in."""
+    body = text.strip()
+    candidates = [body]
+    fence = re.search(r"```(?:json)?\s*(.*?)```", body, re.S | re.I)
+    if fence:
+        candidates.append(fence.group(1).strip())
+    error: ValueError = ValueError("no JSON found")
+    for candidate in candidates:
+        try:
+            return _first_value(candidate)
+        except ValueError as exc:  # json.JSONDecodeError is a ValueError
+            error = exc
+    raise error
 
 
 _FILE_HEAD = re.compile(r'"path"\s*:\s*"([^"\n]+)"\s*,\s*"content"\s*:\s*"')
@@ -60,24 +75,25 @@ def lenient_worker_json(text: str) -> dict[str, Any] | None:
     """Rescue a worker reply whose JSON is broken, typically code with unescaped double quotes in ``content``.
 
     Reads ``summary`` and every ``{"path": ..., "content": ...}`` pair by their keys instead of by JSON syntax.
-    Returns None when no file can be found.
+    Returns None when no file can be found, or when a file is not closed the way the format closes it (a reply cut
+    off in the middle): a half file is refused, never merged.
     """
     body = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", body, re.S | re.I)
-    if fence:
-        body = fence.group(1).strip()
+    opening = re.match(r"```(?:json)?[ \t]*\n?", body, re.I)  # one fence around the whole reply, not a fence inside it
+    if opening:
+        body = body[opening.end() :]
+        body = re.sub(r"\n?```\s*$", "", body)
     heads = list(_FILE_HEAD.finditer(body))
     if not heads:
         return None
     files: list[dict[str, str]] = []
     for i, h in enumerate(heads):
         last = i == len(heads) - 1
-        seg = body[h.end() : heads[i + 1].start() if not last else len(body)]
-        seg = (
-            re.sub(r'"\s*\}\s*\]\s*\}\s*$', "", seg.rstrip())
-            if last
-            else re.sub(r'"\s*\}\s*,?\s*\{?\s*$', "", seg.rstrip())
-        )
+        seg = body[h.end() : heads[i + 1].start() if not last else len(body)].rstrip()
+        closing = re.search(r'"\s*\}\s*\]\s*\}\s*$' if last else r'"\s*\}\s*,?\s*\{?\s*$', seg)
+        if closing is None:
+            return None
+        seg = seg[: closing.start()]
         content = re.sub(r"\\(.)", lambda m: _ESCAPES.get(m.group(1), m.group(0)), seg)
         files.append({"path": h.group(1), "content": content})
     summary = re.search(r'"summary"\s*:\s*"((?:[^"\\]|\\.)*)"', body)

@@ -130,6 +130,7 @@ def replan_prompt(
     done: list[str],
     team: list[tuple[str, list[str]]],
     leader_note: str = "",
+    rejected: list[str] | None = None,
 ) -> str:
     key, title, role, reason = failed
     lines = [
@@ -140,6 +141,8 @@ def replan_prompt(
     ]
     if leader_note:
         lines.append(f"The team leader's assessment of the failure: {leader_note}")
+    for why in rejected or []:
+        lines.append(f"The owner rejected an earlier replacement plan: {why}")
     lines.append("Team (role: capabilities):")
     lines += [f"- {r}: {', '.join(c) or '-'}" for r, c in team]
     lines.append(

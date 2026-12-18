@@ -1,19 +1,26 @@
+آخر تحديث: 2026-12-18 (يطابق القرارات الحالية؛ ما لم يعد سارياً نُقل إلى قسم «ملغى» في آخر الملف ولم يُحذف)
+
+## القواعد السارية الآن (تتقدم على أي نص أدناه)
+
+- **التركيز:** طريقة الجسر فقط (Arena عبر Browser Bridge): مدير و4 عمال، كل واحد على بروفايل متصفح منفصل، وكل بروفايل بحساب موظف ثابت. لا Ollama، لا API، لا مزودات أخرى. المسار الوحيد: هدف برمجي ← مدير ← تقسيم ← عمال بالتوازي ← مراجعة ← فحص ← دمج.
+- **الرفع إلى GitHub مسموح** بعد فحص كامل ناجح على الـcommit نفسه (`bash scripts/check.sh`) وفحص الأسرار والملفات الممنوعة لكل commit جديد. بلا force push وبلا إعادة كتابة تاريخ main. بعد كل رفع: checkpoint (bundle) مع SHA-256.
+- **قواعد الفحص:** بعد كل تعديل تُشغَّل الاختبارات المتأثرة فقط. الفحص الكامل مرة واحدة قبل الدمج والرفع. تعديلات ملفات التوثيق فقط (`.md` في `docs/`) لا تعيد الفحص الكامل: يكفي أن يكون آخر فحص كامل ناجحاً على آخر commit غيّر كوداً. مجموعة ثقيلة واحدة في كل مرة.
+- **قواعد التوفير:** لا تقارير دورية أثناء الانتظار. إشعار واحد عند انتهاء الفحص (نجح أو فشل، وأسماء الفاشل فقط). الملخص والأخطاء لا السجلات الكاملة. عند انتهاء مرحلة يُحدَّث `docs/IMPLEMENTATION_STATUS.md` بما يكفي لمتابعة أي شخص، ويُنصح ببدء جلسة جديدة لكل مرحلة.
+- **الخطوط الحمراء (كما هي):** لا تجاوز لـ reCAPTCHA أو أي آلية كشف (تتوقف المهمة وأُنبَّه ويكمل العمل غير الحي)؛ لا تدوير حسابات أو بصمات؛ لا force push؛ لا `git clean` ولا حذف ملفات غير متتبعة؛ لا لمس `ccc.txt` ولا `docs/DEVELOPER_OVERVIEW_AR.md` ولا `~/.nexus/backend/nexus.db`؛ لا أسرار في السجلات أو الـcommits؛ لا إضعاف اختبار لإنجاح الفحص؛ لا تعديل شيفرة أو إعادة تشغيل خدمات أثناء تشغيل مهمة حية.
+- الإضافة تكون بمسارات صريحة، وليس `git add docs`.
+
+---
+
 NEXUS — Autonomous Multi-Agent Workforce Development
 
 We want to continue developing NEXUS into a complete, reliable Autonomous Multi-Agent Workforce.
 
-We will postpone real Docker validation, real-provider testing, final stress testing, and comprehensive real-environment release validation until the end of the project.
 
 Continue implementation autonomously without waiting for my approval at every stage, while strictly respecting the boundaries and restrictions below.
 
 Starting Point
-Branch: autonomy-next
-Last known commit: 1b2701c
 Completed phases: P0–P6.
 Always inspect the actual current repository state. Do not assume HEAD is still at the commit listed above.
-Do not merge or push.
-Do not use real model providers.
-Do not run Ollama.
 Do not modify the real user database or protected files.
 First-Session Setup
 
@@ -324,7 +331,6 @@ Record browser actions and results in the audit trail.
 
 Add tests for malicious webpage instructions and attempts to access unauthorized domains.
 
-Do not perform full real Browser Bridge operational validation until the final validation phase.
 
 Critical Execution and Safety Rules
 
@@ -387,7 +393,6 @@ Final security review.
 Final architecture review.
 Release-readiness assessment.
 
-Do not run Ollama or real providers during development.
 
 Do not activate real external operations.
 
@@ -395,9 +400,6 @@ Git and Repository Protection Rules
 
 These restrictions are mandatory.
 
-Work only on autonomy-next.
-Do not merge.
-Do not push.
 Do not run git clean.
 Do not delete or modify untracked files.
 Do not touch ccc.txt.
@@ -535,3 +537,19 @@ After P7, proceed with the remaining development roadmap and continue implementa
 Our objective is not merely to make the current tests pass.
 
 Our objective is to finish building NEXUS into a coherent, secure, recoverable, genuinely autonomous multi-agent workforce before performing the final real-world validation.
+
+---
+
+## ملغى (قواعد كانت سارية ثم حلّ محلها ما في أعلى الملف؛ محفوظة كما كانت)
+
+- We will postpone real Docker validation, real-provider testing, final stress testing, and comprehensive real-environment release validation until the end of the project.
+- Branch: autonomy-next
+- Last known commit: 1b2701c
+- Do not merge or push.
+- Do not use real model providers.
+- Do not run Ollama.
+- Do not perform full real Browser Bridge operational validation until the final validation phase.
+- Do not run Ollama or real providers during development.
+- Work only on autonomy-next.
+- Do not merge.
+- Do not push.

@@ -720,7 +720,9 @@ class TaskRunner:
             "edits_tests": bool(spec.get("edits_tests")),
         }
         reads = [str(p) for p in spec.get("reads") or []]
-        steps = int(limits.get("worker_steps") or 0)  # 0: one JSON answer; more: a working session of that many steps
+        steps = int(limits.get("worker_steps") or 0)  # 0: one answer; more: a working session of that many steps
+        if steps and await self._from_page(worker):
+            steps = 0  # a chat page answers in the strict file format only: a session's ACTION steps skip its checks
         # The prompt must fit the worker's connection: a provider cuts a too-long prompt at its START, where the
         # instructions are. What is left after the fixed text and the system message is the room for file contents.
         room = await self._prompt_room(

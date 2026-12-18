@@ -193,3 +193,47 @@ def test_blank_lines_the_page_swallowed_are_put_back() -> None:
         "import os\n\n\ndef a():\n    return 10\n\n\ndef b():\n    return 2\n\ndef c():\n    return 3\n"
     )
     assert restore_blank_lines(old, "x = 1\n") == "x = 1\n"
+
+
+async def test_a_json_answer_from_the_bridge_is_refused_with_a_clear_reason(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy = json.dumps({"summary": "calc", "files": [{"path": "calc.py", "content": "x = 1\n"}]})
+    d, workers, _ = await mission(env, monkeypatch, [plan_reply(["calc.py"])], [legacy])
+    assert d["mission"]["status"] == "failed"
+    err = d["tasks"][0]["error"]
+    assert err["code"] == "BAD_WORKER_OUTPUT" and any(c in err["message"] for c in ("NO_WRAPPER", "NO_SUMMARY"))
+    assert len(workers) == 2 and "<correction>" in workers[1]  # asked once more, then a clear failure
+    assert d["pull_requests"] == []  # the JSON files never reached a pull request
+
+
+async def test_a_page_worker_never_runs_a_step_session_even_if_steps_are_set(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    async def from_page(*_a: Any) -> bool:
+        return True
+
+    def reply(user: str, _system: str) -> str | None:
+        head = user.splitlines()[0]
+        calls.append(user)
+        if head == P.PLANNER:
+            return plan_reply(["calc.py"])
+        if head == P.WORKER:
+            return page_reply()
+        if head == P.REVIEWER:
+            return json.dumps({"verdict": "approve", "summary": "ok", "comments": []})
+        return None
+
+    async def build(_s: Any, _row: Any) -> FuncConnection:
+        return FuncConnection(reply, 5)
+
+    monkeypatch.setattr(TaskRunner, "_from_page", from_page)
+    env.c.workforce.d.build_connection = build
+    t = await make_team(env, coders=1, limits={"max_replans": 0, "retry_backoff_s": 0, "worker_steps": 4})
+    m = await new_mission(env, t["team"]["id"], auto_approve_plan=True)
+    d = await drive(env, m["id"])
+    workers = [c for c in calls if c.startswith(P.WORKER)]
+    assert d["mission"]["status"] == "completed", d["mission"]["error"]
+    assert len(workers) == 1 and "<<<FILE" in workers[0] and "ACTION:" not in workers[0]

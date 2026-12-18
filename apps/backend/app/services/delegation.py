@@ -103,6 +103,8 @@ async def decide(c: Any, session: AsyncSession, team: Team, manager_id: str, mes
         async for chunk in conn.stream(request):
             if chunk.text:
                 parts.append(chunk.text)
+            if chunk.result is not None and chunk.result.content:
+                parts = [chunk.result.content]  # the final text, not the redrawn pieces
     except ConnectionFailure:
         return Decision("chat", reason="classifier_failed")
     return parse("".join(parts))

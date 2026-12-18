@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from app.connections.base import GenerationChunk, collect
 from app.workforce import prompts as P
 from app.workforce.reply import ReplyError, check_ownership, parse_file_reply
 from app.workforce.task_runner import TaskRunner
@@ -146,3 +147,40 @@ async def test_a_plan_giving_one_file_to_two_parallel_tasks_is_refused(
     assert d["mission"]["status"] == "completed", d["mission"]["error"]
     assert len(planners) == 2 and "calc.py" in planners[1]
     assert "Files you own (write or delete no other): calc.py" in workers[0]
+
+
+class Redrawing:
+    """A chat page redraws what it already showed while it answers: the streamed pieces do not add up to the answer.
+    Only the final text is the reply."""
+
+    def __init__(self, inner: FuncConnection) -> None:
+        self.inner = inner
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+    async def stream(self, request: Any) -> Any:
+        whole = await collect(self.inner.stream(request))
+        yield GenerationChunk(text="Thinking about it… {")
+        yield GenerationChunk(result=whole)
+
+
+async def test_the_final_text_is_the_reply_not_the_streamed_pieces(env: Env) -> None:
+    def reply(user: str, _system: str) -> str | None:
+        head = user.splitlines()[0]
+        if head == P.PLANNER:
+            return plan_reply(["calc.py"])
+        if head == P.WORKER:
+            return json.dumps({"summary": "s", "files": [{"path": "calc.py", "content": "test_x = 1\n"}]})
+        return json.dumps({"verdict": "approve", "summary": "ok", "comments": []})
+
+    async def build(_s: Any, _row: Any) -> Redrawing:
+        return Redrawing(FuncConnection(reply, 5))
+
+    env.c.workforce.d.build_connection = build
+    t = await make_team(env, coders=1, limits={"max_replans": 0, "retry_backoff_s": 0})
+    m = await new_mission(env, t["team"]["id"], auto_approve_plan=True)
+    d = await drive(env, m["id"])
+    assert d["mission"]["status"] == "completed", d["mission"]["error"]
+    got = await env.api("GET", f"/missions/{m['id']}/files/calc.py")
+    assert got.json()["content"] == "test_x = 1\n"

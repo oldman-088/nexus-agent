@@ -672,6 +672,10 @@ async def _call_role(
                     offset += len(chunk.text)
                 if chunk.result is not None:
                     usage = chunk.result.usage
+                    if chunk.result.content:
+                        # The final text is the answer. A chat page redraws while it writes, so the pieces streamed
+                        # for the live view need not add up to it (files would be merged with holes in them).
+                        parts[:] = [chunk.result.content]
             break
         except ConnectionFailure as exc:
             if ledger != "stateless":

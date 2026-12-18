@@ -215,7 +215,7 @@ async def test_without_the_limit_nothing_changes_the_worker_still_answers_once(e
     script = Script([one])
     d = await go(env, script, Checker(), limits={"limits": {}})
     assert d["mission"]["status"] == "completed"
-    assert "ACTION:" not in script.prompts[0] and "Reply with ONLY a JSON object" in script.prompts[0]
+    assert "ACTION:" not in script.prompts[0] and "<<<FILE" in script.prompts[0]
 
 
 async def test_the_working_prompt_stays_inside_the_window_however_long_the_session(env: Env) -> None:

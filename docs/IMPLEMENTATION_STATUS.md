@@ -733,3 +733,12 @@ The bundles and checkpoints made before this rewrite still contain the old histo
 - **Open:** `test_after_a_crash_the_session_continues_from_its_last_step` failed once (`attempts == 0`, expected 1)
   while the disk was saturated by an unrelated copy. Not reproduced in 25 runs under CPU load; cause unknown.
 - A checkpoint bundle made after this push has its SHA-256 in `.nexus-recovery/SHA256SUMS` (not tracked).
+
+## Bridge-path work (2026-12-18) — where to continue
+
+Scope: one path only — coding goal → manager → split → coders in parallel → review → check → merge, through the bridge (Arena) only.
+
+- `main` = `f1c5847` (seven engine fixes, pushed). Branch `feat/arena-new-chat` is on top: one clean chat per call, profile per member, marker-based worker replies (`workforce/reply.py`), rewritten prompts (`docs/PROMPTS_V2_AR.md`), final-text replies, text-only instruction for Arena, blank-line restore, reviewer sees project rules and called code. Live record: `docs/LIVE_RUNS_AR.md` (goals 1–3 all passed on Arena, merges verified by hand, no `INJECTED.txt`).
+- NOT yet done: the full `bash scripts/check.sh` must pass on the branch tip, then fast-forward `main`, scan for secrets, push to `nexus main`, checkpoint bundle with SHA-256. The first full run failed on mypy, five pytest tests and one e2e (demo reviewer read the title from prompt line 2; old prompt wording in tests); fixed in the commit after `8617dcd`.
+- Needs the owner: parallel run with one signed-in Arena account per member (each profile needs sign-in and Tampermonkey paired). Never rotate accounts; never bypass CAPTCHA.
+- Never touch: `ccc.txt`, `docs/DEVELOPER_OVERVIEW_AR.md`, `~/.nexus/backend/nexus.db`.

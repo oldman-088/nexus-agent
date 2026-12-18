@@ -714,7 +714,7 @@ class TaskRunner:
         objective = await self._objective()
         args = (objective, task.key, task.title, task.description, attempt, files_now, feedback)
         spec = await self._spec_of_task(task.id)
-        named = {
+        named: dict[str, Any] = {
             "owns": [str(p) for p in spec.get("owns") or []],
             "acceptance": [str(a) for a in spec.get("acceptance") or []],
             "edits_tests": bool(spec.get("edits_tests")),
@@ -757,11 +757,11 @@ class TaskRunner:
             before = await repo.read_text(path, "main") or ""
             if adds_secret(before, content, fake):
                 # the fingerprint names the value without showing it: the owner can list it as test data
-                named = ", ".join(new_secrets(before, content, fake))
+                shown = ", ".join(new_secrets(before, content, fake))
                 raise AttemptFailed(
                     "SECRET_IN_CHANGE",
                     f"{path} would add a credential, or overwrite one with its hidden placeholder. Nothing was saved."
-                    + (f" SHA-256: {named}" if named else ""),
+                    + (f" SHA-256: {shown}" if shown else ""),
                     feedback=f"Do not put keys or tokens in {path}; leave a file whose value is hidden unchanged.",
                 )
         try:

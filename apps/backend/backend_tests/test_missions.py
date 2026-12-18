@@ -320,7 +320,7 @@ async def test_unparsable_reviewer_answer_is_retried_with_a_strict_json_prompt(e
     d = await drive(env, m["id"])
     assert d["mission"]["status"] == "completed"
     # by the pull request's own title: the goal, which every reviewer is now told, carries the marker too
-    reviews = [p for p in conn.prompts if p.startswith(P.REVIEWER) and "[bad-verdict]" in P.field(p, "Pull request #1")]
+    reviews = [p for p in conn.prompts if p.startswith(P.REVIEWER) and "[bad-verdict]" in P.field(p, "Pull request #3")]
     assert len(reviews) == 2 and P.STRICT_JSON not in reviews[0] and P.STRICT_JSON in reviews[1]
     pr = (await env.api("GET", f"/pull-requests/{d['pull_requests'][2]['id']}")).json()
     assert [r["verdict"] for r in pr["reviews"]] == ["approve"]

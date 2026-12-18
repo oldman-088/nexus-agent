@@ -220,7 +220,8 @@ class DemoConnection:
         return json.dumps({"summary": f"Implemented: {title}", "files": [{"path": path, "content": body}]})
 
     def _review(self, prompt: str) -> str:
-        title = prompt.splitlines()[1].lower() if len(prompt.splitlines()) > 1 else ""
+        pr = re.search(r"^Pull request #\d+: (.*)$", prompt, re.M)
+        title = pr.group(1).lower() if pr else ""
         if "[bad-verdict]" in title and "strict json" not in prompt.lower():
             return "Looks good to me, nice work!"
         if "[request-changes]" in title and "revised after review feedback" not in prompt:

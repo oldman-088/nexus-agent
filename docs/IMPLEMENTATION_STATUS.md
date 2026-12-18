@@ -742,3 +742,11 @@ Scope: one path only — coding goal → manager → split → coders in paralle
 - NOT yet done: the full `bash scripts/check.sh` must pass on the branch tip, then fast-forward `main`, scan for secrets, push to `nexus main`, checkpoint bundle with SHA-256. The first full run failed on mypy, five pytest tests and one e2e (demo reviewer read the title from prompt line 2; old prompt wording in tests); fixed in the commit after `8617dcd`.
 - Needs the owner: parallel run with one signed-in Arena account per member (each profile needs sign-in and Tampermonkey paired). Never rotate accounts; never bypass CAPTCHA.
 - Never touch: `ccc.txt`, `docs/DEVELOPER_OVERVIEW_AR.md`, `~/.nexus/backend/nexus.db`.
+
+### Next step after the merge: live parallel run (manager + 2 workers)
+1. Owner: sign in one Arena account per member in its own profile and pair Tampermonkey in each (manager, worker 1, worker 2). No account rotation, no CAPTCHA bypass.
+2. Create the team with one connection per member (each with its `profile_id`); the plan approval refuses while a profile is not ready (`profiles_not_ready`).
+3. Run goal 2 of the trial repo (two independent tasks + README), measure per-call time and the gate per profile, check that the two coders really overlap, then go to 4 workers.
+4. A page worker answers only in the strict file format (JSON from the bridge is refused; `worker_steps` is ignored on a page): `test_a_json_answer_from_the_bridge_is_refused_with_a_clear_reason`.
+5. Known limit: the repo is empty while the first plan is made, so import the files first or reject the first plan once (see `docs/LIVE_RUNS_AR.md`).
+

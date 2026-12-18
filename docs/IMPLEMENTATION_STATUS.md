@@ -760,3 +760,12 @@ By design a page worker answers once, in the strict file format; `worker_steps` 
 4. A page worker answers only in the strict file format (JSON from the bridge is refused; `worker_steps` is ignored on a page): `test_a_json_answer_from_the_bridge_is_refused_with_a_clear_reason`.
 5. Known limit: the repo is empty while the first plan is made, so import the files first or reject the first plan once (see `docs/LIVE_RUNS_AR.md`).
 
+### State at 2026-12-18 (after the merge) — read this first
+- `main` = `a0899a3`, pushed to `nexus/main` (fast-forward). Full `scripts/check.sh` passed on exactly this commit with Docker on (no skipped step). Checkpoint: `.nexus-recovery/main-20261218-162501.bundle`, SHA-256 `ac3cc336c49479e018a4ccd3ad4bb9715e830ead0780e744758ef966e84416fa`.
+- Done: bridge-path fixes and live goals 1–3 (`docs/LIVE_RUNS_AR.md`); page workers answer only in the strict file format (JSON refused, no step session); plan paths are checked against the repository (`workforce/plan.py: check_paths`, tests `test_plan_paths.py`, two mission tests in `test_file_reply.py`); parallelism proved by events (`test_parallel_profiles.py`, `test_full_path.py` uses first starts and an `asyncio.Event` hold, not a delay).
+- Still open, in this order:
+  1. A REAL page sample for the plan guard: ask the manager on Arena for a plan that names `__init__.py` files, save the rendered reply as `backend_tests/fixtures/arena_plan_dunder.txt`, and add a test on it (the guard's tests so far use constructed damage, not a copied page reply). The reviewer verdict is not guarded: its comments are advice text and never reach the repository; a damaged `request_changes` fails to parse and is asked again.
+  2. Live parallel run, manager + 2 workers, one profile and one account each (owner signs in and pairs Tampermonkey per profile), goal 2 of the trial repo; measure; then 4 workers.
+- Trial services are stopped. Start them with `sh scripts/start_trial_backend.sh` (env `NEXUS_BRIDGE_STATE_DIR=$HOME/.nexus-trial/bridge NEXUS_BRIDGE_URL=http://127.0.0.1:4317`) and the bridge from `~/.nexus-trial/bridge`; the helper scripts of the last session were in a temporary folder that is gone, rewrite what is needed.
+- Docs-only commits need no new full check; any code change does. Docker must be running for the full check (`systemctl start docker --no-ask-password`).
+

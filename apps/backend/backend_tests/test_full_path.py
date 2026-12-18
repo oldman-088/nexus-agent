@@ -151,7 +151,7 @@ async def run_full_path(env: Env, *, worker_steps: int) -> None:
 
     model = Model(steps=worker_steps > 0)
     conn = use_func(env, classifier("team", then=model))
-    conn.delay = 0.02  # slow enough that two independent tasks are seen to overlap
+    conn.delay = 0.25  # long enough that two independent tasks overlap even when the machine is busy
     conv = await conversation(env, agents["boss"]["id"])
     await switch(env, conv, True)
 

@@ -7,6 +7,7 @@ daemon is there, really run by the sandbox verifier in a container (the files ar
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import re
@@ -17,9 +18,10 @@ import pytest
 from app.workforce import prompts as P
 
 from .conftest import Env
-from .team_helpers import drive, events
+from .fakes_team import FuncConnection
+from .team_helpers import detail, drive, events
 from .test_auto_delegation import classifier, send, switch
-from .test_formation import analysis, make_org, use_func
+from .test_formation import analysis, make_org
 from .test_m3_verification import UNITTEST, Checker
 from .test_mission_chat import conversation, reports_of
 from .test_sandbox import needs_docker
@@ -49,6 +51,36 @@ PLAN = {
         {"id": "t3", "title": "Write README", "description": "document", "role": "writer", "depends_on": ["t1", "t2"]},
     ]
 }
+
+
+class HeldFirstWorker(FuncConnection):
+    """Holds t1's first worker request until t2 has started: t1 cannot finish before t2 begins, whatever the machine's
+    speed. An engine that ran them one after the other never starts t2, the hold times out and the mission fails."""
+
+    def __init__(self, handler: Any) -> None:
+        super().__init__(handler, 0)
+        self.release = asyncio.Event()
+        self.held = False
+
+    async def stream(self, request: Any) -> Any:
+        user = next(m.content for m in reversed(request.messages) if m.role == "user")
+        if user.splitlines()[0] == P.WORKER and P.field(user, "Task key") == "t1" and not self.held:
+            self.held = True
+            await asyncio.wait_for(self.release.wait(), 30)
+        async for chunk in super().stream(request):
+            yield chunk
+
+
+async def release_when_t2_starts(env: Env, mission_id: str, release: asyncio.Event) -> None:
+    while True:
+        d = await detail(env, mission_id)
+        ids = {t["key"]: t["id"] for t in d["tasks"]}
+        if "t2" in ids and d["mission"].get("run_id"):
+            evs = await events(env, d["mission"]["run_id"])
+            if any(e["event_type"] == "task.started" and e["task_id"] == ids["t2"] for e in evs):
+                release.set()
+                return
+        await asyncio.sleep(0.05)
 
 
 class Model:
@@ -150,8 +182,12 @@ async def run_full_path(env: Env, *, worker_steps: int) -> None:
     assert r.status_code == 200, r.text
 
     model = Model(steps=worker_steps > 0)
-    conn = use_func(env, classifier("team", then=model))
-    conn.delay = 0.25  # long enough that two independent tasks overlap even when the machine is busy
+    conn = HeldFirstWorker(classifier("team", then=model))
+
+    async def build(_s: Any, _row: Any) -> FuncConnection:
+        return conn
+
+    env.c.workforce.d.build_connection = build
     conv = await conversation(env, agents["boss"]["id"])
     await switch(env, conv, True)
 
@@ -159,7 +195,9 @@ async def run_full_path(env: Env, *, worker_steps: int) -> None:
     out = await send(env, conv, "Build a small calc and greeting package with documentation")
     assert out["delegation"]["decision"] == "team", out
     mid = out["delegation"]["mission"]["id"]
+    watcher = asyncio.create_task(release_when_t2_starts(env, mid, conn.release))
     d = await drive(env, mid, wait_s=240)
+    watcher.cancel()
     mission, tasks = d["mission"], {t["key"]: t for t in d["tasks"]}
     assert mission["status"] == "completed", (mission["error"], [(k, t["error"]) for k, t in tasks.items()])
 
@@ -173,10 +211,16 @@ async def run_full_path(env: Env, *, worker_steps: int) -> None:
 
     # parallel work, and the dependent task after both
     evs = await events(env, mission["run_id"])
-    seq = {(e["event_type"], e["task_id"]): i for i, e in enumerate(evs) if e["event_type"].startswith("task.")}
-    started = {k: seq[("task.started", t["id"])] for k, t in tasks.items()}
-    done = {k: seq[("task.completed", t["id"])] for k, t in tasks.items()}
-    assert max(started["t1"], started["t2"]) < min(done["t1"], done["t2"])  # both under way together
+    first_start: dict[str, int] = {}  # the FIRST start: a retry starts a task again, which is not when it began
+    completed: dict[str, int] = {}
+    for i, e in enumerate(evs):
+        if e["event_type"] == "task.started":
+            first_start.setdefault(e["task_id"], i)
+        elif e["event_type"] == "task.completed":
+            completed[e["task_id"]] = i
+    started = {k: first_start[t["id"]] for k, t in tasks.items()}
+    done = {k: completed[t["id"]] for k, t in tasks.items()}
+    assert max(started["t1"], started["t2"]) < min(done["t1"], done["t2"])  # t1 was held until t2 had started
     assert started["t3"] > max(done["t1"], done["t2"])
 
     # the required check stopped the wrong code, the reviewer sent the other change back, both were corrected

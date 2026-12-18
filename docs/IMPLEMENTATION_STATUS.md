@@ -743,6 +743,16 @@ Scope: one path only — coding goal → manager → split → coders in paralle
 - Needs the owner: parallel run with one signed-in Arena account per member (each profile needs sign-in and Tampermonkey paired). Never rotate accounts; never bypass CAPTCHA.
 - Never touch: `ccc.txt`, `docs/DEVELOPER_OVERVIEW_AR.md`, `~/.nexus/backend/nexus.db`.
 
+### Task BEFORE the parallel run: planner and reviewer replies from the page can be damaged silently
+The page is read as rendered text, so a reply can be altered without breaking its JSON (seen: `__init__.py` becomes `init.py`, because `__x__` is read as bold). Worker file replies are protected (strict markers, completeness, ownership checks); the **plan** and the **review verdict** are still plain JSON, so a damaged path inside a plan (`owns`, `reads`, a task description) is accepted.
+Do one of the two, with a test built from a real page sample (copy the rendered reply from the Arena page into `backend_tests/fixtures/`, as was done for `arena_*.txt`):
+- wrap plan and review replies in the same wrapper and markers as file replies; or
+- check every path in the plan against the repository files (and `safe_path`): refuse a path that does not exist and is not a file the task is meant to create, or that looks damaged (a `__x__` name without its underscores, a path that differs from a repo file only by missing underscores/asterisks), with a clear message back to the planner (one retry, then a clear failure).
+Rule of thumb: nothing from the page may reach the repository or a plan unchecked.
+
+### Design note: bridge workers do not use the tool loop
+By design a page worker answers once, in the strict file format; `worker_steps` is ignored on a page (the step session `ACTION`/`FINAL` skips the wrapper, delimiter and completeness checks). The tool loop stays for non-page connections only.
+
 ### Next step after the merge: live parallel run (manager + 2 workers)
 1. Owner: sign in one Arena account per member in its own profile and pair Tampermonkey in each (manager, worker 1, worker 2). No account rotation, no CAPTCHA bypass.
 2. Create the team with one connection per member (each with its `profile_id`); the plan approval refuses while a profile is not ready (`profiles_not_ready`).

@@ -4,6 +4,7 @@ import { useSession } from "../store/session";
 import { api } from "./client";
 import {
   BusMessageSchema,
+  ExportResultSchema,
   MissionDetailSchema,
   MissionSchema,
   OrgMapSchema,
@@ -93,7 +94,7 @@ export function useDeleteTeam() {
 export function useCreateMission() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { team_id: string; title: string; objective: string; auto_approve_plan: boolean; formation?: "fixed" | "auto"; required_checks?: string[]; conversation_id?: string; limits?: Record<string, number> }) => api("/missions", MissionSchema, { method: "POST", body }),
+    mutationFn: (body: { team_id: string; title: string; objective: string; auto_approve_plan: boolean; import_path?: string; formation?: "fixed" | "auto"; required_checks?: string[]; conversation_id?: string; limits?: Record<string, number> }) => api("/missions", MissionSchema, { method: "POST", body }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: tkeys.missions }),
   });
 }
@@ -101,10 +102,21 @@ export function useCreateMission() {
 export type MissionAction = "approve-plan" | "pause" | "resume" | "cancel";
 export function useMissionAction(missionId: string) {
   return useMutation({
-    mutationFn: (v: { action: MissionAction | "reject-plan" | "answer"; reason?: string; answer?: string }) => {
-      const body = v.action === "reject-plan" ? { reason: v.reason ?? "" } : v.action === "answer" ? { answer: v.answer ?? "" } : undefined;
+    mutationFn: (v: { action: MissionAction | "reject-plan" | "answer"; reason?: string; answer?: string; acknowledge?: boolean }) => {
+      const body =
+        v.action === "reject-plan" ? { reason: v.reason ?? "" }
+        : v.action === "answer" ? { answer: v.answer ?? "" }
+        : v.action === "approve-plan" && v.acknowledge ? { acknowledge_excluded: true }
+        : undefined;
       return api(`/missions/${missionId}/${v.action}`, MissionSchema, { method: "POST", body });
     },
+  });
+}
+export function useExportMission(missionId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api(`/missions/${missionId}/export`, ExportResultSchema, { method: "POST" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: tkeys.mission(missionId) }),
   });
 }
 export function useTaskAction(missionId: string) {

@@ -1116,6 +1116,13 @@
     "sendAnswer": "Send the answer",
     "planNeedsApproval": "Plan, revision {{revision}}, needs your approval",
     "approvePlan": "Approve the plan",
+    "importPath": "Existing project folder (optional)",
+    "importPathHint": "A folder or git repository on this machine. Secrets, keys, databases, binaries and dependency folders are never sent; you see the list before approving. Unsaved changes in a git project are refused.",
+    "excludedTitle": "{{count}} file(s) were NOT sent to the team",
+    "excludedAck": "I read the list of files that were left out",
+    "export": "Write the result to a new branch",
+    "exportHelp": "Creates the branch nexus/<title> in your project (or a new folder next to a plain folder). Your branches and files are not touched and nothing is pushed.",
+    "exported": "Written to {{where}}",
     "rejectPlan": "Reject and re-plan",
     "rejectReason": "Why? (the planner will see it)",
     "warning": {

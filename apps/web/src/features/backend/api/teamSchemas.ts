@@ -30,6 +30,14 @@ export const TeamSchema = z.object({
 export type Team = z.infer<typeof TeamSchema>;
 
 export const MISSION_STATUSES = ["planning", "awaiting_clarification", "awaiting_plan_approval", "running", "running_with_blocked_tasks", "recovering", "needs_intervention", "paused", "aggregating", "completed", "completed_with_warnings", "failed", "cancelled"] as const;
+export const ImportInfoSchema = z.object({
+  source: z.string(),
+  kind: z.string(),
+  files: z.number(),
+  excluded: z.array(z.object({ path: z.string(), reason: z.string() })),
+});
+export const ExportResultSchema = z.object({ kind: z.string(), location: z.string(), branch: z.string().optional() });
+
 export const MissionSchema = z.object({
   id: z.string(),
   team_id: z.string(),
@@ -37,6 +45,8 @@ export const MissionSchema = z.object({
   objective: z.string(),
   status: z.enum(MISSION_STATUSES),
   auto_approve_plan: z.boolean(),
+  import: ImportInfoSchema.nullish(),
+  exported: ExportResultSchema.nullish(),
   limits: z.record(z.string(), z.number()),
   plan_warnings: z.array(z.string()),
   conversation_id: z.string().nullable().optional(),

@@ -26,6 +26,7 @@ function NewMissionDialog({ onClose }: { onClose(): void }) {
   const [objective, setObjective] = useState("");
   const [auto, setAuto] = useState(false);
   const [checks, setChecks] = useState("");
+  const [importPath, setImportPath] = useState("");
   const chosen = teamId || ready[0]?.id || "";
   return (
     <Dialog open onOpenChange={(o) => (o ? undefined : onClose())} title={t("missions.new")} description={t("missions.newHelp")} size="lg">
@@ -36,7 +37,7 @@ function NewMissionDialog({ onClose }: { onClose(): void }) {
           e.preventDefault();
           const required_checks = checks.split("\n").map((c) => c.trim()).filter(Boolean); // one command per line
           create.mutate(
-            { team_id: chosen, title, objective, auto_approve_plan: auto, ...(required_checks.length ? { required_checks } : {}) },
+            { team_id: chosen, title, objective, auto_approve_plan: auto, ...(required_checks.length ? { required_checks } : {}), ...(importPath.trim() ? { import_path: importPath.trim() } : {}) },
             {
               onSuccess: (m) => void navigate(`/missions/${m.id}`),
               onError: (err) =>
@@ -60,6 +61,9 @@ function NewMissionDialog({ onClose }: { onClose(): void }) {
         <Field label={t("missions.titleLabel")}>{(id) => <Input id={id} required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} data-testid="mission-title" />}</Field>
         <Field label={t("missions.objective")} hint={t("missions.objectiveHint")}>
           {(id, hint) => <Textarea id={id} required rows={4} maxLength={8000} dir="auto" aria-describedby={hint} value={objective} onChange={(e) => setObjective(e.target.value)} data-testid="mission-objective" />}
+        </Field>
+        <Field label={t("missions.importPath")} hint={t("missions.importPathHint")}>
+          {(id, hint) => <Input id={id} dir="ltr" aria-describedby={hint} className="font-mono text-xs" placeholder="/home/me/my-project" value={importPath} onChange={(e) => setImportPath(e.target.value)} data-testid="mission-import" />}
         </Field>
         <Field label={t("missions.requiredChecks")} hint={t("missions.requiredChecksHint")}>
           {(id, hint) => <Textarea id={id} dir="ltr" rows={2} aria-describedby={hint} className="font-mono text-xs" value={checks} onChange={(e) => setChecks(e.target.value)} data-testid="mission-checks" />}

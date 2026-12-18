@@ -213,7 +213,7 @@ async def test_stream_applies_offsets_and_returns_the_final_text(fb: FakeBridge)
     assert "".join(c.text for c in chunks) == "Hello world"  # duplicates and gaps are not applied twice
     result = chunks[-1].result
     assert result is not None and result.content == "Hello world" and result.usage is None and result.model == "mock"
-    assert fb.submitted[0]["text"] == "User:\nhi" and fb.submitted[0]["idempotency_key"]
+    assert fb.submitted[0]["text"] == "hi" and fb.submitted[0]["idempotency_key"]
 
 
 async def test_prompt_larger_than_the_adapter_allows_is_refused_before_sending(fb: FakeBridge) -> None:

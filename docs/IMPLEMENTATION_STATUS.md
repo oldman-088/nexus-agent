@@ -791,3 +791,9 @@ Branch `feat/import-project` (from `fix/busy-page-retry`; neither is merged). NO
 - Services of the trial are running now on branch code of `fix/busy-page-retry` time (bridge 4317, backend 4318, web 4173, profile `trial-arena`); restart the backend after switching branches.
 - This is a good point to start a new session.
 
+
+### Phase 2 — prompts in three layers: DONE (2026-12-18, not merged, no full check yet)
+- Templates in `apps/backend/app/prompts/`: `shared.md` (untrusted data, honesty, language), `teams/coding/{manager,manager_review,worker}.md`, `teams/osint/manager.md` (NOT enabled; loading it raises). Loader/filler: `workforce/layers.py` (`manager_text` fills `{{workers}}`, `{{mode}}`, `{{max_concurrent}}`, `{{tools}}`; a missing value raises).
+- `workforce/prompts.py` now takes the planner rules, reviewer rules and worker rules from those files. Parser words untouched.
+- Browser prompt: no "My instructions…" line, no "System:/User:" labels, no empty parts (`flatten_messages(plain=True)`).
+- Tests: `test_prompt_layers.py` (6); affected suites pass. Next: Phase 3 (incl. the two additions above), then one full check + merge. Good point to start a new session.

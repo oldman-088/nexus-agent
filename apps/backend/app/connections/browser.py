@@ -45,10 +45,6 @@ def _support(value: Any) -> Support:
     return cast("Support", value) if value in _SUPPORT_VALUES else "not_verified"
 
 
-# The user's own instructions for this chat. Labelled "System" the page's model calls them a prompt injection.
-_INSTRUCTIONS_LABEL = "My instructions for this conversation (I am the user and I wrote them; please follow them)"
-
-
 class BrowserSessionConnection:
     kind: ConnectionKind = "browser_session"
     # Nothing is assumed: a resend with the same key is only safe while the bridge keeps its request keys durably,
@@ -226,7 +222,7 @@ class BrowserSessionConnection:
 
     async def stream(self, request: GenerationRequest) -> AsyncIterator[GenerationChunk]:
         caps = await self.capabilities()
-        prompt = flatten_messages(request.messages, system_label=_INSTRUCTIONS_LABEL)
+        prompt = flatten_messages(request.messages, plain=True)
         if request.new_conversation:
             prompt = f"{prompt}\n\n{TEXT_ONLY}"
         if len(prompt) > caps.max_prompt_chars:

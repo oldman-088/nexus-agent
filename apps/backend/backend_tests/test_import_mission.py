@@ -20,7 +20,7 @@ async def test_an_imported_project_reaches_the_team_without_its_secrets_and_come
     t = await make_team(env, coders=1)
     m = await new_mission(env, t["team"]["id"], auto_approve_plan=True, import_path=str(root))
     shown = (await detail(env, m["id"]))["mission"]["import"]
-    assert shown["files"] == 2 and {e["path"] for e in shown["excluded"]} >= {
+    assert shown["files"] == 3 and {e["path"] for e in shown["excluded"]} >= {
         ".env",
         "key.pem",
         "config.py",

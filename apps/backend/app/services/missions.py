@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import capacity
+from app.core.config import Settings
 from app.core.ids import new_id
 from app.core.rbac import AuthContext, require
 from app.db.models import (
@@ -223,8 +224,15 @@ async def create_mission(
             raise AppError("member_no_connection", f"{a.name} has no connection assigned.", 422)
     import_plan = None
     if body.import_path:
+        cfg = Settings.from_env()
         try:
-            import_plan = await asyncio.to_thread(importer.collect, body.import_path.strip())
+            import_plan = await asyncio.to_thread(
+                importer.collect,
+                body.import_path.strip(),
+                max_files=cfg.import_max_files,
+                max_total_bytes=cfg.import_max_total_bytes,
+                max_file_bytes=cfg.import_max_file_bytes,
+            )
         except importer.ImportRefused as exc:
             raise AppError(exc.code, exc.message, 422) from exc
     refused = verify.parse_commands(body.required_checks)[1]

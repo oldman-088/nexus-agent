@@ -56,9 +56,22 @@ def _ref_ok(ref: str) -> str:
     return ref
 
 
+_DIR = r"(?:[A-Za-z0-9_][A-Za-z0-9._-]*/){0,8}"
+# Hidden configuration files that carry no secrets by themselves (the importer still scans their content).
+# `.env`, keys and everything else hidden stay refused.
+_HIDDEN_OK = re.compile(
+    rf"^{_DIR}(?:\.gitignore|\.editorconfig|\.eslintrc(?:\.[a-z]+)?|\.eslintignore|\.prettierrc(?:\.[a-z]+)?"
+    r"|\.prettierignore|\.dockerignore|\.nvmrc|\.python-version|\.flake8|\.babelrc)$"
+    rf"|^{_DIR}\.github/(?:workflows/[A-Za-z0-9_][A-Za-z0-9._-]*\.ya?ml|dependabot\.ya?ml)$"
+)
+
+
 def safe_path(path: str) -> str:
-    """A relative path inside the repository: no absolute paths, no `..`, nothing under `.git`."""
+    """A relative path inside the repository: no absolute paths, no `..`, nothing under `.git`.
+    A few secret-free hidden config files (`.gitignore`, `.editorconfig`, `.github/workflows/*.yml`...) are allowed."""
     p = path.strip().replace("\\", "/")
+    if _HIDDEN_OK.match(p):
+        return p
     parts = p.split("/")
     if not _PATH_OK.match(p) or any(part in ("", ".", "..") or part.startswith(".git") for part in parts):
         raise UnsafePath(f"unsafe file path: {path!r}")
@@ -241,7 +254,7 @@ class Repo:
                     _inside(wt, rel).unlink(missing_ok=True)
                 except (NotADirectoryError, IsADirectoryError) as exc:
                     raise PathConflict(f"{rel}: cannot be deleted, it is a folder or lies under a file") from exc
-            await self.git(["add", "--all"], cwd=wt)
+            await self.git(["add", "--all", "--force"], cwd=wt)
             subject = message.strip().replace("\n", " ")[:120].lstrip("-") or "change"
             await self.git(["commit", "-q", "-m", subject], cwd=wt, ok=(0, 1))
             return (await self.git(["rev-parse", "HEAD"], cwd=wt)).strip()

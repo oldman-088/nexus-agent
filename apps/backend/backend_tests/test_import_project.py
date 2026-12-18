@@ -51,9 +51,9 @@ def reasons(plan: importer.ImportPlan) -> dict[str, str]:
 def test_what_may_leave_the_machine_is_decided_before_anything_is_sent(tmp_path: Path) -> None:
     plan = collect(str(project(tmp_path / "p")))
     names = [p for p, _ in plan.files]
-    assert sorted(names) == ["README.md", "app.py"]  # hidden files are not allowed in a mission repository
+    assert sorted(names) == [".gitignore", "README.md", "app.py"]  # .gitignore is on the allow-list of hidden files
     why = reasons(plan)
-    assert "hidden" in why[".gitignore"] and "gitignore" in why["ignored.txt"]
+    assert ".gitignore" not in why and "gitignore" in why["ignored.txt"]
     assert "credentials" in why[".env"] and "credentials" in why["key.pem"]
     assert "database" in why["data.sqlite3"] and "binary" in why["logo.png"]
     assert "dependency" in why["node_modules/x.js"]
@@ -109,7 +109,7 @@ async def imported(tmp_path: Path) -> tuple[Path, Repo, dict[str, object]]:
     await repo.init("# mission\n")
     snapshot = await importer.apply(repo, plan, "demo")
     state = {"import": {**plan.summary(), "snapshot": snapshot}}
-    assert sorted(await repo.files("main")) == ["README.md", "app.py"]  # nothing excluded is in it
+    assert sorted(await repo.files("main")) == [".gitignore", "README.md", "app.py"]  # nothing excluded is in it
     return root, repo, state
 
 
@@ -162,3 +162,31 @@ async def test_a_plain_folder_gets_a_new_folder_and_stays_as_it_was(tmp_path: Pa
     target = Path(out["location"])
     assert target != root and (target / "new.py").read_text() == "x = 1\n" and not (target / "README.md").exists()
     assert (root / "app.py").read_text() == "def hello():\n    return 'hi'\n" and (root / "README.md").exists()
+
+
+def test_secret_free_hidden_config_files_pass_after_the_scan_and_the_rest_stay_out(tmp_path: Path) -> None:
+    root = project(tmp_path / "p", commit=False)
+    shutil.rmtree(root / ".git")  # a plain folder: its own .gitignore decides what is hidden
+    (root / ".editorconfig").write_text("root = true\n")
+    (root / ".eslintrc.json").write_text(f'{{"token": "{FAKE_KEY}"}}\n')  # a config that holds a secret
+    (root / ".prettierrc").write_text("{}\n")
+    (root / ".github" / "workflows").mkdir(parents=True)
+    (root / ".github" / "workflows" / "ci.yml").write_text("on: push\n")
+    (root / ".env.local").write_text(f"K={FAKE_KEY}\n")
+    (root / ".secret-notes").write_text("private\n")
+    plan = collect(str(root))
+    names = {p for p, _ in plan.files}
+    assert {".editorconfig", ".prettierrc", ".github/workflows/ci.yml", ".gitignore"} <= names
+    why = reasons(plan)
+    assert "secret" in why[".eslintrc.json"] and ".eslintrc.json" not in names  # scanned first
+    assert ".env" not in names and ".env.local" not in names and ".secret-notes" not in names
+    assert "credentials" in why[".env.local"] and "hidden" in why[".secret-notes"]
+
+
+def test_the_import_limits_can_be_set_by_the_caller(tmp_path: Path) -> None:
+    root = project(tmp_path / "p")
+    with pytest.raises(ImportRefused) as big:
+        collect(str(root), max_files=1)
+    assert big.value.code == "project_too_large" and "1 files" in big.value.message
+    small = collect(str(root), max_file_bytes=15)  # app.py is 40 bytes: left out with the limit named
+    assert "limit is 15" in reasons(small)["app.py"]

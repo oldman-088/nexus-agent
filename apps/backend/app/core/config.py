@@ -38,6 +38,10 @@ class Settings:
     otlp_endpoint: str = ""  # OpenTelemetry traces are exported only when set
     browser_tool: bool = False  # browser_read exists only when the owner turns it on; see docs/BROWSER_TOOL.md
     shared_loop_policy: bool = False  # chat runs ask runtimes/policy when to stop; see docs/ARCHITECTURE_EXECUTION.md
+    # How big a project may be when a mission imports it (the importer's own numbers are these defaults).
+    import_max_files: int = 2000
+    import_max_total_bytes: int = 5_000_000
+    import_max_file_bytes: int = 200_000
 
     @property
     def db_url(self) -> str:
@@ -64,4 +68,7 @@ class Settings:
             otlp_endpoint=_env("NEXUS_OTLP_ENDPOINT", ""),
             browser_tool=_env("NEXUS_BROWSER_TOOL", "0") in ("1", "true", "yes"),
             shared_loop_policy=_env("NEXUS_SHARED_LOOP_POLICY", "0") in ("1", "true", "yes"),
+            import_max_files=int(_env("NEXUS_IMPORT_MAX_FILES", str(d.import_max_files))),
+            import_max_total_bytes=int(_env("NEXUS_IMPORT_MAX_TOTAL_BYTES", str(d.import_max_total_bytes))),
+            import_max_file_bytes=int(_env("NEXUS_IMPORT_MAX_FILE_BYTES", str(d.import_max_file_bytes))),
         )

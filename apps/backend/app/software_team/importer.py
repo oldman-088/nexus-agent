@@ -157,9 +157,19 @@ def _list_files(source: Path) -> tuple[str, str | None, list[str], set[str]]:
     return "folder", None, [p for p in out.split("\0") if p], set()
 
 
-def collect(source_path: str, *, fake_secrets: frozenset[str] = frozenset()) -> ImportPlan:
+def collect(
+    source_path: str,
+    *,
+    fake_secrets: frozenset[str] = frozenset(),
+    max_files: int | None = None,
+    max_total_bytes: int | None = None,
+    max_file_bytes: int | None = None,
+) -> ImportPlan:
     """Decide what is imported. Raises ``ImportRefused`` with a clear message when the project cannot be imported at
     all (missing, protected, dirty, too big); everything else is a per-file exclusion with its reason."""
+    max_files = max_files or MAX_FILES  # the module's numbers are the defaults
+    max_total_bytes = max_total_bytes or MAX_TOTAL_BYTES
+    max_file_bytes = max_file_bytes or MAX_FILE_BYTES
     source = Path(source_path).expanduser()
     if not source.is_dir():
         raise ImportRefused("not_a_folder", "The project folder does not exist.")
@@ -183,8 +193,8 @@ def collect(source_path: str, *, fake_secrets: frozenset[str] = frozenset()) -> 
             plan.excluded.append(Excluded(rel, "not a regular file"))
             continue
         size = full.stat().st_size
-        if size > MAX_FILE_BYTES:
-            plan.excluded.append(Excluded(rel, f"too large ({size} bytes, the limit is {MAX_FILE_BYTES})"))
+        if size > max_file_bytes:
+            plan.excluded.append(Excluded(rel, f"too large ({size} bytes, the limit is {max_file_bytes})"))
             continue
         raw = full.read_bytes()
         try:
@@ -200,10 +210,10 @@ def collect(source_path: str, *, fake_secrets: frozenset[str] = frozenset()) -> 
             continue
         plan.files.append((rel, text))
         plan.total_bytes += len(raw)
-        if len(plan.files) > MAX_FILES or plan.total_bytes > MAX_TOTAL_BYTES:
+        if len(plan.files) > max_files or plan.total_bytes > max_total_bytes:
             raise ImportRefused(
                 "project_too_large",
-                f"The project is bigger than the import limit ({MAX_FILES} files or {MAX_TOTAL_BYTES // 1_000_000} MB "
+                f"The project is bigger than the import limit ({max_files} files or {max_total_bytes / 1_000_000:g} MB "
                 "of text). Choose a smaller folder.",
             )
     if not plan.files:

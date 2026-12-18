@@ -1,8 +1,10 @@
+# ruff: noqa: S603, S607
 """Importing an existing project: what may leave the machine is decided first, the owner's repository is never
 touched, and the result comes back only as a new branch (or a new folder)."""
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -75,7 +77,7 @@ def test_a_project_with_unsaved_changes_is_refused(tmp_path: Path) -> None:
 
 def test_a_plain_folder_respects_its_gitignore_and_is_not_written_to(tmp_path: Path) -> None:
     root = project(tmp_path / "p", commit=False)
-    subprocess.run(["rm", "-rf", str(root / ".git")], check=True)
+    shutil.rmtree(root / ".git")
     before = sorted(p.name for p in root.iterdir())
     plan = collect(str(root))
     assert plan.kind == "folder" and plan.base is None
@@ -150,7 +152,7 @@ async def test_an_existing_branch_is_never_overwritten_and_nothing_is_pushed(tmp
 
 async def test_a_plain_folder_gets_a_new_folder_and_stays_as_it_was(tmp_path: Path) -> None:
     root = project(tmp_path / "p", commit=False)
-    subprocess.run(["rm", "-rf", str(root / ".git")], check=True)
+    shutil.rmtree(root / ".git")
     plan = collect(str(root))
     repo = Repo(tmp_path / "mission")
     await repo.init("# mission\n")

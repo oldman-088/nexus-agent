@@ -23,6 +23,10 @@ class RejectBody(BaseModel):
     reason: str = Field(default="", max_length=1000)
 
 
+class ApproveBody(BaseModel):
+    acknowledge_excluded: bool = False  # the owner has read the list of files that were not sent to the team
+
+
 class AnswerBody(BaseModel):
     answer: str = Field(max_length=2000)
 
@@ -133,8 +137,16 @@ async def mission_squads(mission_id: str, ctx: Ctx, session: Session) -> dict[st
 
 
 @router.post("/missions/{mission_id}/approve-plan")
-async def approve_plan(mission_id: str, ctx: Ctx, session: Session, request: Request) -> dict[str, Any]:
-    return svc.mission_view(await svc.approve_plan(session, ctx, mission_id, request.app.state.c.workforce))
+async def approve_plan(
+    mission_id: str, ctx: Ctx, session: Session, request: Request, body: ApproveBody | None = None
+) -> dict[str, Any]:
+    ack = bool(body and body.acknowledge_excluded)
+    return svc.mission_view(await svc.approve_plan(session, ctx, mission_id, request.app.state.c.workforce, ack))
+
+
+@router.post("/missions/{mission_id}/export")
+async def export_mission(mission_id: str, ctx: Ctx, session: Session) -> dict[str, str]:
+    return await svc.export_mission(session, ctx, mission_id)
 
 
 @router.post("/missions/{mission_id}/reject-plan")

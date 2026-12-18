@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -27,6 +29,7 @@ from app.db.models import (
     TeamMember,
 )
 from app.events.store import append_event
+from app.software_team import importer
 from app.software_team.gitrepo import GitError, Repo, UnsafePath, safe_path
 from app.workforce import readiness, recovery, verify
 from app.workforce.context import DEFAULT_LIMITS, TERMINAL
@@ -64,6 +67,9 @@ class MissionBody(BaseModel):
     required_checks: list[str] = Field(default_factory=list, max_length=verify.MAX_COMMANDS)
     # Started from the manager chat: the request and the final report are saved in that conversation.
     conversation_id: str | None = None
+    # An existing project (a folder or a git repository on this machine) the team works on. Its files are checked for
+    # secrets first; what is left out is listed for the owner, who has to acknowledge it before the plan is approved.
+    import_path: str | None = Field(default=None, max_length=1000)
 
 
 async def engaged(session: AsyncSession, org_id: str) -> bool:
@@ -98,6 +104,8 @@ def mission_view(m: Mission) -> dict[str, Any]:
         "pause_reason": m.pause_reason,
         "formation": (m.state or {}).get("formation", "fixed"),
         "formed": (m.state or {}).get("formed"),
+        "import": (m.state or {}).get("import"),
+        "exported": (m.state or {}).get("exported"),
         "squad_reports": (m.state or {}).get("squad_reports") or {},
         "replans": m.replans,
         "created_at": m.created_at,
@@ -210,6 +218,12 @@ async def create_mission(
         ).scalar_one()
         if not spec.get("connection_id"):
             raise AppError("member_no_connection", f"{a.name} has no connection assigned.", 422)
+    import_plan = None
+    if body.import_path:
+        try:
+            import_plan = await asyncio.to_thread(importer.collect, body.import_path.strip())
+        except importer.ImportRefused as exc:
+            raise AppError(exc.code, exc.message, 422) from exc
     refused = verify.parse_commands(body.required_checks)[1]
     if refused:
         raise AppError("invalid_check", f"A required check may not run: {refused[0].reason}", 422)
@@ -275,6 +289,14 @@ async def create_mission(
         mission.status, mission.error = "failed", {"code": "REPO_INIT_FAILED", "message": str(exc)[:300]}
         await session.commit()
         return mission
+    if import_plan is not None:
+        try:
+            snapshot = await importer.apply(repo, import_plan, mission.title)
+        except (GitError, OSError, importer.ImportRefused) as exc:
+            mission.status, mission.error = "failed", {"code": "IMPORT_FAILED", "message": str(exc)[:300]}
+            await session.commit()
+            return mission
+        mission.state = {**(mission.state or {}), "import": {**import_plan.summary(), "snapshot": snapshot}}
     mission.repo_path = str(repo.path)
     await session.commit()
     engine.kick(mission.id)
@@ -294,11 +316,25 @@ async def _run_events(
         )
 
 
-async def approve_plan(session: AsyncSession, ctx: AuthContext, mission_id: str, engine: WorkforceEngine) -> Mission:
+async def approve_plan(
+    session: AsyncSession,
+    ctx: AuthContext,
+    mission_id: str,
+    engine: WorkforceEngine,
+    acknowledge_excluded: bool = False,
+) -> Mission:
     require(ctx, "missions:write")
     m = await _mission(session, ctx, mission_id)
     if m.status != "awaiting_plan_approval":
         raise AppError("not_awaiting_plan", "This mission is not waiting for a plan approval.", 409)
+    left_out = ((m.state or {}).get("import") or {}).get("excluded") or []
+    if left_out and not acknowledge_excluded:
+        raise AppError(
+            "excluded_not_acknowledged",
+            f"{len(left_out)} file(s) of the imported project were not sent to the team (secrets, keys, databases, "
+            "binaries, dependencies). Read the list, then approve with acknowledge_excluded.",
+            409,
+        )
     waiting = await readiness.not_ready(engine.d, ctx.organization_id, m.team_id)
     if waiting:
         raise AppError(
@@ -744,3 +780,23 @@ async def mission_archive(session: AsyncSession, ctx: AuthContext, mission_id: s
         return await repo.archive_zip(DELIVERABLE_REF)
     except GitError as exc:
         raise NotFound("Deliverable") from exc
+
+
+async def export_mission(session: AsyncSession, ctx: AuthContext, mission_id: str) -> dict[str, str]:
+    """Write a finished mission's result back as a NEW branch (or folder) of the imported project. Never pushes."""
+    require(ctx, "missions:write")
+    m = await _mission(session, ctx, mission_id)
+    if m.status != "completed" or not m.repo_path:
+        raise AppError("not_completed", "Only a completed mission can be exported.", 409)
+    try:
+        out = await importer.export(Repo(Path(m.repo_path)), m.state or {}, m.title)
+    except importer.ImportRefused as exc:
+        raise AppError(exc.code, exc.message, 409) from exc
+    except GitError as exc:
+        raise AppError("export_failed", str(exc)[:300], 500) from exc
+    m.state = {**(m.state or {}), "exported": out}
+    await audit(
+        session, ctx.organization_id, "mission.export", user_id=ctx.user_id, target_type="mission", target_id=m.id
+    )
+    await session.commit()
+    return out

@@ -820,6 +820,9 @@ class WorkforceEngine:
         if waiting:  # nothing starts on half a team: the plan waits for the owner, who is told what to open
             auto = False
             warnings.append("Browser profiles not ready: " + "; ".join(waiting))
+        if auto and ((m.state or {}).get("import") or {}).get("excluded"):
+            auto = False  # the owner reads what was kept from the team before anything starts
+            warnings.append("Files of the imported project were left out: read the list, then approve.")
         new_state = {k: v for k, v in (m.state or {}).items() if k not in ("replan", "replanned")}
         new_state["specs"] = {  # what the Task row has no column for: each task's files and acceptance criteria
             **(new_state.get("specs") or {}),

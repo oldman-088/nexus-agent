@@ -247,7 +247,7 @@ class BrowserSessionConnection:
                 return
             except ConnectionFailure as exc:
                 # The page itself refused, before typing anything, because its last answer still shows as running.
-                # Nothing was sent, so one more try after a wait is safe, under its own key (the refused one is settled).
+                # Nothing was sent, so one more try after a wait is safe, under its own key (the old one is settled).
                 if attempt == 2 or exc.code != "SEND_FAILED" or "still busy" not in exc.message:
                     raise
                 await asyncio.sleep(BUSY_RETRY_WAIT_S)

@@ -42,7 +42,8 @@ EXCLUDED_DIRS = frozenset(
 # Names (case-insensitive globs) that hold or usually hold credentials.
 SECRET_NAMES = (
     ".env", ".env.*", "*.env", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "*.ppk", "id_rsa", "id_rsa.*",
-    "id_dsa", "id_ecdsa", "id_ed25519", "*.kdbx", ".netrc", "_netrc", ".npmrc", ".pypirc", ".htpasswd", ".git-credentials",
+    "id_dsa", "id_ecdsa", "id_ed25519", "*.kdbx", ".netrc", "_netrc", ".npmrc", ".pypirc", ".htpasswd",
+    ".git-credentials",
     "credentials", "credentials.*", "*credentials*.json", "secrets", "secrets.*", "*secret*.json", "*secrets*.y*ml",
     "settings.local.*", "local_settings.py", "ccc.txt", "service-account*.json", "*.tfstate", "*.tfvars",
 )  # fmt: skip
@@ -87,12 +88,24 @@ class ImportPlan:
         }
 
 
+def _git(
+    args: list[str], cwd: Path | None = None, env: dict[str, str] | None = None, stdin: bytes | None = None
+) -> subprocess.CompletedProcess[bytes]:
+    """The only place a process starts: git with a fixed argv, no shell, a time limit."""
+    return subprocess.run(  # noqa: S603 - fixed argv, no shell
+        ["git", *args],  # noqa: S607 - git from PATH, like the repository code
+        cwd=cwd,
+        env={**os.environ, **(env or {})},
+        input=stdin,
+        capture_output=True,
+        timeout=_GIT_TIMEOUT_S,
+        check=False,
+    )
+
+
 def _run(args: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> str:
     try:
-        done = subprocess.run(
-            ["git", *args], cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True,
-            timeout=_GIT_TIMEOUT_S, check=False,
-        )  # fmt: skip
+        done = _git(args, cwd, env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ImportRefused("git_failed", f"git could not run: {exc}") from exc
     if done.returncode != 0:
@@ -198,12 +211,16 @@ def collect(source_path: str, *, fake_secrets: frozenset[str] = frozenset()) -> 
     return plan
 
 
-async def apply(repo: Repo, plan: ImportPlan, name: str) -> str:
-    """Commit the allowed files onto the mission repository's main branch; returns that commit (the snapshot)."""
-    for rel, text in plan.files:
-        target = repo.path / safe_path(rel)
+def _write_files(root: Path, files: list[tuple[str, str]]) -> None:
+    for rel, text in files:
+        target = root / safe_path(rel)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
+
+
+async def apply(repo: Repo, plan: ImportPlan, name: str) -> str:
+    """Commit the allowed files onto the mission repository's main branch; returns that commit (the snapshot)."""
+    await asyncio.to_thread(_write_files, repo.path, plan.files)
     await repo.git(["add", "-A"])
     await repo.git(["commit", "-q", "--allow-empty", "-m", f"Import {name}"])
     return (await repo.git(["rev-parse", "HEAD"])).strip()
@@ -228,9 +245,9 @@ async def _changes(repo: Repo, snapshot: str) -> list[tuple[str, str]]:
 async def export(repo: Repo, state: dict[str, Any], title: str) -> dict[str, str]:
     """Write the mission's result back, in a new place only. Returns where it went."""
     info = state.get("import") or {}
-    source = Path(str(info.get("source", ""))).resolve()
+    source = await asyncio.to_thread(lambda: Path(str(info.get("source", ""))).resolve())
     snapshot = str(info.get("snapshot", ""))
-    if not info or not source.is_dir() or not snapshot:
+    if not info or not await asyncio.to_thread(source.is_dir) or not snapshot:
         raise ImportRefused("nothing_to_export", "This mission was not started from an imported project.")
     changes = await _changes(repo, snapshot)
     if not changes:
@@ -241,7 +258,7 @@ async def export(repo: Repo, state: dict[str, Any], title: str) -> dict[str, str
 
 
 def _blob(repo: Repo, path: str) -> bytes:
-    done = subprocess.run(["git", "show", f"main:{safe_path(path)}"], cwd=repo.path, capture_output=True, check=False)
+    done = _git(["show", f"main:{safe_path(path)}"], repo.path)
     if done.returncode != 0:
         raise GitError(done.stderr.decode("utf-8", "replace")[:200])
     return done.stdout
@@ -249,14 +266,9 @@ def _blob(repo: Repo, path: str) -> bytes:
 
 def _export_branch(repo: Repo, source: Path, base: str, title: str, changes: list[tuple[str, str]]) -> dict[str, str]:
     branch = branch_name(title)
-    if subprocess.run(["git", "check-ref-format", "--branch", branch], cwd=source, capture_output=True).returncode:
+    if _git(["check-ref-format", "--branch", branch], source).returncode:
         raise ImportRefused("bad_branch", "The mission title cannot make a branch name.")
-    if (
-        subprocess.run(
-            ["git", "rev-parse", "-q", "--verify", f"refs/heads/{branch}"], cwd=source, capture_output=True
-        ).returncode
-        == 0
-    ):
+    if _git(["rev-parse", "-q", "--verify", f"refs/heads/{branch}"], source).returncode == 0:
         raise ImportRefused(
             "branch_exists", f"The branch {branch} already exists in your project. Nothing was written."
         )
@@ -267,13 +279,7 @@ def _export_branch(repo: Repo, source: Path, base: str, title: str, changes: lis
             if status == "D":
                 _run(["update-index", "--force-remove", "--", path], cwd=source, env=env)
                 continue
-            done = subprocess.run(
-                ["git", "hash-object", "-w", "--stdin"],
-                cwd=source,
-                input=_blob(repo, path),
-                capture_output=True,
-                check=False,
-            )
+            done = _git(["hash-object", "-w", "--stdin"], source, stdin=_blob(repo, path))
             if done.returncode != 0:
                 raise ImportRefused("git_failed", done.stderr.decode("utf-8", "replace")[:200])
             sha = done.stdout.decode().strip()

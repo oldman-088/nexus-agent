@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 
 MAX_RUN_COMMANDS = 3
 
@@ -143,3 +144,36 @@ def check_ownership(reply: FileReply, owns: list[str], edits_tests: bool, existi
 def is_test_file(path: str) -> bool:
     name = path.rsplit("/", 1)[-1]
     return bool(re.match(r"(test_.*|.*_test|conftest)\.py$|.*\.(test|spec)\.[jt]sx?$", name))
+
+
+def restore_blank_lines(old: str, new: str) -> str:
+    """A chat page shows two or more blank lines as one. Where the file already had more, between lines that stayed
+    or changed around them, keep the file's own: otherwise every edit reformats the whole file."""
+    before, after = old.split("\n"), new.split("\n")
+
+    def runs(lines: list[str]) -> list[tuple[str, int]]:
+        """Each non-blank line with the number of blank lines above it (the last entry: the blank tail)."""
+        out: list[tuple[str, int]] = []
+        blanks = 0
+        for line in lines:
+            if line.strip():
+                out.append((line, blanks))
+                blanks = 0
+            else:
+                blanks += 1
+        out.append(("", blanks))
+        return out
+
+    a, b = runs(before), runs(after)
+    keep = {i: blanks for i, (_line, blanks) in enumerate(b)}
+    matcher = SequenceMatcher(a=[line for line, _ in a], b=[line for line, _ in b], autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag in ("equal", "replace"):
+            for i, j in zip(range(i1, i2), range(j1, j2), strict=False):
+                if keep[j] == 1 and a[i][1] > 1:
+                    keep[j] = a[i][1]
+    out: list[str] = []
+    for j, (line, _blanks) in enumerate(b[:-1]):
+        out += [""] * keep[j] + [line]
+    out += [""] * b[-1][1]
+    return "\n".join(out)

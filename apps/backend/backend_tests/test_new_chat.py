@@ -136,3 +136,13 @@ async def test_two_connections_on_one_profile_never_type_at_the_same_time() -> N
     await asyncio.gather(a.generate(ask("task one", "k1")), b.generate(ask("task two", "k2")))
     assert [len(c) for c in page.chats] == [1, 1]
     assert gate.max_seen["profile:p1"] == 1
+
+
+async def test_a_mission_prompt_tells_the_page_to_answer_in_text() -> None:
+    # Seen live: in agent mode the page ran commands, found no files and put up a question box. The reply never came.
+    page = Page()
+    conn = connect(page)
+    await conn.generate(ask("task one", "k1"))
+    await conn.generate(ask("hello", "k2", fresh=False))
+    assert page.chats[0][0].endswith(browser.TEXT_ONLY)
+    assert "Do not run tools" in browser.TEXT_ONLY and browser.TEXT_ONLY not in page.chats[0][1]

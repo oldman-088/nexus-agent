@@ -31,6 +31,12 @@ _BLOCKED = {"WAITING_FOR_USER", "RATE_LIMITED", "SESSION_EXPIRED"}
 _POLL_S = 1.0
 PROFILE_WAIT_S = 90.0  # how long to wait for an opened profile to show its tab
 NEW_CHAT_WAIT_S = 20.0
+# For prompts that are complete in themselves. A page in agent mode would otherwise look for the files in its own
+# workspace and put up a question box, and no reply ever arrives.
+TEXT_ONLY = (
+    "Answer now, as text in this chat. Do not run tools or commands, do not look for files in your workspace and do "
+    "not open a question box: everything you need is in this message."
+)
 _SUPPORT_VALUES = ("supported", "partial", "unsupported", "not_verified")
 
 
@@ -220,6 +226,8 @@ class BrowserSessionConnection:
     async def stream(self, request: GenerationRequest) -> AsyncIterator[GenerationChunk]:
         caps = await self.capabilities()
         prompt = flatten_messages(request.messages, system_label=_INSTRUCTIONS_LABEL)
+        if request.new_conversation:
+            prompt = f"{prompt}\n\n{TEXT_ONLY}"
         if len(prompt) > caps.max_prompt_chars:
             raise ConnectionFailure("prompt_too_large", "The prompt is longer than this connection accepts.")
         await self.ensure_tab(launch=True)

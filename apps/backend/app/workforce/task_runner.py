@@ -47,7 +47,7 @@ from .context import (
     require_permission,
 )
 from .plan import extract_json, lenient_worker_json
-from .reply import ReplyError, check_ownership, looks_like_blocks, parse_file_reply
+from .reply import ReplyError, check_ownership, looks_like_blocks, parse_file_reply, restore_blank_lines
 
 SOURCE_ERRORS = {"no_connection": "NO_CONNECTION"}
 
@@ -826,6 +826,11 @@ class TaskRunner:
                 reply = parse_file_reply(text, from_page=from_page)
                 check_ownership(reply, named["owns"], named["edits_tests"], set(existing))
                 files = validate_files(reply.files) if reply.files else []
+                if from_page:
+                    files = [
+                        (p, restore_blank_lines(await self.c.repo.read_text(p, "main") or "", text))
+                        for p, text in files
+                    ]
             except ReplyError as exc:
                 code, message = exc.code, exc.message
             except GitError as exc:

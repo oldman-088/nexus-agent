@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from app.connections.base import GenerationChunk, collect
 from app.workforce import prompts as P
-from app.workforce.reply import ReplyError, check_ownership, parse_file_reply
+from app.workforce.reply import ReplyError, check_ownership, parse_file_reply, restore_blank_lines
 from app.workforce.task_runner import TaskRunner
 
 from .conftest import Env
@@ -184,3 +184,12 @@ async def test_the_final_text_is_the_reply_not_the_streamed_pieces(env: Env) -> 
     assert d["mission"]["status"] == "completed", d["mission"]["error"]
     got = await env.api("GET", f"/missions/{m['id']}/files/calc.py")
     assert got.json()["content"] == "test_x = 1\n"
+
+
+def test_blank_lines_the_page_swallowed_are_put_back() -> None:
+    old = "import os\n\n\ndef a():\n    return 1\n\n\ndef b():\n    return 2\n"
+    seen = "import os\n\ndef a():\n    return 10\n\ndef b():\n    return 2\n\ndef c():\n    return 3\n"
+    assert restore_blank_lines(old, seen) == (
+        "import os\n\n\ndef a():\n    return 10\n\n\ndef b():\n    return 2\n\ndef c():\n    return 3\n"
+    )
+    assert restore_blank_lines(old, "x = 1\n") == "x = 1\n"

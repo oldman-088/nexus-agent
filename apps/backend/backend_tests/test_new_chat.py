@@ -146,3 +146,64 @@ async def test_a_mission_prompt_tells_the_page_to_answer_in_text() -> None:
     await conn.generate(ask("hello", "k2", fresh=False))
     assert page.chats[0][0].endswith(browser.TEXT_ONLY)
     assert "Do not run tools" in browser.TEXT_ONLY and browser.TEXT_ONLY not in page.chats[0][1]
+
+
+class BusyPage(Page):
+    """The first ``busy`` sends are refused by the page itself ("still busy with an earlier answer"), before anything
+    is typed; ``error`` is what a refused send looks like on the bridge."""
+
+    def __init__(
+        self, busy: int, error: tuple[str, str] = ("SEND_FAILED", "The page is still busy with an earlier answer.")
+    ) -> None:
+        super().__init__()
+        self.busy, self.error, self.sent_keys = busy, error, []  # type: ignore[var-annotated]
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/v1/requests":
+            body = json.loads(request.content)
+            self.sent_keys.append(body["idempotency_key"])
+            n = len(self.sent_keys)
+            if n > self.busy:
+                self.chats[-1].append(body["text"])
+            return httpx.Response(202, json={"request": {"request_id": f"r{n}"}})
+        if path.startswith("/v1/requests/r") and path.endswith("/stream"):
+            n = int(path.split("/r")[-1].split("/")[0])
+            if n <= self.busy:
+                final = {"status": "failed", "error": {"code": self.error[0], "message": self.error[1]}}
+            else:
+                final = {"status": "completed", "content": "ok"}
+            return httpx.Response(200, text=f"event: final\ndata: {json.dumps(final)}\n\n")
+        return super().__call__(request)
+
+
+async def collect(conn: BrowserSessionConnection, req: GenerationRequest) -> str:
+    last = [c.result.content async for c in conn.stream(req) if c.result is not None]
+    return last[-1]
+
+
+async def test_a_page_still_busy_with_the_last_answer_is_waited_for_and_asked_once_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(browser, "BUSY_RETRY_WAIT_S", 0.01)
+    page = BusyPage(busy=1)
+    text = await collect(connect(page), ask("hello", "k1", fresh=False))
+    assert text == "ok" and len(page.sent_keys) == 2
+    assert page.sent_keys[0] == "k1" and page.sent_keys[1] != "k1"  # a refused key is settled: the retry has its own
+    assert len(page.chats[-1]) == 1 and "hello" in page.chats[-1][0]  # typed once: the refused send typed nothing
+
+
+async def test_a_page_that_stays_busy_fails_clearly_after_one_more_try(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(browser, "BUSY_RETRY_WAIT_S", 0.01)
+    page = BusyPage(busy=5)
+    with pytest.raises(ConnectionFailure) as failure:
+        await collect(connect(page), ask("hello", "k2", fresh=False))
+    assert failure.value.code == "SEND_FAILED" and len(page.sent_keys) == 2  # one retry, not a loop
+
+
+async def test_other_refusals_are_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(browser, "BUSY_RETRY_WAIT_S", 0.01)
+    page = BusyPage(busy=5, error=("SELECTOR_NOT_FOUND", "The input box was not found."))
+    with pytest.raises(ConnectionFailure) as failure:
+        await collect(connect(page), ask("hello", "k3", fresh=False))
+    assert failure.value.code == "SELECTOR_NOT_FOUND" and len(page.sent_keys) == 1

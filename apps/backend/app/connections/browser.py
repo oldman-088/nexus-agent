@@ -31,6 +31,7 @@ _BLOCKED = {"WAITING_FOR_USER", "RATE_LIMITED", "SESSION_EXPIRED"}
 _POLL_S = 1.0
 PROFILE_WAIT_S = 90.0  # how long to wait for an opened profile to show its tab
 NEW_CHAT_WAIT_S = 20.0
+BUSY_RETRY_WAIT_S = 20.0  # a page that still shows its last answer as running is given this long, once
 # For prompts that are complete in themselves. A page in agent mode would otherwise look for the files in its own
 # workspace and put up a question box, and no reply ever arrives.
 TEXT_ONLY = (
@@ -239,6 +240,20 @@ class BrowserSessionConnection:
         # still be wanted. Only a prompt that is really going to be typed gets an empty conversation first.
         if request.new_conversation and (await self.lookup(key)).state in ("absent", "unsupported"):
             await self._fresh_conversation(request.timeout_s)
+        for attempt in (1, 2):
+            try:
+                async for chunk in self._send_once(request, prompt, key):
+                    yield chunk
+                return
+            except ConnectionFailure as exc:
+                # The page itself refused, before typing anything, because its last answer still shows as running.
+                # Nothing was sent, so one more try after a wait is safe, under its own key (the refused one is settled).
+                if attempt == 2 or exc.code != "SEND_FAILED" or "still busy" not in exc.message:
+                    raise
+                await asyncio.sleep(BUSY_RETRY_WAIT_S)
+                key = f"{key}:again"
+
+    async def _send_once(self, request: GenerationRequest, prompt: str, key: str) -> AsyncIterator[GenerationChunk]:
         try:
             sent = await self.bridge.submit(self.tab_id, prompt, key, int(request.timeout_s * 1000))
         except BridgeUnavailable as exc:

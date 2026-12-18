@@ -718,6 +718,7 @@ class TaskRunner:
             "owns": [str(p) for p in spec.get("owns") or []],
             "acceptance": [str(a) for a in spec.get("acceptance") or []],
             "edits_tests": bool(spec.get("edits_tests")),
+            "contracts": [str(c) for c in spec.get("contracts") or []],
         }
         reads = [str(p) for p in spec.get("reads") or []]
         steps = int(limits.get("worker_steps") or 0)  # 0: one answer; more: a working session of that many steps
@@ -1125,6 +1126,26 @@ class TaskRunner:
         passed = [str(c).strip() for c in wanted] if isinstance(wanted, list) else []
         await self._remember_checks(await self.c.repo.head(branch), passed)
         return report
+
+    async def integration_check(self) -> str | None:
+        """The required checks, run once on main after every part is merged. None: they passed, or none is required
+        or no sandbox exists. Otherwise the report of what failed."""
+        required = await self._required_checks()
+        if not required or self.d.verifier is None:
+            return None
+        commands, refused = verify.parse_commands(required, len(required))
+        if not commands:
+            return None
+        files, missing = await verify.snapshot(self.c.repo, "main")
+        ref = RunRef(
+            self.c.organization_id, self.c.run_id, self.c.manager.agent_id if self.c.manager else None, "workforce"
+        )
+        results = verify.not_checked(commands, files, missing) or await self.d.verifier.run(
+            ref, "verify/integration", files, commands
+        )
+        if verify.verdict(results, refused) == "pass":
+            return None
+        return verify.render(results, refused)
 
     async def _remember_checks(self, head: str, passed: list[str]) -> None:
         """Kept in memory (what passed in this process) and with the mission (what to run again after a restart)."""

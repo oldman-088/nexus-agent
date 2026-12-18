@@ -45,7 +45,9 @@ PLAN_FORMAT_BASE = (
     ' {"id": "t2", "title": "README section", "description": "Add a Discounts section with one example.", '
     '"acceptance": ["README.md shows an example"], "role": "coder", "owns": ["README.md"], "reads": [], '
     '"edits_tests": false, "depends_on": ["t1"]}]}\n'
-    '"role" is a role or capability from the team list.'
+    '"role" is a role or capability from the team list.\n'
+    'Optional: a top-level "contracts": [{"id": "c1", "text": "discounts.apply(price: Decimal, kind: str, value: '
+    'Decimal) -> Decimal"}] for interfaces shared between tasks, and "contracts": ["c1"] in each task that needs one.'
 )
 CONTRACT_HINT = "If frontend and backend work are both needed, include a task that defines their shared contract."
 PLAN_FORMAT = f"{PLAN_FORMAT_BASE}\n{CONTRACT_HINT}"  # the software team's wording
@@ -168,6 +170,24 @@ def replan_prompt(
     )
 
 
+def integration_prompt(objective: str, report: str, done: list[str], team: list[tuple[str, list[str]]]) -> str:
+    """All tasks are merged, but the checks of the whole project fail: plan the work that makes the parts fit."""
+    return _sections(
+        REPLAN,
+        role="You are the engineering manager. Every task is merged, but the parts do not work together.",
+        context="\n".join([f"Objective: {objective}", f"Completed tasks: {', '.join(done) or '-'}", *_team(team)]),
+        task="Write the NEW tasks (new ids) that make the merged parts work together. Do not redo finished work.",
+        constraints=f"{PLANNER_GUIDE}\n- Name the exact contract or file that does not fit, and fix that.",
+        untrusted_data=untrusted("integration_check_report", report),
+        output_format=(
+            "Reply with ONLY one JSON object, inside a block fenced by lines of eight tildes (~~~~~~~~):\n"
+            '{"replacements": [{"id": "i1", "title": "Align the total() call", "description": "Make cart.py call '
+            'discounts.apply with the documented signature.", "acceptance": ["the project checks pass"], '
+            '"role": "coder", "owns": ["src/cart.py"], "reads": [], "edits_tests": false, "depends_on": []}]}'
+        ),
+    )
+
+
 def reconsider_prompt(objective: str, unknown: str, waiting: list[tuple[str, str, str]]) -> str:
     """One task's outcome is unknown: which of the tasks waiting for it do not really need its result?"""
     lines = [
@@ -225,6 +245,7 @@ def worker_prompt(
     owns: list[str] | None = None,
     acceptance: list[str] | None = None,
     edits_tests: bool = False,
+    contracts: list[str] | None = None,
 ) -> str:
     listed = ", ".join(files[:MAX_LISTED_FILES]) or "-"
     if len(files) > MAX_LISTED_FILES:
@@ -241,6 +262,8 @@ def worker_prompt(
         info += ["Acceptance criteria:", *[f"- {a}" for a in acceptance]]
     if owns:
         info.append(f"Files you own (write or delete no other): {', '.join(owns)}")
+    if contracts:
+        info += ["Contracts you must follow exactly (other tasks rely on them):", *[f"- {c}" for c in contracts]]
     if feedback:
         info.append(f"Review feedback: {feedback}")
     tests = (

@@ -45,9 +45,12 @@ if TYPE_CHECKING:
     from app.workforce.verify import Verifier
 
 SOURCE = "software_team"
+MAX_WORKERS = 50  # the most workers one mission may use
+
 DEFAULT_LIMITS: dict[str, Any] = {
     "max_workers": MAX_PARALLEL,  # the manager decides inside this ceiling
     "max_concurrency": MAX_PARALLEL,
+    "sequential": 0,  # 1: one task at a time, in dependency order
     "max_retries": 2,
     "max_replans": 1,
     "timeout_s": 1800,
@@ -69,8 +72,9 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "session_tokens": 400_000,  # estimated tokens one session may send and receive
 }
 HARD_CAPS: dict[str, int] = {
-    "max_workers": MAX_PARALLEL,
-    "max_concurrency": MAX_PARALLEL,
+    "max_workers": min(MAX_PARALLEL, MAX_WORKERS),
+    "max_concurrency": min(MAX_PARALLEL, MAX_WORKERS),
+    "sequential": 1,
     "max_retries": 5,
     "max_replans": 3,
     "timeout_s": 14_400,

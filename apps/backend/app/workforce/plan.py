@@ -42,6 +42,7 @@ class PlanTask:
     owns: list[str] = field(default_factory=list)  # the only files the task writes (empty: not limited)
     reads: list[str] = field(default_factory=list)  # files its worker has to see
     edits_tests: bool = False
+    contracts: list[str] = field(default_factory=list)  # the text of the contracts this task needs
 
 
 def _first_value(text: str) -> Any:
@@ -155,8 +156,29 @@ def contract_warning(tasks: list[PlanTask]) -> bool:
     return not linked
 
 
+def read_contracts(raw: Any) -> dict[str, str]:
+    """The plan's shared contracts: ``[{"id": "c1", "text": "..."}]`` -> {id: text}. Bad entries are errors."""
+    if raw in (None, []):
+        return {}
+    if not isinstance(raw, list):
+        raise PlanError(["contracts must be a list of {id, text}"])
+    out: dict[str, str] = {}
+    for i, c in enumerate(raw):
+        cid = str(c.get("id") or "") if isinstance(c, dict) else ""
+        text = str(c.get("text") or "").strip() if isinstance(c, dict) else ""
+        if not KEY_OK.match(cid) or not text or cid in out:
+            raise PlanError([f"contract {i + 1}: a unique id and a text are required"])
+        out[cid] = text[:3000]
+    return out
+
+
 def validate_tasks(
-    raw: Any, roles: set[str], *, existing: set[str] | None = None, max_tasks: int = MAX_TASKS
+    raw: Any,
+    roles: set[str],
+    *,
+    existing: set[str] | None = None,
+    max_tasks: int = MAX_TASKS,
+    contracts: dict[str, str] | None = None,
 ) -> tuple[list[PlanTask], list[str]]:
     """Validate a list of task dicts. ``existing`` are keys of tasks already in the mission (for replans)."""
     problems: list[str] = []
@@ -206,6 +228,12 @@ def validate_tasks(
                     safe_path(p)
                 except UnsafePath:
                     problems.append(f"{key}: {name}: {p!r} is not an allowed relative file path")
+        wanted = item.get("contracts") or []
+        if not isinstance(wanted, list) or not all(isinstance(c, str) for c in wanted):
+            problems.append(f"{key}: contracts must be a list of contract ids")
+            wanted = []
+        known = contracts or {}
+        problems += [f"{key}: unknown contract {c}" for c in wanted if c not in known]
         if role not in roles:
             problems.append(
                 f"{key}: no team member has the role or capability {role!r} (available: {', '.join(sorted(roles))})"
@@ -222,6 +250,7 @@ def validate_tasks(
                 paths["owns"],
                 paths["reads"],
                 item.get("edits_tests") is True,
+                [known[c] for c in dict.fromkeys(wanted) if c in known],
             )
         )
     for t in tasks:
@@ -312,5 +341,10 @@ def parse_planner_reply(
     question = data.get("clarification")
     if isinstance(question, str) and question.strip():
         return question.strip()[:1000], [], []
-    tasks, warnings = validate_tasks(data.get("tasks", data.get("replacements")), roles, existing=existing)
+    tasks, warnings = validate_tasks(
+        data.get("tasks", data.get("replacements")),
+        roles,
+        existing=existing,
+        contracts=read_contracts(data.get("contracts")),
+    )
     return None, tasks, warnings

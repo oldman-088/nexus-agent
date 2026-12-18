@@ -442,7 +442,9 @@ class WorkforceEngine:
         replan = (m.state or {}).get("replan")
         existing_tasks = await self._tasks_of(ctx)
         done_keys = [t.key for t in existing_tasks if t.status == "completed"]
-        if replan:
+        if replan and replan.get("integration"):
+            prompt = P.integration_prompt(m.objective, str(replan["integration"]), done_keys, ctx.team_roster())
+        elif replan:
             failed = next((t for t in existing_tasks if t.id == replan["task_id"]), None)
             if failed is None:
                 await self._fail(ctx, "REPLAN_FAILED", "The failed task disappeared.")
@@ -464,7 +466,7 @@ class WorkforceEngine:
         warnings: list[str] = []
         question: str | None = None
         problems: list[str] = []
-        what = str((replan or {}).get("task_id", "initial"))
+        what = str((replan or {}).get("task_id") or ("integration" if replan else "initial"))
         for _try in (1, 2):
             text = await self._ask(
                 ctx,
@@ -762,7 +764,7 @@ class WorkforceEngine:
                             task_id=ids[t.key], depends_on_task_id=lookup[d], organization_id=ctx.organization_id
                         )
                     )
-            if replan:
+            if replan and replan.get("task_id"):
                 failed_id = replan["task_id"]
                 failed = await s.get(Task, failed_id)
                 assert failed is not None
@@ -815,7 +817,7 @@ class WorkforceEngine:
         )
         async with self.d.db.session() as s:
             plan_policy = await policies.policy_of(s, ctx.organization_id, "plan")
-        auto = m.auto_approve_plan or plan_policy == policies.AUTO
+        auto = m.auto_approve_plan or plan_policy == policies.AUTO or bool(replan and replan.get("integration"))
         waiting = await readiness.not_ready(self.d, ctx.organization_id, m.team_id) if auto else []
         if waiting:  # nothing starts on half a team: the plan waits for the owner, who is told what to open
             auto = False
@@ -832,11 +834,14 @@ class WorkforceEngine:
                     "reads": t.reads,
                     "edits_tests": t.edits_tests,
                     "acceptance": t.acceptance,
+                    "contracts": t.contracts,
                 }
                 for t in tasks
             },
         }
-        if replan:  # kept until the owner decides: a rejected replacement plan is planned again as a replan
+        if replan and replan.get(
+            "task_id"
+        ):  # kept until the owner decides: a rejected replacement plan is planned again as a replan
             new_state["replanned"] = {**replan, "revision": revision, "task_ids": list(ids.values())}
         if auto:
             events.append(
@@ -890,7 +895,7 @@ class WorkforceEngine:
             max(1, len(ctx.workers)),
             int((plan or {}).get("parallel") or MAX_PARALLEL),
         )
-        return 1 if ctx.team_pattern == "sequential" else max(1, n)
+        return 1 if ctx.team_pattern == "sequential" or limits.get("sequential") else max(1, n)
 
     async def _execute(self, ctx: MissionCtx) -> None:
         started_mark = time.monotonic()
@@ -948,6 +953,8 @@ class WorkforceEngine:
                         return
                     if not ready:
                         if all(t.status in ("completed", "replaced", "cancelled") for t in tasks):
+                            if await self._integration_failed(ctx, runner, m, tasks):
+                                return
                             await mtx(
                                 self.d,
                                 ctx,
@@ -1215,6 +1222,45 @@ class WorkforceEngine:
             if t2 is not None and t2.attempts > 0 and t2.status == "pending" and reason != "stalled":
                 t2.attempts -= 1
                 await s.commit()
+
+    async def _integration_failed(self, ctx: MissionCtx, runner: TaskRunner, m: Mission, tasks: list[Task]) -> bool:
+        """After the last merge, run the required checks on main as a whole. When the parts do not work together the
+        manager is asked to plan the missing work (while replans are left). True: the mission goes on to plan."""
+        done = [t for t in tasks if t.status == "completed"]
+        if not done:
+            return False
+        last = done[-1]
+        report = await runner.integration_check()
+        if report is None:
+            return False
+        if m.replans >= int(m.limits.get("max_replans", 1)) or ctx.manager is None:
+            await self._fail(
+                ctx, "INTEGRATION_FAILED", f"The merged parts do not work together and no replan is left:\n{report}"
+            )
+            return True
+        await mtx(
+            self.d,
+            ctx,
+            mission={
+                "status": "planning",
+                "replans": m.replans + 1,
+                "state": {**(m.state or {}), "replan": {"integration": report[:4000]}},
+            },
+            events=[
+                (
+                    "agent.delegated",
+                    {
+                        "task_id": last.id,
+                        "from_agent_id": ctx.manager.agent_id,
+                        "to_agent_id": ctx.manager.agent_id,
+                        "role": "integration",
+                    },
+                    ctx.manager.agent_id,
+                    last.id,
+                )
+            ],
+        )
+        return True
 
     async def _maybe_replan(self, ctx: MissionCtx, m: Mission, failed: Task) -> bool:
         if (failed.error or {}).get("uncertain"):  # a new plan would redo the work through somebody else

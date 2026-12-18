@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import capacity
 from app.core.ids import new_id
 from app.core.rbac import AuthContext, require
 from app.db.models import (
@@ -31,7 +32,7 @@ from app.db.models import (
 from app.events.store import append_event
 from app.software_team import importer
 from app.software_team.gitrepo import GitError, Repo, UnsafePath, safe_path
-from app.workforce import readiness, recovery, verify
+from app.workforce import readiness, recovery, schedule, verify
 from app.workforce.context import DEFAULT_LIMITS, TERMINAL
 from app.workforce.engine import WorkforceEngine
 
@@ -70,6 +71,8 @@ class MissionBody(BaseModel):
     # An existing project (a folder or a git repository on this machine) the team works on. Its files are checked for
     # secrets first; what is left out is listed for the owner, who has to acknowledge it before the plan is approved.
     import_path: str | None = Field(default=None, max_length=1000)
+    # parallel (default): tasks that do not depend on each other run together. sequential: one at a time.
+    mode: Literal["parallel", "sequential"] = "parallel"
 
 
 async def engaged(session: AsyncSession, org_id: str) -> bool:
@@ -228,6 +231,8 @@ async def create_mission(
     if refused:
         raise AppError("invalid_check", f"A required check may not run: {refused[0].reason}", 422)
     limits = {**DEFAULT_LIMITS, **(team.limits or {}), **clean_limits(body.limits)}
+    if body.mode == "sequential":
+        limits["sequential"] = 1
     run = Run(
         id=new_id("run"),
         organization_id=ctx.organization_id,
@@ -668,7 +673,30 @@ async def mission_detail(session: AsyncSession, ctx: AuthContext, mission_id: st
             for t in tasks
         ],
         "pull_requests": [pr_view(p) for p in prs],
+        "schedule": await _schedule(session, m, tasks, deps),
     }
+
+
+async def _schedule(
+    session: AsyncSession, m: Mission, tasks: list[Task], deps: dict[str, list[str]]
+) -> dict[str, Any] | None:
+    """What will run together and what waits, for a plan that is waiting for approval or already running."""
+    if not tasks:
+        return None
+    team = await session.get(Team, m.team_id)
+    members = (await session.execute(select(TeamMember).where(TeamMember.team_id == m.team_id))).scalars().all()
+    workers = sum(1 for x in members if x.role not in ("manager", "reviewer", "leader"))
+    by_id = {t.id: t.key for t in tasks}
+    keyed = {by_id[t.id]: [by_id[d] for d in deps.get(t.id, []) if d in by_id] for t in tasks}
+    limits = m.limits or {}
+    return schedule.preview(
+        [(t.key, t.title) for t in tasks],
+        keyed,
+        sequential=bool(limits.get("sequential")) or (team is not None and team.pattern == "sequential"),
+        max_concurrency=int(limits.get("max_concurrency", capacity.MAX_PARALLEL)),
+        workers=max(1, workers),
+        safe=capacity.safe_concurrency(),
+    )
 
 
 async def list_prs(

@@ -55,7 +55,7 @@ from .context import (
     post_message,
     require_permission,
 )
-from .plan import PlanError, PlanTask, extract_json, parse_planner_reply
+from .plan import PlanError, PlanTask, check_paths, extract_json, parse_planner_reply
 from .task_runner import TaskRunner
 
 log = logging.getLogger("nexus.workforce")
@@ -480,6 +480,9 @@ class WorkforceEngine:
                 question, tasks, warnings = parse_planner_reply(
                     text, ctx.roles(), existing={t.key for t in existing_tasks}
                 )
+                bad_paths = check_paths(tasks, await ctx.repo.files("main"))
+                if bad_paths:
+                    raise PlanError(bad_paths)
                 # work whose outcome is still unknown must not be planned a second time under a new name
                 open_titles = {_same(t.title): t.key for t in existing_tasks if t.status == "unresolved"}
                 copies = [t.key for t in tasks if _same(t.title) in open_titles]

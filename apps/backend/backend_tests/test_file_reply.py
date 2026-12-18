@@ -237,3 +237,25 @@ async def test_a_page_worker_never_runs_a_step_session_even_if_steps_are_set(
     workers = [c for c in calls if c.startswith(P.WORKER)]
     assert d["mission"]["status"] == "completed", d["mission"]["error"]
     assert len(workers) == 1 and "<<<FILE" in workers[0] and "ACTION:" not in workers[0]
+
+
+async def test_a_plan_with_a_damaged_path_is_sent_back_once_with_the_right_name(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    d, workers, planners = await mission(
+        env,
+        monkeypatch,
+        [plan_reply(["pkg/init.py"]), plan_reply(["pkg/__init__.py"])],
+        [page_reply("pkg/__init__.py")],
+    )
+    assert d["mission"]["status"] == "completed", d["mission"]["error"]
+    assert len(planners) == 2 and "looks damaged" in planners[1] and "'pkg/__init__.py'" in planners[1]
+    assert len(workers) == 1
+
+
+async def test_a_plan_that_stays_damaged_fails_clearly_before_any_work(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    d, workers, _ = await mission(env, monkeypatch, [plan_reply(["pkg/init.py"])], [page_reply("pkg/init.py")])
+    assert d["mission"]["status"] == "failed" and d["mission"]["error"]["code"] == "PLAN_INVALID"
+    assert "looks damaged" in d["mission"]["error"]["message"] and workers == []

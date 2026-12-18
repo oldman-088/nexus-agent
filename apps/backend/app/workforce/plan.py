@@ -250,6 +250,55 @@ def validate_tasks(
     return tasks, warnings
 
 
+_FILE_WORD = re.compile(
+    r"(?<![\w./-])[\w][\w./-]*\.(?:py|pyi|js|jsx|ts|tsx|md|json|toml|ya?ml|txt|html|css|sh|cfg|ini)\b"
+)
+_SQUEEZE = re.compile(r"[_*]")
+
+
+def _squeezed(path: str) -> str:
+    return _SQUEEZE.sub("", path).lower()
+
+
+def check_paths(tasks: list[PlanTask], repo_files: list[str]) -> list[str]:
+    """What a chat page can do to a plan without breaking its JSON: ``__init__.py`` is read as bold and comes back as
+    ``init.py``. Every path a plan names (owned, read, or written in a description) is compared with the repository's
+    files and with the plan's own paths; a path that is the same name but for its underscores or asterisks is refused
+    with the name it was probably meant to be, and a file the plan reads must exist or be created by a task."""
+    known = set(repo_files)
+    planned = {p for t in tasks for p in t.owns}
+    everything = known | planned
+    squeezed: dict[str, set[str]] = {}
+    for path in everything:
+        squeezed.setdefault(_squeezed(path), set()).add(path)
+        squeezed.setdefault(_squeezed(path.rsplit("/", 1)[-1]), set()).add(path)
+    problems: list[str] = []
+
+    def damaged(owner: str, path: str) -> bool:
+        if path in known:
+            return False  # a file that is in the repository is never "damaged"
+        base = path.rsplit("/", 1)[-1]
+        near = sorted((squeezed.get(_squeezed(path), set()) | squeezed.get(_squeezed(base), set())) - {path})
+        if base == "init.py":
+            near = near or [path.rsplit("/", 1)[0] + "/__init__.py" if "/" in path else "__init__.py"]
+        if near:
+            problems.append(
+                f"{owner}: {path!r} looks damaged (the page drops underscores and asterisks); "
+                f"did you mean {near[0]!r}? Write the exact name"
+            )
+        return bool(near)
+
+    for t in tasks:
+        for name, paths in (("owns", t.owns), ("reads", t.reads)):
+            for path in paths:
+                if not damaged(f"{t.key}: {name}", path) and name == "reads" and path not in everything:
+                    problems.append(f"{t.key}: reads {path!r}, which is not in the repository and no task creates it")
+        text = "\n".join([t.title, t.description, *t.acceptance])
+        for word in dict.fromkeys(_FILE_WORD.findall(text)):
+            damaged(f"{t.key}: description", word)
+    return list(dict.fromkeys(problems))
+
+
 def parse_planner_reply(
     text: str, roles: set[str], *, existing: set[str] | None = None
 ) -> tuple[str | None, list[PlanTask], list[str]]:

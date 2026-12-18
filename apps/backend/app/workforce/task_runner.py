@@ -1424,10 +1424,18 @@ class TaskRunner:
         diff_room = briefing.REVIEW_TOTAL_CHARS if room is None else room // 2  # the diff may take half of what is left
         if len(diff) > diff_room:
             diff = diff[: max(0, diff_room)] + "\n… (diff shortened)\n"
+        on_main = [p for p, _size in await self.c.repo.tree("main")]
+        spec = await self._spec_of_task(task.id)
+        background = [
+            *briefing.mentioned(on_main, f"{task.title}\n{task.description}"),
+            *[str(p) for p in spec.get("reads") or [] if p in on_main],
+            *[p for p in on_main if p.lower() in briefing.MANIFESTS],
+        ]
         files = await briefing.review_context(
             self.c.repo,
             pr.branch,
             list(pr.files or []),
+            background=background,
             total_limit=briefing.REVIEW_TOTAL_CHARS
             if room is None
             else min(briefing.REVIEW_TOTAL_CHARS, room - len(diff)),

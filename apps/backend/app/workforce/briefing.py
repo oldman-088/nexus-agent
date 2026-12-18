@@ -183,13 +183,24 @@ async def review_context(
     *,
     file_limit: int = REVIEW_FILE_CHARS,
     total_limit: int = REVIEW_TOTAL_CHARS,
+    background: list[str] | None = None,
 ) -> str:
-    """The full text of every changed file as it is on the change's branch (within ``total_limit`` characters)."""
+    """The full text of every changed file as it is on the change's branch (within ``total_limit`` characters), then
+    the files the change has to agree with (project rules, the code it calls) as they are on main, with what is left.
+    A reviewer that cannot see them can only refuse what it cannot check."""
     paths = sorted(set(changed))
     if not paths:
         return ""
-    shown, left_out = await _render(repo, paths, branch, file_limit, max(0, total_limit - len(NOTICE) - 200))
+    budget = max(0, total_limit - len(NOTICE) - 200)
+    shown, left_out = await _render(repo, paths, branch, file_limit, budget)
     lines = [NOTICE, "Full contents of the changed files on this branch:", *shown]
     if left_out:
         lines.append(f"Not shown (size limit reached): {', '.join(left_out)}")
+    others = [p for p in sorted(set(background or [])) if p not in paths]
+    room = budget - sum(len(x) + 1 for x in shown)
+    if others and room > MIN_CONTEXT_CHARS:
+        more, more_left = await _render(repo, others, "main", file_limit, room)
+        lines += ["Files on main that this change has to agree with (not changed by it):", *more]
+        if more_left:
+            lines.append(f"Not shown (size limit reached): {', '.join(more_left)}")
     return "\n".join(lines)

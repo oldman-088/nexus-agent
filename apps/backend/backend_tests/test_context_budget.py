@@ -239,3 +239,17 @@ async def test_a_repeat_with_a_changed_prompt_is_refused_and_a_changed_system_me
     assert again.action == "conflict"  # a different prompt under the same identity is not sent
     stored = await wf_context._stored_request(env.c.workforce.d, org, "model:m1:x")
     assert wf_context._unpack(stored) == ("S", "P")  # and what was kept is the first request, system message included
+
+
+async def test_the_reviewer_also_sees_the_rules_and_code_the_change_has_to_agree_with(tmp_path: Path) -> None:
+    repo = Repo(tmp_path / "r")
+    await repo.init("hi")
+    await repo.commit_branch("seed", [("NOTES.md", "Money is cents.\n"), ("pricing.py", "def p(): ...\n")], "seed")
+    await repo.merge("seed", "seed")
+    await repo.commit_branch("task/x", [("order.py", "import pricing\n")], "x")
+    text = await briefing.review_context(
+        repo, "task/x", ["order.py"], background=["NOTES.md", "pricing.py", "order.py"]
+    )
+    assert "Money is cents." in text and "def p(): ..." in text
+    assert text.index("order.py") < text.index("NOTES.md")  # the change first
+    assert text.count("=== FILE: order.py") == 1

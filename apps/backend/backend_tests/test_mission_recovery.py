@@ -9,6 +9,7 @@ import asyncio
 import io
 import itertools
 import json
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -61,7 +62,7 @@ class Provider(DemoConnection):
         if first == P.WORKER:
             return P.field(prompt, "Task title")
         if first == P.REVIEWER:
-            return "review " + prompt.splitlines()[1].split(": ", 1)[1]
+            return "review " + re.search(r"^Pull request #\d+: (.*)$", prompt, re.M).group(1)  # type: ignore[union-attr]
         return first
 
     async def stream(self, request: GenerationRequest) -> AsyncIterator[GenerationChunk]:

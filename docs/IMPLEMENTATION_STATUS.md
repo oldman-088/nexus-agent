@@ -769,3 +769,23 @@ By design a page worker answers once, in the strict file format; `worker_steps` 
 - Trial services are stopped. Start them with `sh scripts/start_trial_backend.sh` (env `NEXUS_BRIDGE_STATE_DIR=$HOME/.nexus-trial/bridge NEXUS_BRIDGE_URL=http://127.0.0.1:4317`) and the bridge from `~/.nexus-trial/bridge`; the helper scripts of the last session were in a temporary folder that is gone, rewrite what is needed.
 - Docs-only commits need no new full check; any code change does. Docker must be running for the full check (`systemctl start docker --no-ask-password`).
 
+## Coding-team order — progress (2026-12-18); the order itself is in `docs/AUTONOMY_MANDATE.md`
+
+Branch `feat/import-project` (from `fix/busy-page-retry`; neither is merged). NOT yet checked with the full `scripts/check.sh`: run it ONCE on the tip before merging, with Docker on (`systemctl start docker --no-ask-password`), after phase 2 is done (batched on purpose, to save the 80 minutes).
+
+### Phase 1 — import an existing project: DONE (code + tests, not live)
+- `software_team/importer.py`: `collect()` decides what may leave the machine (respects `.gitignore` even for tracked files; leaves out `.env*`, keys, credential files, databases, binaries, dependency/cache folders, hidden names the mission repo does not allow, files over 200 KB, files with a secret by `core/redact`), refuses uncommitted changes, protected folders (`~/.nexus`, `~/.nexus-trial`, `~/.ssh`...), and projects over 2000 files / 5 MB. `apply()` commits only the allowed files into the mission repo, so nothing excluded can reach any model. `export()` writes the result as a NEW branch `nexus/<title>` in the owner's repo using git plumbing from the starting commit (owner's HEAD, index and working tree untouched, never pushes, never overwrites a branch), or a new sibling folder for a plain folder.
+- API: `POST /missions` accepts `import_path`; the mission view carries `import` (counts + excluded list with reasons) and `exported`; with exclusions the plan is never auto-approved and `POST /missions/{id}/approve-plan` needs `{"acknowledge_excluded": true}` (409 `excluded_not_acknowledged`); `POST /missions/{id}/export` (completed missions only).
+- Web (ar/en/fa): folder field in the new-mission dialog, the left-out list with a required acknowledgement checkbox, an export button. Tests: `test_import_project.py` (7), `test_import_mission.py` (2), `importProject.test.tsx` (3).
+- `scripts/seed_trial_mission.py` is superseded by `import_path`; keep it until the live trials use the new path, then remove.
+- Also on this branch: the busy-page retry (`connections/browser.py`, `BUSY_RETRY_WAIT_S`) — the page's "still busy with an earlier answer" refusal is waited out once.
+- NOT done / to verify live: that no file excluded here appears in any chat message (the live trial with a fake `.env`, order item 4.6).
+
+### Next, in order
+1. **Phase 2 — prompts in three layers**: `prompts/teams/coding/{manager,manager_review,worker}.md` + the OSINT template (not enabled) + shared layer + team layer filled automatically ({{workers}}, {{mode}}, {{tools}}, `{{max_concurrent}}`); English with XML tags, owner's language in replies; do NOT change parser words (`ACTION:`, `FINAL:`, `OBSERVATION:`, the wrapper, `<<<FILE>>>`); remove "My instructions for this conversation (I am the user...)", trial-data names and empty `User:` lines. The manager text to use is in the mandate ("توجيه المدير"). The manager reviews in its own chat (`manager_review.md`: worker summary + diff + check result), no separate reviewer agent. Look first at `workforce/prompts.py` (`_sections`), `connections/base.py flatten_messages`.
+2. **Phase 3 — team and scheduling**: 1–50 workers, max concurrent (measure a profile's memory first; warn above the safe value), parallel/sequential per mission, contracts between tasks, writes outside a worker's files rejected, post-merge integration check, plan-approval summary of what runs together, ar/en/fa UI, API/Ollama role providers still work as an emergency fallback (demo model only).
+3. **Phase 4 — live trials**: owner prepares manager + 2 worker profiles (sign in, Tampermonkey, pair) → real page sample for the plan-path guard → contract project (manager + 2) → 4 workers → 8 only if better; fake `.env` check; log each in `docs/LIVE_RUNS_AR.md`.
+4. Full check, secrets scan, merge, push, checkpoint with SHA-256.
+- Services of the trial are running now on branch code of `fix/busy-page-retry` time (bridge 4317, backend 4318, web 4173, profile `trial-arena`); restart the backend after switching branches.
+- This is a good point to start a new session.
+

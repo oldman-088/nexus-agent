@@ -48,10 +48,11 @@ SOURCE = "software_team"
 MAX_WORKERS = 50  # the most workers one mission may use
 
 DEFAULT_LIMITS: dict[str, Any] = {
-    "max_workers": MAX_PARALLEL,  # the manager decides inside this ceiling
+    "max_workers": MAX_PARALLEL,  # the manager decides inside this ceiling (a mission is held to MAX_WORKERS)
     "max_concurrency": MAX_PARALLEL,
     "sequential": 0,  # 1: one task at a time, in dependency order
-    "max_integration_replans": 2,  # times the manager re-plans after the merged parts fail the checks, then the mission waits for the owner
+    # re-plans after the merged parts fail the checks; then the mission waits for the owner
+    "max_integration_replans": 2,
     "max_retries": 2,
     "max_replans": 1,
     "timeout_s": 1800,
@@ -73,8 +74,8 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "session_tokens": 400_000,  # estimated tokens one session may send and receive
 }
 HARD_CAPS: dict[str, int] = {
-    "max_workers": min(MAX_PARALLEL, MAX_WORKERS),
-    "max_concurrency": min(MAX_PARALLEL, MAX_WORKERS),
+    "max_workers": MAX_PARALLEL,  # a mission may ask for at most MAX_WORKERS (checked when it is created)
+    "max_concurrency": MAX_PARALLEL,
     "sequential": 1,
     "max_integration_replans": 5,
     "max_retries": 5,

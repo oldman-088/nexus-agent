@@ -31,7 +31,9 @@ async def settings(env: Env, **body: Any) -> Any:
 
 
 def ran(checker: Checker) -> list[str]:
-    return [command for call in checker.calls for command in call[2]]
+    return [
+        command for call in checker.calls if call[0] != "verify/integration" for command in call[2]
+    ]  # the whole-project check after the merge is not a task's check
 
 
 async def test_project_checks_apply_to_a_mission_that_asked_for_none(env: Env) -> None:

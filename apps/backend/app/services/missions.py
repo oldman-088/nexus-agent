@@ -34,7 +34,7 @@ from app.events.store import append_event
 from app.software_team import importer
 from app.software_team.gitrepo import GitError, Repo, UnsafePath, safe_path
 from app.workforce import readiness, recovery, schedule, verify
-from app.workforce.context import DEFAULT_LIMITS, TERMINAL
+from app.workforce.context import DEFAULT_LIMITS, MAX_WORKERS, TERMINAL
 from app.workforce.engine import WorkforceEngine
 
 from . import mission_chat, policies
@@ -240,6 +240,11 @@ async def create_mission(
     if refused:
         raise AppError("invalid_check", f"A required check may not run: {refused[0].reason}", 422)
     limits = {**DEFAULT_LIMITS, **(team.limits or {}), **clean_limits(body.limits)}
+    asked = clean_limits(body.limits)
+    for name in ("max_workers", "max_concurrency"):
+        if int(asked.get(name, 1)) > MAX_WORKERS:
+            raise AppError("invalid_limit", f"{name} must be between 1 and {MAX_WORKERS}.", 422)
+        limits[name] = min(int(limits[name]), MAX_WORKERS)  # a team saved with a higher number is held to the ceiling
     if body.mode == "sequential":
         limits["sequential"] = 1
     run = Run(

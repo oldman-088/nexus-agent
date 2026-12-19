@@ -9,6 +9,7 @@ vi.mock("../backend/api/teamQueries", () => ({
   useMissions: () => ({ data: [], isPending: false, isError: false }),
   useTeams: () => ({ data: [{ id: "team_1", name: "Team", members: [] }] }),
   useCreateMission: () => ({ mutate, isPending: false }),
+  useCapacity: () => ({ data: { profile_mb: 800, available_mb: 3000, safe: 2, max_workers: 50 } }),
 }));
 vi.mock("../backend/store/session", () => ({ useSession: () => true }));
 vi.mock("../teams/readiness", () => ({ readiness: () => ({ ok: true }) }));

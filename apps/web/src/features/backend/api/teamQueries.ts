@@ -4,6 +4,7 @@ import { useSession } from "../store/session";
 import { api } from "./client";
 import {
   BusMessageSchema,
+  CapacitySchema,
   ExportResultSchema,
   MissionDetailSchema,
   MissionSchema,
@@ -91,10 +92,13 @@ export function useDeleteTeam() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: tkeys.teams }),
   });
 }
+export function useCapacity() {
+  return useQuery({ queryKey: ["team-capacity"] as const, queryFn: () => api("/team-capacity", CapacitySchema), enabled: useSignedIn(), staleTime: 30_000 });
+}
 export function useCreateMission() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { team_id: string; title: string; objective: string; auto_approve_plan: boolean; import_path?: string; formation?: "fixed" | "auto"; required_checks?: string[]; conversation_id?: string; limits?: Record<string, number> }) => api("/missions", MissionSchema, { method: "POST", body }),
+    mutationFn: (body: { team_id: string; title: string; objective: string; auto_approve_plan: boolean; import_path?: string; mode?: "parallel" | "sequential"; formation?: "fixed" | "auto"; required_checks?: string[]; conversation_id?: string; limits?: Record<string, number> }) => api("/missions", MissionSchema, { method: "POST", body }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: tkeys.missions }),
   });
 }

@@ -7,11 +7,11 @@ import { Ltr } from "@/components/ui/Ltr";
 import { toast } from "@/components/ui/Toast";
 import { ApiError } from "../backend/api/client";
 import { useExportMission, useMissionAction } from "../backend/api/teamQueries";
-import type { Mission } from "../backend/api/teamSchemas";
+import type { Mission, Schedule } from "../backend/api/teamSchemas";
 import { useSession } from "../backend/store/session";
 
 /** What the owner can do with a mission right now: answer a question, approve a plan, pause, resume, cancel. */
-export function MissionControls({ mission }: { mission: Mission }) {
+export function MissionControls({ mission, schedule }: { mission: Mission; schedule?: Schedule | null }) {
   const { t } = useTranslation();
   const act = useMissionAction(mission.id);
   const canWrite = useSession((s) => s.can("missions:write"));
@@ -42,6 +42,17 @@ export function MissionControls({ mission }: { mission: Mission }) {
             <ul className="list-disc ps-5 text-sm" role="alert" data-testid="plan-warnings">
               {mission.plan_warnings.map((w) => <li key={w}>{t(`missions.warning.${w}`, { defaultValue: w })}</li>)}
             </ul>
+          ) : null}
+          {schedule ? (
+            <div className="flex flex-col gap-2 rounded-nx-md border border-nx-border bg-nx-surface p-3 text-nx-fg" data-testid="schedule">
+              <p className="text-sm font-semibold">{t("missions.scheduleTitle", { mode: t(`missions.modes.${schedule.mode}`), count: schedule.concurrency })}</p>
+              <ol className="list-decimal ps-5 text-xs">
+                {schedule.rounds.map((r, i) => (
+                  <li key={i}>{t(r.waiting ? "missions.roundWaits" : "missions.roundStarts")}: {r.together.map((x) => x.title).join(", ")}</li>
+                ))}
+              </ol>
+              {schedule.warnings.map((w) => <p key={w} role="alert" className="text-xs text-nx-warning">{t(`missions.warning.${w}`, { safe: schedule.safe_concurrency, workers: schedule.workers, defaultValue: w })}</p>)}
+            </div>
           ) : null}
           {left.length > 0 ? (
             <div className="flex flex-col gap-2 rounded-nx-md border border-nx-border bg-nx-surface p-3 text-nx-fg" data-testid="excluded-files">

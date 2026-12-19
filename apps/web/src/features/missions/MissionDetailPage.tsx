@@ -58,7 +58,7 @@ export function MissionDetailPage() {
           </Card>
           <FormationCard formed={mission.formed} />
           <RecoveryPanel records={detail.data.recovery ?? []} tasks={tasks} />
-          <MissionControls mission={mission} />
+          <MissionControls mission={mission} schedule={detail.data.schedule} />
         </div>
       ),
     },

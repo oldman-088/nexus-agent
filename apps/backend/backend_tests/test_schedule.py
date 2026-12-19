@@ -87,3 +87,10 @@ def test_contracts_reach_only_the_tasks_that_need_them() -> None:
     bad = reply.replace('"contracts": ["c1"]', '"contracts": ["zz"]')
     with pytest.raises(plan.PlanError):
         plan.parse_planner_reply(bad, {"coder"})
+
+
+async def test_the_capacity_route_suggests_a_safe_value(env: Env) -> None:
+    r = await env.api("GET", "/team-capacity")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["max_workers"] == 50 and body["safe"] >= 1 and body["profile_mb"] > 0

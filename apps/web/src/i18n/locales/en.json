@@ -502,7 +502,16 @@
     "apiHelp": "Off by default. Prompts sent through an API connection leave this computer.",
     "apiToggle": "Allow OpenAI-compatible API connections",
     "needAdmin": "Only an admin or the owner can change this.",
-    "quality": {"title": "Quality gates", "help": "For every mission of this project, however it was started.", "checks": "Required checks", "checksHint": "Up to 3 Python commands, one per line. Every change must pass them; a mission can add checks but not remove these. They need Docker: without it every code task fails.", "merged": "Check the merge result", "mergedHint": "If main moved since the branch was made, run the checks again on what the merge would produce.", "fakes": "Test values that look like keys", "fakesHint": "SHA-256 of an exact fake value, one per line. Only these are let into the repository and prompts. The refusal message shows the SHA-256."},
+    "quality": {
+      "title": "Quality gates",
+      "help": "For every mission of this project, however it was started.",
+      "checks": "Required checks",
+      "checksHint": "Up to 3 Python commands, one per line. Every change must pass them; a mission can add checks but not remove these. They need Docker: without it every code task fails.",
+      "merged": "Check the merge result",
+      "mergedHint": "If main moved since the branch was made, run the checks again on what the merge would produce.",
+      "fakes": "Test values that look like keys",
+      "fakesHint": "SHA-256 of an exact fake value, one per line. Only these are let into the repository and prompts. The refusal message shows the SHA-256."
+    },
     "policies": {
       "title": "Approval policies",
       "help": "Who decides before something sensitive happens. Human approval is the default for everything.",
@@ -1126,7 +1135,9 @@
     "rejectPlan": "Reject and re-plan",
     "rejectReason": "Why? (the planner will see it)",
     "warning": {
-      "missing_shared_contract": "Frontend and backend tasks have no shared contract (an agreed interface). Consider adding a task that defines it."
+      "missing_shared_contract": "Frontend and backend tasks have no shared contract (an agreed interface). Consider adding a task that defines it.",
+      "concurrency_above_safe": "More than the safe value ({{safe}}) may exhaust the memory of this computer.",
+      "fewer_workers_than_concurrency": "There are fewer workers ({{workers}}) than the number asked to work at once; only those available will work."
     },
     "pause": "Pause",
     "resume": "Resume",
@@ -1142,7 +1153,8 @@
     "retry": "Retry the task",
     "reassign": "Reassign",
     "reassignTo": "Reassign to",
-    "errors": { "invalid_check": "A check cannot be used. {{reason}}",
+    "errors": {
+      "invalid_check": "A check cannot be used. {{reason}}",
       "not_awaiting_plan": "This mission is not waiting for a plan approval.",
       "not_awaiting_clarification": "This mission is not asking a question.",
       "cannot_pause": "Only a running mission can be paused.",
@@ -1159,7 +1171,23 @@
       "member_no_connection": "A team member has no connection.",
       "invalid_limit": "A limit is outside its allowed range.",
       "forbidden": "You do not have permission to do this."
-    }
+    },
+    "mode": "How the work runs",
+    "modes": {
+      "parallel": "Parallel",
+      "sequential": "One task at a time"
+    },
+    "modeHelp": {
+      "parallel": "Tasks that do not depend on each other run at the same time.",
+      "sequential": "One task runs at a time, in dependency order."
+    },
+    "workers": "Workers (1 to {{max}})",
+    "workersHint": "At most {{max}}. Empty: the whole team.",
+    "together": "Working at once",
+    "togetherHint": "Suggested safe value: {{safe}} (one profile uses about {{mb}} MB).",
+    "scheduleTitle": "{{mode}}: up to {{count}} at a time",
+    "roundStarts": "Start together",
+    "roundWaits": "Wait for the earlier ones"
   },
   "prs": {
     "title": "Pull requests",
@@ -2105,14 +2133,24 @@
     "tooLarge": "This file is too large to show here. Download the ZIP to get it.",
     "notText": "This file is not text, so it is not shown here. Download the ZIP to get it."
   },
-
   "work": {
-    "cycles": {"title": "Review and correction cycles", "sentBack": "Attempt {{attempt}} was sent back", "stopped": "Attempt {{attempt}} failed for good"},
+    "cycles": {
+      "title": "Review and correction cycles",
+      "sentBack": "Attempt {{attempt}} was sent back",
+      "stopped": "Attempt {{attempt}} failed for good"
+    },
     "title": "Worker activity ({{count}} steps)",
     "denied": "Not allowed",
     "failed": "Failed",
     "tool": {
-      "delete": "Delete", "knowledge_search": "Search knowledge", "memory_search": "Search memory", "memory_save": "Save to memory", "calculator": "Calculator", "current_time": "Current time", "http_get": "Fetch a web page", "browser_read": "Read a page in a browser",
+      "delete": "Delete",
+      "knowledge_search": "Search knowledge",
+      "memory_search": "Search memory",
+      "memory_save": "Save to memory",
+      "calculator": "Calculator",
+      "current_time": "Current time",
+      "http_get": "Fetch a web page",
+      "browser_read": "Read a page in a browser",
       "list": "List files",
       "read": "Read",
       "write": "Write",

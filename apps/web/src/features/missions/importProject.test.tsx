@@ -13,6 +13,7 @@ vi.mock("../backend/api/teamQueries", () => ({
   useTeams: () => ({ data: [{ id: "team_1", name: "Team", members: [] }] }),
   useCreateMission: () => ({ mutate: create, isPending: false }),
   useMissionAction: () => ({ mutate: act, isPending: false }),
+  useCapacity: () => ({ data: { profile_mb: 800, available_mb: 3000, safe: 2, max_workers: 50 } }),
   useExportMission: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("../backend/store/session", () => ({ useSession: () => true }));
@@ -58,5 +59,34 @@ describe("importing an existing project", () => {
     expect(screen.queryByTestId("excluded-files")).toBeNull();
     fireEvent.click(screen.getByTestId("approve-plan"));
     expect(act.mock.calls[0]![0]).toMatchObject({ action: "approve-plan", acknowledge: false });
+  });
+
+  it("sends the mode and the counts, and warns above the safe value", () => {
+    render(<MemoryRouter><MissionsPage /></MemoryRouter>);
+    fireEvent.click(screen.getByTestId("new-mission"));
+    fireEvent.change(screen.getByTestId("mission-title"), { target: { value: "T" } });
+    fireEvent.change(screen.getByTestId("mission-objective"), { target: { value: "O" } });
+    fireEvent.change(screen.getByTestId("mission-workers"), { target: { value: "80" } });
+    fireEvent.change(screen.getByTestId("mission-together"), { target: { value: "4" } });
+    expect(screen.getByTestId("together-warning").textContent).toContain("2");
+    fireEvent.submit(screen.getByTestId("mission-form"));
+    expect(create.mock.calls[0]![0]).toMatchObject({ limits: { max_workers: 50, max_concurrency: 4 } });
+    fireEvent.change(screen.getByTestId("mission-mode"), { target: { value: "sequential" } });
+    fireEvent.submit(screen.getByTestId("mission-form"));
+    expect(create.mock.calls[1]![0]).toMatchObject({ mode: "sequential" });
+    expect(screen.queryByTestId("mission-workers")).toBeNull();
+  });
+
+  it("shows which tasks run together and which wait before the plan is approved", () => {
+    const schedule = {
+      mode: "parallel" as const, concurrency: 2, workers: 2, profile_mb: 800, safe_concurrency: 1,
+      rounds: [{ together: [{ key: "a", title: "Api" }, { key: "b", title: "Ui" }], waiting: false }, { together: [{ key: "c", title: "Docs" }], waiting: true }],
+      warnings: ["concurrency_above_safe"],
+    };
+    render(<MissionControls mission={mission({})} schedule={schedule} />);
+    const box = screen.getByTestId("schedule").textContent ?? "";
+    expect(box).toContain("Api, Ui");
+    expect(box).toContain("Docs");
+    expect(box).toContain("exhaust");
   });
 });

@@ -125,7 +125,21 @@ export const RecoverySchema = z.object({
 });
 export type Recovery = z.infer<typeof RecoverySchema>;
 
+export const ScheduleSchema = z.object({
+  mode: z.enum(["parallel", "sequential"]),
+  concurrency: z.number(),
+  workers: z.number(),
+  profile_mb: z.number(),
+  safe_concurrency: z.number(),
+  rounds: z.array(z.object({ together: z.array(z.object({ key: z.string(), title: z.string() })), waiting: z.boolean() })),
+  warnings: z.array(z.string()),
+});
+export type Schedule = z.infer<typeof ScheduleSchema>;
+export const CapacitySchema = z.object({ profile_mb: z.number(), available_mb: z.number(), safe: z.number(), max_workers: z.number() });
+
 export const MissionDetailSchema = z.object({
+  /** What runs together and what waits. Older servers omit it. */
+  schedule: ScheduleSchema.nullish(),
   /** Older servers omit it. */
   recovery: z.array(RecoverySchema).optional(),
   mission: MissionSchema,

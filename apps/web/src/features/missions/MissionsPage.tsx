@@ -10,7 +10,7 @@ import { EmptyState, ErrorState, LoadingRows } from "@/components/ui/States";
 import { toast } from "@/components/ui/Toast";
 import { formatRelative } from "@/lib/format";
 import { ApiError } from "../backend/api/client";
-import { useCreateMission, useMissions, useTeams } from "../backend/api/teamQueries";
+import { useCapacity, useCreateMission, useMissions, useTeams } from "../backend/api/teamQueries";
 import { useSession } from "../backend/store/session";
 import { readiness } from "../teams/readiness";
 import { MISSION_TONE } from "./statusTone";
@@ -20,6 +20,7 @@ function NewMissionDialog({ onClose }: { onClose(): void }) {
   const navigate = useNavigate();
   const teams = useTeams();
   const create = useCreateMission();
+  const capacity = useCapacity();
   const ready = (teams.data ?? []).filter((x) => readiness(x.members).ok);
   const [teamId, setTeamId] = useState("");
   const [title, setTitle] = useState("");
@@ -27,6 +28,12 @@ function NewMissionDialog({ onClose }: { onClose(): void }) {
   const [auto, setAuto] = useState(false);
   const [checks, setChecks] = useState("");
   const [importPath, setImportPath] = useState("");
+  const [mode, setMode] = useState<"parallel" | "sequential">("parallel");
+  const [workers, setWorkers] = useState("");
+  const [together, setTogether] = useState("");
+  const safe = capacity.data?.safe ?? 1;
+  const top = capacity.data?.max_workers ?? 50;
+  const num = (v: string) => Math.min(top, Math.max(1, Math.floor(Number(v) || 0)));
   const chosen = teamId || ready[0]?.id || "";
   return (
     <Dialog open onOpenChange={(o) => (o ? undefined : onClose())} title={t("missions.new")} description={t("missions.newHelp")} size="lg">
@@ -37,7 +44,7 @@ function NewMissionDialog({ onClose }: { onClose(): void }) {
           e.preventDefault();
           const required_checks = checks.split("\n").map((c) => c.trim()).filter(Boolean); // one command per line
           create.mutate(
-            { team_id: chosen, title, objective, auto_approve_plan: auto, ...(required_checks.length ? { required_checks } : {}), ...(importPath.trim() ? { import_path: importPath.trim() } : {}) },
+            { team_id: chosen, title, objective, auto_approve_plan: auto, ...(required_checks.length ? { required_checks } : {}), ...(importPath.trim() ? { import_path: importPath.trim() } : {}), ...(mode === "sequential" ? { mode } : {}), ...(workers || together ? { limits: { ...(workers ? { max_workers: num(workers) } : {}), ...(together ? { max_concurrency: num(together) } : {}) } } : {}) },
             {
               onSuccess: (m) => void navigate(`/missions/${m.id}`),
               onError: (err) =>
@@ -65,6 +72,25 @@ function NewMissionDialog({ onClose }: { onClose(): void }) {
         <Field label={t("missions.importPath")} hint={t("missions.importPathHint")}>
           {(id, hint) => <Input id={id} dir="ltr" aria-describedby={hint} className="font-mono text-xs" placeholder="/home/me/my-project" value={importPath} onChange={(e) => setImportPath(e.target.value)} data-testid="mission-import" />}
         </Field>
+        <Field label={t("missions.mode")} hint={t(`missions.modeHelp.${mode}`)}>
+          {(id, hint) => (
+            <Select id={id} aria-describedby={hint} value={mode} onChange={(e) => setMode(e.target.value as "parallel" | "sequential")} data-testid="mission-mode">
+              <option value="parallel">{t("missions.modes.parallel")}</option>
+              <option value="sequential">{t("missions.modes.sequential")}</option>
+            </Select>
+          )}
+        </Field>
+        {mode === "parallel" ? (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t("missions.workers")} hint={t("missions.workersHint", { max: top })}>
+              {(id, hint) => <Input id={id} type="number" min={1} max={top} aria-describedby={hint} value={workers} onChange={(e) => setWorkers(e.target.value)} data-testid="mission-workers" />}
+            </Field>
+            <Field label={t("missions.together")} hint={t("missions.togetherHint", { safe, mb: capacity.data?.profile_mb ?? 0 })}>
+              {(id, hint) => <Input id={id} type="number" min={1} max={top} aria-describedby={hint} value={together} placeholder={String(safe)} onChange={(e) => setTogether(e.target.value)} data-testid="mission-together" />}
+            </Field>
+            {together && num(together) > safe ? <p role="alert" className="col-span-2 text-xs text-nx-warning" data-testid="together-warning">{t("missions.warning.concurrency_above_safe", { safe })}</p> : null}
+          </div>
+        ) : null}
         <Field label={t("missions.requiredChecks")} hint={t("missions.requiredChecksHint")}>
           {(id, hint) => <Textarea id={id} dir="ltr" rows={2} aria-describedby={hint} className="font-mono text-xs" value={checks} onChange={(e) => setChecks(e.target.value)} data-testid="mission-checks" />}
         </Field>

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app.core import capacity
 from app.core.rbac import require
 from app.db.models import Agent, AgentVersion, Mission, ProviderConnection, Team
 from app.services import bus as bus_svc
@@ -13,6 +15,7 @@ from app.services import missions as svc
 from app.services import report as report_svc
 from app.services import squads as squads_svc
 from app.services import teams as teams_svc
+from app.workforce.context import MAX_WORKERS
 
 from .deps import Ctx, Session
 
@@ -78,6 +81,12 @@ async def delete_team(team_id: str, ctx: Ctx, session: Session) -> None:
 
 
 # ------------------------------------------------------------------------------------------ missions
+@router.get("/team-capacity")
+async def team_capacity(ctx: Ctx) -> dict[str, int]:
+    """What the machine can carry now: one browser profile's memory and how many may work at once (a suggestion)."""
+    return {**await asyncio.to_thread(capacity.safe_concurrency), "max_workers": MAX_WORKERS}
+
+
 @router.get("/missions")
 async def list_missions(ctx: Ctx, session: Session, conversation_id: str | None = None) -> dict[str, Any]:
     return {"missions": [svc.mission_view(m) for m in await svc.list_missions(session, ctx, conversation_id)]}

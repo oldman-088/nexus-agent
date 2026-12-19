@@ -110,6 +110,7 @@ def mission_view(m: Mission) -> dict[str, Any]:
         "formed": (m.state or {}).get("formed"),
         "import": (m.state or {}).get("import"),
         "exported": (m.state or {}).get("exported"),
+        "integration_failure": (m.state or {}).get("integration_failure"),
         "squad_reports": (m.state or {}).get("squad_reports") or {},
         "replans": m.replans,
         "created_at": m.created_at,
@@ -479,6 +480,8 @@ async def resume_mission(session: AsyncSession, ctx: AuthContext, mission_id: st
     has_tasks = (
         await session.execute(select(func.count()).select_from(Task).where(Task.mission_id == m.id))
     ).scalar_one() > 0
+    if m.pause_reason == "integration_failed":  # the owner decided to go on: the integration count starts again
+        m.state = {k: v for k, v in (m.state or {}).items() if k not in ("integration_replans", "integration_failure")}
     replanning = bool((m.state or {}).get("replan"))  # stopped while the failed part was being planned again
     m.status, m.pause_reason = ("running" if has_tasks and m.plan_revision and not replanning else "planning"), None
     await _run_events(session, m, ctx.organization_id, "running", [("run.resumed", {"resend": False})])

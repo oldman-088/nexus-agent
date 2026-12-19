@@ -47,6 +47,8 @@ export const MissionSchema = z.object({
   auto_approve_plan: z.boolean(),
   import: ImportInfoSchema.nullish(),
   exported: ExportResultSchema.nullish(),
+  /** Set when the merged parts failed the checks and the re-plan limit was used up. */
+  integration_failure: z.object({ report: z.string(), replans: z.number() }).nullish(),
   limits: z.record(z.string(), z.number()),
   plan_warnings: z.array(z.string()),
   conversation_id: z.string().nullable().optional(),

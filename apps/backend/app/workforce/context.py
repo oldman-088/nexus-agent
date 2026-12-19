@@ -51,6 +51,7 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "max_workers": MAX_PARALLEL,  # the manager decides inside this ceiling
     "max_concurrency": MAX_PARALLEL,
     "sequential": 0,  # 1: one task at a time, in dependency order
+    "max_integration_replans": 2,  # times the manager re-plans after the merged parts fail the checks, then the mission waits for the owner
     "max_retries": 2,
     "max_replans": 1,
     "timeout_s": 1800,
@@ -75,6 +76,7 @@ HARD_CAPS: dict[str, int] = {
     "max_workers": min(MAX_PARALLEL, MAX_WORKERS),
     "max_concurrency": min(MAX_PARALLEL, MAX_WORKERS),
     "sequential": 1,
+    "max_integration_replans": 5,
     "max_retries": 5,
     "max_replans": 3,
     "timeout_s": 14_400,

@@ -1146,7 +1146,8 @@
     "pauseReason": {
       "owner": "You paused this mission.",
       "emergency_stop": "Paused by the emergency stop. Clear it, then resume.",
-      "worker_restart": "NEXUS restarted while this was running. Nothing was lost; resume when ready."
+      "worker_restart": "NEXUS restarted while this was running. Nothing was lost; resume when ready.",
+      "integration_failed": "The parts were merged, but they do not work together, and the manager's attempts to fix it are used up. Read the report below, then resume to try again."
     },
     "readOnly": "You can look at this mission but not change it.",
     "attempt": "attempt {{count}}",

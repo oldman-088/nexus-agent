@@ -1233,9 +1233,21 @@ class WorkforceEngine:
         report = await runner.integration_check()
         if report is None:
             return False
-        if m.replans >= int(m.limits.get("max_replans", 1)) or ctx.manager is None:
-            await self._fail(
-                ctx, "INTEGRATION_FAILED", f"The merged parts do not work together and no replan is left:\n{report}"
+        used = int((m.state or {}).get("integration_replans", 0))
+        if used >= int(m.limits.get("max_integration_replans", 2)) or ctx.manager is None:
+            # Stop in a clear state that asks the owner: the reason is kept with the mission; resuming starts the
+            # count again.
+            failure = {"report": report[:4000], "replans": used, "at": time.time()}
+            await mtx(
+                self.d,
+                ctx,
+                mission={
+                    "status": "paused",
+                    "pause_reason": "integration_failed",
+                    "state": {**(m.state or {}), "integration_failure": failure},
+                },
+                run_status="paused",
+                events=[("run.paused", {"reason": "integration_failed"}, None, None)],
             )
             return True
         await mtx(
@@ -1244,7 +1256,11 @@ class WorkforceEngine:
             mission={
                 "status": "planning",
                 "replans": m.replans + 1,
-                "state": {**(m.state or {}), "replan": {"integration": report[:4000]}},
+                "state": {
+                    **(m.state or {}),
+                    "replan": {"integration": report[:4000]},
+                    "integration_replans": used + 1,
+                },
             },
             events=[
                 (

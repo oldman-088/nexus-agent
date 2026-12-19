@@ -9,6 +9,7 @@ from app.workforce import prompts as P
 from app.workforce.verify import Command, CommandResult
 
 from .conftest import Env
+from .team_helpers import drive
 from .test_m3_verification import GOOD, UNITTEST, Model, answer, go
 
 
@@ -31,14 +32,25 @@ class FailsOnMain:
 
 class WithFix(Model):
     def __init__(self) -> None:
-        super().__init__(answer(GOOD, [UNITTEST]), answer(GOOD + "# fitted\n", [UNITTEST]))
+        super().__init__(answer(GOOD, [UNITTEST]))
         self.fix_prompts: list[str] = []
+        self.workers = 0
 
     def __call__(self, user: str, system: str) -> str | None:
-        if user.splitlines()[0] == P.REPLAN:
+        head = user.splitlines()[0]
+        if head == P.REPLAN:
             self.fix_prompts.append(user)
-            task = {"id": "i1", "title": "Fit the parts", "description": "d", "role": "coder", "depends_on": []}
+            task = {
+                "id": f"i{len(self.fix_prompts)}",
+                "title": f"Fit the parts {len(self.fix_prompts)}",
+                "description": "d",
+                "role": "coder",
+                "depends_on": [],
+            }
             return json.dumps({"replacements": [task]})
+        if head == P.WORKER:
+            self.workers += 1
+            return json.dumps(answer(GOOD + f"# fitted {self.workers}\n", [UNITTEST]))
         return super().__call__(user, system)
 
 
@@ -51,7 +63,33 @@ async def test_parts_that_do_not_fit_send_the_manager_back_to_plan_then_complete
     assert [t["key"] for t in d["tasks"]] == ["t1", "i1"]
 
 
-async def test_parts_that_never_fit_fail_the_mission_clearly(env: Env) -> None:
+async def test_after_the_limit_the_mission_waits_for_the_owner_with_the_reason_then_resume_counts_again(
+    env: Env,
+) -> None:
     await env.api("PUT", "/quality-settings", json={"required_checks": [UNITTEST]})
-    d = await go(env, WithFix(), FailsOnMain(times=99))
-    assert d["mission"]["status"] == "failed" and "INTEGRATION_FAILED" in json.dumps(d["mission"]["error"])
+    model, chk = WithFix(), FailsOnMain(times=3)
+    d = await go(env, model, chk)  # the default limit is 2 re-plans: 3 failed checks in all
+    mission = d["mission"]
+    assert mission["status"] == "paused" and mission["pause_reason"] == "integration_failed"
+    assert len(model.fix_prompts) == 2 and chk.integration_runs == 3
+    assert (
+        "parts do not fit" in mission["integration_failure"]["report"]
+        and mission["integration_failure"]["replans"] == 2
+    )
+    # the owner decides to go on: the count starts again, the next check passes and the mission completes
+    assert (await env.api("POST", f"/missions/{mission['id']}/resume")).status_code == 200
+    d = await drive(env, mission["id"])
+    assert d["mission"]["status"] == "completed" and chk.integration_runs == 4
+    assert d["mission"]["integration_failure"] is None and len(model.fix_prompts) == 2
+
+
+async def test_the_limit_can_be_set_per_mission_within_a_ceiling(env: Env) -> None:
+    from .team_helpers import make_team
+
+    t = await make_team(env, coders=1)
+    base = {"team_id": t["team"]["id"], "title": "t", "objective": "o"}
+    ok = await env.api("POST", "/missions", json={**base, "limits": {"max_integration_replans": 1}})
+    assert ok.status_code == 201 and ok.json()["limits"]["max_integration_replans"] == 1
+    assert (
+        await env.api("POST", "/missions", json={**base, "limits": {"max_integration_replans": 9}})
+    ).status_code == 422

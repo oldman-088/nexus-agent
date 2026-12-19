@@ -89,4 +89,10 @@ describe("importing an existing project", () => {
     expect(box).toContain("Docs");
     expect(box).toContain("exhaust");
   });
+
+  it("shows why a mission stopped after the integration re-plans were used up", () => {
+    render(<MissionControls mission={mission({ status: "paused", pause_reason: "integration_failed", integration_failure: { report: "FAIL: parts do not fit", replans: 2 } })} />);
+    expect(screen.getByTestId("pause-reason").textContent).toContain("do not work together");
+    expect(screen.getByTestId("integration-failure").textContent).toContain("parts do not fit");
+  });
 });

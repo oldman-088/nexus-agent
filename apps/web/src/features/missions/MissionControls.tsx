@@ -77,7 +77,10 @@ export function MissionControls({ mission, schedule }: { mission: Mission; sched
       ) : null}
 
       {mission.status === "paused" ? (
-        <p role="status" className="text-sm text-nx-warning">{t(`missions.pauseReason.${mission.pause_reason ?? "owner"}`, { defaultValue: t("missions.pauseReason.owner") })}</p>
+        <div role="status" className="flex flex-col gap-2 text-sm text-nx-warning" data-testid="pause-reason">
+          <p>{t(`missions.pauseReason.${mission.pause_reason ?? "owner"}`, { defaultValue: t("missions.pauseReason.owner") })}</p>
+          {mission.integration_failure ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-nx-md border border-nx-border bg-nx-surface p-2 text-xs text-nx-fg" dir="ltr" data-testid="integration-failure">{mission.integration_failure.report}</pre> : null}
+        </div>
       ) : null}
       {mission.error ? <p role="alert" className="rounded-nx-md border border-nx-danger bg-nx-danger-bg px-3 py-2 text-sm text-nx-danger"><Ltr>{mission.error.code}</Ltr> — {mission.error.message}</p> : null}
 

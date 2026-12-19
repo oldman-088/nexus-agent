@@ -114,8 +114,12 @@ class WorkforceEngine:
         return t is not None and not t.done()
 
     async def cancel(self, mission_id: str) -> None:
-        """Cancel the whole engine task (planning, running tasks, approval waits); _guard then closes the mission."""
+        """Cancel the whole engine task (planning, running tasks, approval waits) and close the mission.
+
+        _guard closes it when it had loaded the mission. With no engine, or one cancelled before that, it is closed
+        here."""
         self._cancel_requested.add(mission_id)
+        self._again.discard(mission_id)  # a resume or approval still waiting for the engine must not restart it
         ctx = self.live.get(mission_id)
         if ctx:
             for _agent, at in list(ctx.live.values()):
@@ -123,9 +127,19 @@ class WorkforceEngine:
         engine_task = self._tasks.get(mission_id)
         if engine_task is not None and not engine_task.done():
             engine_task.cancel()
-            if engine_task is not asyncio.current_task():
-                # Answer only once the cancellation is recorded: a process that stops right after must not resume it.
-                await asyncio.wait([engine_task], timeout=CANCEL_WAIT_S)
+            if engine_task is asyncio.current_task():
+                return
+            # Answer only once the cancellation is recorded: a process that stops right after must not resume it.
+            await asyncio.wait([engine_task], timeout=CANCEL_WAIT_S)
+            if not engine_task.done():
+                return  # still stopping: _guard records it
+        try:
+            ctx = await self._load(mission_id)
+            if (await self._mission(ctx)).status not in TERMINAL:
+                self._cancel_requested.add(mission_id)
+                await self._finish_cancel(ctx)
+        finally:
+            self._cancel_requested.discard(mission_id)
 
     def stop_agent(self, agent_id: str) -> int:
         """Per-agent stop: cancel what the agent is doing now (the task goes back to the pool for another worker)."""
@@ -168,6 +182,7 @@ class WorkforceEngine:
             await self._loop(ctx)
         except asyncio.CancelledError:
             if mission_id in self._cancel_requested and ctx is not None:
+                self._again.discard(mission_id)  # kicked while the cancellation was on its way
                 await asyncio.shield(self._finish_cancel(ctx))
                 return
             raise  # process shutdown: startup recovery pauses the mission

@@ -505,13 +505,7 @@ async def cancel_mission(session: AsyncSession, ctx: AuthContext, mission_id: st
         session, ctx.organization_id, "mission.cancel", user_id=ctx.user_id, target_type="mission", target_id=m.id
     )
     await session.commit()
-    if engine.is_live(m.id):
-        await engine.cancel(m.id)
-    else:
-        engine._cancel_requested.add(m.id)
-        ectx = await engine._load(m.id)
-        await engine._finish_cancel(ectx)
-        engine._cancel_requested.discard(m.id)
+    await engine.cancel(m.id)
     await session.refresh(m)
     return m
 

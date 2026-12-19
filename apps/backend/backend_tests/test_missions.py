@@ -579,6 +579,58 @@ async def test_cancel_after_a_pause_and_resume_between_tasks(env: Env) -> None:
     assert not env.c.workforce.is_live(m["id"])
 
 
+async def test_cancel_drops_a_resume_that_arrived_while_the_paused_engine_was_still_stopping(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = env.c.workforce
+    stopping = asyncio.Event()
+
+    async def held(*_: Any) -> None:  # the paused engine stays on its way out until it is cancelled
+        stopping.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(engine, "_save_active", held)
+    t = await make_team(env, coders=1, delay=40)
+    m = await new_mission(env, t["team"]["id"], auto_approve_plan=True)
+    await wait_status(env, m["id"], "running")
+    await env.api("POST", f"/missions/{m['id']}/pause")
+    await asyncio.wait_for(stopping.wait(), 10)
+    await env.api("POST", f"/missions/{m['id']}/resume")
+    assert (await env.api("POST", f"/missions/{m['id']}/cancel")).status_code == 200
+    assert not engine.is_live(m["id"])  # the remembered resume must not start the engine again
+    assert (await detail(env, m["id"]))["mission"]["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("started", [True, False])
+async def test_cancel_before_the_engine_has_loaded_the_mission(
+    env: Env, monkeypatch: pytest.MonkeyPatch, started: bool
+) -> None:
+    engine = env.c.workforce
+    loading = asyncio.Event()
+    load = engine._load
+    calls = 0
+
+    async def slow_first_load(mission_id: str) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1 and started:
+            loading.set()
+            await asyncio.Event().wait()
+        return await load(mission_id)
+
+    t = await make_team(env, coders=1)
+    with monkeypatch.context() as patched:  # create the mission without an engine, then start one by hand
+        patched.setattr(engine, "kick", lambda _id: None)
+        m = await new_mission(env, t["team"]["id"], auto_approve_plan=True)
+    monkeypatch.setattr(engine, "_load", slow_first_load)
+    engine.kick(m["id"])
+    if started:
+        await asyncio.wait_for(loading.wait(), 10)
+    await engine.cancel(m["id"])  # not started: the engine task has not run a single step
+    assert not engine.is_live(m["id"])
+    assert (await detail(env, m["id"]))["mission"]["status"] == "cancelled"
+
+
 @pytest.mark.parametrize(("wanted", "together"), [(1, 1), (None, 2), (50, 2)])
 async def test_the_manager_chooses_how_many_run_in_parallel(env: Env, wanted: int | None, together: int) -> None:
     def planner(prompt: str, _system: str) -> str | None:

@@ -108,7 +108,7 @@ def test_clarification_and_json_extraction() -> None:
         "./a",
         "a\\..\\b",
         "x" * 300,
-        ".gitignore",
+        ".env",
     ],
 )
 def test_unsafe_paths_are_refused(bad: str) -> None:

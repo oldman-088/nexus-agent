@@ -797,3 +797,13 @@ Branch `feat/import-project` (from `fix/busy-page-retry`; neither is merged). NO
 - `workforce/prompts.py` now takes the planner rules, reviewer rules and worker rules from those files. Parser words untouched.
 - Browser prompt: no "My instructions…" line, no "System:/User:" labels, no empty parts (`flatten_messages(plain=True)`).
 - Tests: `test_prompt_layers.py` (6); affected suites pass. Next: Phase 3 (incl. the two additions above), then one full check + merge. Good point to start a new session.
+
+### Phase 3 — team and scheduling: code DONE (2026-12-19, full check pending)
+- Per mission: `mode` parallel|sequential (limit `sequential`), `max_workers` 1..50, `max_concurrency`; `GET /team-capacity` measures one open profile's memory (/proc) and suggests a safe value; the form warns above it.
+- `GET /missions/{id}` has `schedule` (rounds: what starts together, what waits, warnings); shown before plan approval (`workforce/schedule.py`). The scheduler in the engine still decides the real start.
+- Contracts: plan `contracts: [{id,text}]` + per-task `contracts: [id]`; each worker prompt gets only its own.
+- Writes outside a task's files: already rejected by `check_ownership` (NOT_OWNED) before this phase.
+- Integration check: after the last merge the required checks run on main (`TaskRunner.integration_check`). On failure the manager re-plans (`integration_prompt`, auto-approved), at most `max_integration_replans` times (default 2, ceiling 5, own counter). After that the mission is PAUSED with `pause_reason=integration_failed` and the report in `mission.integration_failure`; resume starts the count again.
+- Import: hidden-config allow-list (`.gitignore`, `.editorconfig`, `.eslintrc*`, `.prettierrc*`, `.github/workflows/*.yml`, ...) passes AFTER the secret scan; `.env`, keys stay out. Limits from `NEXUS_IMPORT_MAX_FILES/TOTAL_BYTES/FILE_BYTES`.
+- Not done: "fewer profiles ready than needed" is only the existing readiness check at approval (plan waits, owner told); the preview itself does not count live profiles. Emergency API/Ollama fallback: covered by the existing provider-routing/retry tests (demo model), not changed.
+- Next: one full check, secrets scan, merge, push, checkpoint; then Phase 4 (live trials; owner prepares profiles).

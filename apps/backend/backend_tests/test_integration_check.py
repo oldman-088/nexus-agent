@@ -68,7 +68,9 @@ async def test_after_the_limit_the_mission_waits_for_the_owner_with_the_reason_t
 ) -> None:
     await env.api("PUT", "/quality-settings", json={"required_checks": [UNITTEST]})
     model, chk = WithFix(), FailsOnMain(times=3)
-    d = await go(env, model, chk)  # the default limit is 2 re-plans: 3 failed checks in all
+    d = await go(
+        env, model, chk, until=("paused", "completed", "failed")
+    )  # the default limit is 2 re-plans: 3 failed checks in all
     mission = d["mission"]
     assert mission["status"] == "paused" and mission["pause_reason"] == "integration_failed"
     assert len(model.fix_prompts) == 2 and chk.integration_runs == 3

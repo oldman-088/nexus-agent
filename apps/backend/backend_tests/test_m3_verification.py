@@ -203,7 +203,9 @@ def answer(code: str, run: Any = None) -> dict[str, Any]:
     return out
 
 
-async def go(env: Env, model: Model, verifier: Any, *, deny: bool = False) -> dict[str, Any]:
+async def go(
+    env: Env, model: Model, verifier: Any, *, deny: bool = False, until: tuple[str, ...] | None = None
+) -> dict[str, Any]:
     team = await make_team(env, coders=1, delay=5)
     conn = FuncConnection(model, 5)
 
@@ -220,7 +222,7 @@ async def go(env: Env, model: Model, verifier: Any, *, deny: bool = False) -> di
             )
             assert r.status_code == 200, r.text
     m = await new_mission(env, team["team"]["id"], objective="Write an add function")
-    return await drive(env, m["id"])
+    return await drive(env, m["id"], **({"until": until} if until else {}))
 
 
 async def test_a_failing_check_sends_the_task_back_with_the_real_output_and_no_pull_request(env: Env) -> None:

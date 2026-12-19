@@ -181,14 +181,16 @@ def flatten_messages(messages: list[ChatMessage], *, system_label: str = "System
     """One text prompt for connections that have a single message box (browser sessions).
 
     A chat page treats a "System:" block inside the user's message as an injection attempt, so browser sessions
-    pass ``plain=True``: the system text and the user's text are sent as they are, with no "System:"/"User:" labels
-    and no empty parts. Without ``plain`` every part carries its label.
+    pass ``plain=True``: the system text is sent as it is, with no label, and an empty message is left out. The
+    labels that mark who spoke in a conversation ("User:", "Assistant:", "Tool result:") stay, because a page reads
+    the turns by them. Without ``plain`` the system text carries ``system_label`` too.
     """
     parts: list[str] = []
     for m in messages:
-        if plain and m.role in ("system", "user"):
-            if m.content.strip():
-                parts.append(m.content.strip("\n"))
+        if plain and not m.content.strip():
+            continue
+        if plain and m.role == "system":
+            parts.append(m.content.strip("\n"))
             continue
         label = {"system": system_label, "user": "User", "assistant": "Assistant", "tool": "Tool result"}[m.role]
         parts.append(f"{label}:\n{m.content}")

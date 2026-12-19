@@ -38,9 +38,9 @@ def test_planner_and_worker_prompts_use_the_files() -> None:
     assert "Write only the files you own" in w and "<<<FILE" in w
 
 
-def test_browser_prompt_has_no_labels_and_no_empty_user() -> None:
+def test_browser_prompt_has_no_system_label_and_no_empty_user() -> None:
     msgs = [ChatMessage(role="system", content="Rules."), ChatMessage(role="user", content="")]
     out = flatten_messages(msgs, plain=True)
     assert out == "Rules." and "User:" not in out and "My instructions" not in out
     both = flatten_messages([msgs[0], ChatMessage(role="user", content="Hi")], plain=True)
-    assert both == "Rules.\n\nHi"
+    assert both == "Rules.\n\nUser:\nHi"  # the turn labels of a conversation stay
